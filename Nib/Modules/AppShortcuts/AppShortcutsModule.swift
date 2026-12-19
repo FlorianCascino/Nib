@@ -13,7 +13,7 @@ final class AppShortcutsModule: AssistantModule {
     @ObservationIgnored private var runner: ShortcutRunner?
     @ObservationIgnored private var registered: [KeyboardShortcuts.Name] = []
 
-    init(store: ProfileStore = ProfileStore(presets: OfficePresets.load)) {
+    init(store: ProfileStore = ProfileStore(presets: { OfficePresets.load() })) {
         self.store = store
     }
 

@@ -105,7 +105,7 @@ struct RingBuffer<Element>: Sequence {
     private var start = 0
 
     init(capacity: Int) {
-        self.capacity = max(1, capacity)
+        self.capacity = Swift.max(1, capacity)
     }
 
     var count: Int { storage.count }

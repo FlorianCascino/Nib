@@ -1,6 +1,6 @@
 import Foundation
 
-enum TimerKind: String, Codable, Sendable, CaseIterable {
+nonisolated enum TimerKind: String, Codable, Sendable, CaseIterable {
     case focus
     case shortBreak
     case longBreak

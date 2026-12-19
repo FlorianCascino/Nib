@@ -3,7 +3,7 @@ import SwiftData
 
 /// One finished or stopped timer session, for stats.
 @Model
-final class FocusSession {
+nonisolated final class FocusSession {
     var id: UUID = UUID()
     var kindRaw: String = TimerKind.focus.rawValue
     var start: Date = Date.now

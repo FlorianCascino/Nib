@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// What was read from the pasteboard, before it's stored.
-struct ClipSnapshot: Equatable, Sendable {
+nonisolated struct ClipSnapshot: Equatable, Sendable {
     var kind: ClipKind
     var text: String?
     var rtfData: Data?

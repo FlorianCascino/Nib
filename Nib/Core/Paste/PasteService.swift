@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 
 /// Something that can be put on the pasteboard.
-enum PasteContent: Equatable, Sendable {
+nonisolated enum PasteContent: Equatable, Sendable {
     case text(String)
     case rich(plain: String, rtf: Data?, html: Data?)
     case image(Data)
