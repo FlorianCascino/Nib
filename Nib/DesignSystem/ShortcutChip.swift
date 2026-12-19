@@ -1,5 +1,4 @@
 import SwiftUI
-import KeyboardShortcuts
 
 /// Renders a shortcut like ⌘⇧V as small key caps.
 struct ShortcutChip: View {

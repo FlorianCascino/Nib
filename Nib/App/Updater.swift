@@ -1,0 +1,185 @@
+import AppKit
+import Foundation
+import Observation
+
+/// Installs new builds that land in a fixed folder on this Mac.
+///
+/// CI publishes `Nib-build-N.zip`; the zip is dropped in
+/// `~/Office projects/2612 Assistant/Updates/`. Nib watches that folder, offers
+/// "Install build N" in the panel, swaps `/Applications/Nib.app`, relaunches and cleans up
+/// the zips and any loose copies. Nib never downloads anything itself.
+@MainActor
+@Observable
+final class Updater {
+    /// The newest build in the Updates folder that is newer than the running one.
+    private(set) var available: Build?
+    private(set) var isInstalling = false
+    private(set) var lastError: String?
+
+    struct Build: Equatable {
+        let number: Int
+        let zip: URL
+    }
+
+    nonisolated static let updatesFolder = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Office projects/2612 Assistant/Updates", directoryHint: .isDirectory)
+    nonisolated static let installedApp = URL(fileURLWithPath: "/Applications/Nib.app", isDirectory: true)
+
+    let currentBuild: Int = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var source: DispatchSourceFileSystemObject?
+
+    func start() {
+        scan()
+        watchFolder()
+        // Fallback in case the folder is created later or the file event is missed.
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scan() }
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        source?.cancel()
+        source = nil
+    }
+
+    /// Looks for `Nib-build-N.zip` files and removes ones that are not newer than this build.
+    func scan() {
+        guard !isInstalling else { return }
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: Self.updatesFolder, includingPropertiesForKeys: nil)) ?? []
+        var newest: Build?
+        for file in files {
+            guard let number = Self.buildNumber(ofZipNamed: file.lastPathComponent) else { continue }
+            if number <= currentBuild {
+                try? fm.removeItem(at: file)
+            } else if number > (newest?.number ?? 0) {
+                newest = Build(number: number, zip: file)
+            }
+        }
+        if source == nil { watchFolder() }
+        if available != newest { available = newest }
+    }
+
+    /// "Nib-build-12.zip" → 12. Finder's "Nib-build-12 (1).zip" duplicates count too.
+    nonisolated static func buildNumber(ofZipNamed name: String) -> Int? {
+        guard name.hasPrefix("Nib-build-"), name.hasSuffix(".zip") else { return nil }
+        let middle = name.dropFirst("Nib-build-".count).dropLast(".zip".count)
+        let digits = middle.prefix { $0.isNumber }
+        guard !digits.isEmpty else { return nil }
+        return Int(digits)
+    }
+
+    func install() {
+        guard let build = available, !isInstalling else { return }
+        isInstalling = true
+        lastError = nil
+        Task {
+            do {
+                let staged = try await Self.unpack(build.zip)
+                try launchSwapper(stagedApp: staged)
+                NSApp.terminate(nil)
+            } catch {
+                lastError = "Install failed: \(error.localizedDescription)"
+                isInstalling = false
+            }
+        }
+    }
+
+    // MARK: Private
+
+    private func watchFolder() {
+        let fd = open(Self.updatesFolder.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete],
+                                                               queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // A deleted/renamed folder: drop the watcher, the timer re-attaches it.
+                if let event = self.source?.data, event.contains(.delete) || event.contains(.rename) {
+                    self.source?.cancel()
+                    self.source = nil
+                }
+                // Let a zip that is still being written settle.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    MainActor.assumeIsolated { self?.scan() }
+                }
+            }
+        }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+        self.source = source
+    }
+
+    /// Unzips into a fresh temp folder and returns the Nib.app inside it.
+    @concurrent nonisolated private static func unpack(_ zip: URL) async throws -> URL {
+        let staging = FileManager.default.temporaryDirectory
+            .appending(path: "nib-update-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        try run("/usr/bin/ditto", ["-x", "-k", zip.path, staging.path])
+        let app = staging.appending(path: "Nib.app", directoryHint: .isDirectory)
+        guard FileManager.default.fileExists(atPath: app.appending(path: "Contents/MacOS/Nib").path) else {
+            throw UpdateError.missingApp
+        }
+        // Copied files may carry a quarantine flag; this build comes from our own CI.
+        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", app.path])
+        return app
+    }
+
+    nonisolated private static func run(_ tool: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw UpdateError.toolFailed(tool) }
+    }
+
+    /// Starts a small shell script that waits for Nib to quit, swaps the app in
+    /// /Applications, removes the zips and loose copies, and opens the new Nib.
+    private func launchSwapper(stagedApp: URL) throws {
+        let running = Bundle.main.bundleURL.standardizedFileURL
+        // Remove the running copy too if it isn't the one in /Applications (e.g. a first
+        // launch from Downloads or the Updates folder): only one Nib should exist.
+        let isLoose = running.path != Self.installedApp.path && running.lastPathComponent == "Nib.app"
+        let looseCopy = isLoose ? running.path : ""
+        let script = """
+        while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
+        rm -rf "$TARGET"
+        mv "$STAGED" "$TARGET" || exit 1
+        rm -rf "$(dirname "$STAGED")"
+        if [ -n "$LOOSE" ] && [ "$LOOSE" != "$TARGET" ]; then rm -rf "$LOOSE"; fi
+        rm -f "$UPDATES"/Nib-build-*.zip
+        rm -rf "$UPDATES"/Nib.app "$UPDATES"/Nib-build-*/
+        open "$TARGET"
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script]
+        process.environment = [
+            "PID": String(ProcessInfo.processInfo.processIdentifier),
+            "TARGET": Self.installedApp.path,
+            "STAGED": stagedApp.path,
+            "LOOSE": looseCopy,
+            "UPDATES": Self.updatesFolder.path,
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+        ]
+        try process.run()
+    }
+
+    enum UpdateError: LocalizedError {
+        case missingApp
+        case toolFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .missingApp: "the zip has no Nib.app inside"
+            case .toolFailed(let tool): "\((tool as NSString).lastPathComponent) failed"
+            }
+        }
+    }
+}

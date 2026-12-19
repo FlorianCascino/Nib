@@ -1,5 +1,4 @@
 import AppKit
-import KeyboardShortcuts
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers

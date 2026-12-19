@@ -6,19 +6,20 @@ Read SPEC.md first. It is the source of truth for scope and the task list (secti
 
 - One task = one commit at least; PRs group a milestone. Keep diffs focused.
 - Do tasks in order; each lists its dependencies.
-- Swift 6 strict concurrency, default actor isolation = MainActor (set in project.yml). Mark pure helpers `nonisolated` when they must run off the main actor.
+- Swift 6 strict concurrency, default actor isolation = MainActor (set in Package.swift). Mark pure helpers `nonisolated` when they must run off the main actor.
 - No force-unwraps outside tests.
-- No new third-party dependency without asking Florian (KeyboardShortcuts is pre-approved).
+- No third-party dependencies: the app must build with plain `swift build` (global shortcuts live in `Nib/Core/Hotkeys/KeyboardShortcuts.swift`). No resource bundles either; embed data in Swift.
 - Don't invent features outside the spec. If unclear, ask and pick the simplest option meanwhile.
-- Never edit the `.xcodeproj`: change `project.yml` and run `xcodegen generate`.
+- Swift Package only, no Xcode project. No `#Preview` (not available to `swift build`).
 
-## Building
+## Building and shipping
 
-Needs macOS 26 + Xcode 26 (Florian's Mac). A Linux container cannot build this app.
+A Linux container cannot build this app. GitHub Actions is the compiler:
 
-```sh
-scripts/build.sh test
-```
+- Every push runs `.github/workflows/build.yml` on a macOS runner: `./build-app.sh` (swift build → Nib.app → ad-hoc codesign, CFBundleVersion = run number) and `swift test`.
+- On `main` it also publishes `Nib-build-N.zip` in a GitHub Release `build-N`.
+- Delivery: put that zip in `~/Office projects/2612 Assistant/Updates/` on Florian's Mac. Nib shows "Install build N" in its panel, swaps `/Applications/Nib.app`, relaunches and deletes the zip and loose copies (`Nib/App/Updater.swift`). Nib never downloads anything itself.
+- Never ask Florian to build. Iterate on CI failures yourself.
 
 ## Layout
 

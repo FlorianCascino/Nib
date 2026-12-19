@@ -1,4 +1,3 @@
-import KeyboardShortcuts
 import SwiftUI
 
 extension KeyboardShortcuts.Name {

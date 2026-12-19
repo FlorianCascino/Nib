@@ -1,4 +1,3 @@
-import KeyboardShortcuts
 import SwiftUI
 
 /// Clipboard history and snippets, with Clipy-style global shortcuts.

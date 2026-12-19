@@ -42,14 +42,5 @@ enum TestSprites {
         "........",
     ])
 }
-
-#Preview("Sprite scales") {
-    HStack(alignment: .bottom, spacing: 24) {
-        SpriteView(frame: TestSprites.heart, pixelSize: 1)
-        SpriteView(frame: TestSprites.heart, pixelSize: 2)
-        SpriteView(frame: TestSprites.heart, pixelSize: 4)
-        Image(nsImage: MenuBarSpriteRenderer.image(for: TestSprites.heart))
-    }
-    .padding(24)
-}
+// #Preview blocks removed: the PreviewsMacros plugin is not available to `swift build`.
 #endif

@@ -1,4 +1,3 @@
-import KeyboardShortcuts
 import SwiftUI
 
 /// Shortcuts that only fire inside a given app (PowerPoint, Word, Excel, or any other).

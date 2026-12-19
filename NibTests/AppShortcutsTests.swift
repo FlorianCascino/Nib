@@ -87,7 +87,7 @@ import Testing
 @MainActor
 @Suite struct OfficePresetsTests {
     @Test func presetsShipDisabledForThreeApps() {
-        let profiles = OfficePresets.load(from: Bundle(for: AppModelBundleMarker.self))
+        let profiles = OfficePresets.load()
         #expect(profiles.map(\.bundleID) == ["com.microsoft.Powerpoint", "com.microsoft.Word", "com.microsoft.Excel"])
         #expect(profiles.flatMap(\.bindings).allSatisfy { !$0.isEnabled })
     }

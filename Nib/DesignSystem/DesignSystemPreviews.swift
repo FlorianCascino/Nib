@@ -47,12 +47,5 @@ private struct DesignSystemGallery: View {
         .nibAccent()
     }
 }
-
-#Preview("Light") {
-    DesignSystemGallery().preferredColorScheme(.light)
-}
-
-#Preview("Dark") {
-    DesignSystemGallery().preferredColorScheme(.dark)
-}
+// #Preview blocks removed: the PreviewsMacros plugin is not available to `swift build`.
 #endif
