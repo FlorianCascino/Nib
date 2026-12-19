@@ -48,6 +48,7 @@ final class AppModel {
         registry = ModuleRegistry(modules: [
             ClipboardModule(),
             AppShortcutsModule(),
+            FocusTimerModule(),
         ])
     }
 
