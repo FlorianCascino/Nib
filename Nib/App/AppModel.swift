@@ -11,14 +11,18 @@ final class AppModel {
     let hotkeys: HotkeyService
     let paste: PasteService
     let toasts = ToastCenter()
+    let mascot: MascotController
     let registry: ModuleRegistry
 
     @ObservationIgnored private var subscriptions: [EventSubscription] = []
+    @ObservationIgnored private let idleMonitor: IdleMonitor
     @ObservationIgnored private(set) lazy var onboarding = OnboardingWindowController(model: self)
 
     init() {
         hotkeys = HotkeyService(frontmost: frontmost)
         paste = PasteService(permissions: permissions, events: events, frontmost: frontmost)
+        mascot = MascotController(events: events)
+        idleMonitor = IdleMonitor(events: events)
         registry = ModuleRegistry(modules: [
             DemoModule(),
         ])
@@ -36,6 +40,7 @@ final class AppModel {
             }
         })
         registry.startAll(context: context)
+        idleMonitor.start()
         onboarding.showIfNeeded()
     }
 
@@ -44,6 +49,7 @@ final class AppModel {
     }
 
     func stop() {
+        idleMonitor.stop()
         registry.stopAll()
         subscriptions.forEach { $0.cancel() }
         subscriptions.removeAll()
@@ -53,6 +59,11 @@ final class AppModel {
     /// Debug menu: pastes "hello" into the app that was in front before Nib's panel.
     func debugTestPaste() {
         Task { await paste.paste(.text("hello")) }
+    }
+
+    /// Debug menu: fire an event so its mascot animation can be checked.
+    func debugFire(_ event: AppEvent) {
+        events.post(event)
     }
     #endif
 }

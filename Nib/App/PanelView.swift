@@ -32,16 +32,31 @@ struct PanelView: View {
         .frame(width: 360, height: 480)
         .toastOverlay(model.toasts)
         .nibAccent()
+        .onAppear {
+            model.mascot.isPanelVisible = true
+            model.permissions.refresh()
+        }
+        .onDisappear { model.mascot.isPanelVisible = false }
     }
 
     private var header: some View {
         HStack {
-            Image(systemName: "drop.fill")
+            MascotView(controller: model.mascot)
             Text("Nib").font(.headline)
             Spacer()
             #if DEBUG
             Menu {
                 Button("Test paste") { model.debugTestPaste() }
+                Divider()
+                Button("Event: copied") { model.debugFire(.copied(sourceApp: nil)) }
+                Button("Event: pasted") { model.debugFire(.pasted) }
+                Button("Event: timer started") { model.debugFire(.timerStarted) }
+                Button("Event: timer finished") { model.debugFire(.timerFinished(kind: .focus)) }
+                Button("Event: break started") { model.debugFire(.breakStarted) }
+                Button("Event: timer stopped") { model.debugFire(.timerStopped) }
+                Button("Event: action failed") { model.debugFire(.actionFailed(reason: "Debug failure")) }
+                Button("Event: user idle") { model.debugFire(.userIdle) }
+                Button("Event: user active") { model.debugFire(.userActive) }
             } label: {
                 Image(systemName: "ladybug")
             }
