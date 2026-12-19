@@ -15,7 +15,7 @@ struct PanelView: View {
                                        description: Text("Turn modules on in Settings → General."))
             } else {
                 GlassTabBar(
-                    items: modules.map { .init(id: $0.id, title: $0.title, systemImage: $0.systemImage) },
+                    items: modules.map { GlassTabBar<String>.Item(id: $0.id, title: $0.title, systemImage: $0.systemImage) },
                     selection: Binding(
                         get: { currentModule(in: modules)?.id ?? "" },
                         set: { selectedTab = $0 }
@@ -28,6 +28,7 @@ struct PanelView: View {
                 currentModule(in: modules)?.panelView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            permissionFooter
         }
         .frame(width: 360, height: 480)
         .toastOverlay(model.toasts)
@@ -85,6 +86,29 @@ struct PanelView: View {
             .accessibilityLabel("Quit Nib")
         }
         .padding(Spacing.m)
+    }
+
+    @ViewBuilder
+    private var permissionFooter: some View {
+        if !model.permissions.isAccessibilityTrusted {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text("Accessibility is off: Nib can copy but not paste or run app shortcuts.")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Fix") {
+                    model.permissions.promptForAccessibility()
+                    model.permissions.openAccessibilitySettings()
+                }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+            }
+            .padding(Spacing.s)
+            .nibGlass(cornerRadius: Radius.row, tint: .orange.opacity(0.15))
+            .padding(Spacing.s)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func currentModule(in modules: [any AssistantModule]) -> (any AssistantModule)? {

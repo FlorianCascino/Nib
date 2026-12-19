@@ -21,7 +21,7 @@ enum ClipySnippetsXML {
         }
     }
 
-    nonisolated static func parse(_ data: Data) throws -> [Folder] {
+    static func parse(_ data: Data) throws -> [Folder] {
         let document = try XMLDocument(data: data, options: [.nodePreserveWhitespace])
         guard let root = document.rootElement(), root.name == "folders" else { throw ImportError.notClipyFormat }
         return root.elements(forName: "folder").map { folder in
@@ -36,7 +36,7 @@ enum ClipySnippetsXML {
         }
     }
 
-    nonisolated static func export(_ folders: [Folder]) -> Data {
+    static func export(_ folders: [Folder]) -> Data {
         let root = XMLElement(name: "folders")
         for folder in folders {
             let folderElement = XMLElement(name: "folder")
