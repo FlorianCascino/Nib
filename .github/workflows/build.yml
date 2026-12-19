@@ -1,0 +1,55 @@
+name: Build
+
+# Every push to main builds Nib.app and publishes Nib-build-N.zip in a GitHub Release "build-N".
+# Pushes to claude/* branches only build and test (no release), to check a change first.
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./build-app.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nib-build-${{ github.run_number }}
+          path: dist/Nib-build-${{ github.run_number }}.zip
+
+      - name: Publish release build-${{ github.run_number }}
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ github.run_number }}
+          gh release create "build-$N" "dist/Nib-build-$N.zip" \
+            --title "Nib build $N" \
+            --notes "$(git log -1 --format='%s%n%n%b')" \
+            --target "$GITHUB_SHA"
+
+  test:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test

@@ -1,12 +1,13 @@
-# Xcode / XcodeGen
+# Swift Package / Xcode
 *.xcodeproj/
 *.xcworkspace/
 !*.xcodeproj/project.xcworkspace/
 xcuserdata/
 DerivedData/
 build/
+.build/
+.swiftpm/
 dist/
-Nib/Info.plist
 
 # Local signing overrides
 Config/Local.xcconfig

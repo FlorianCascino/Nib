@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 @Model
-final class SnippetFolder {
+nonisolated final class SnippetFolder {
     var id: UUID = UUID()
     var title: String = "Untitled"
     var order: Int = 0
@@ -23,7 +23,7 @@ final class SnippetFolder {
 }
 
 @Model
-final class Snippet {
+nonisolated final class Snippet {
     var id: UUID = UUID()
     var title: String = ""
     var text: String = ""

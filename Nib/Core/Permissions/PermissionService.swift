@@ -64,13 +64,20 @@ final class PermissionService {
 
     @discardableResult
     func requestNotifications() async -> Bool {
+        guard Self.canUseNotifications else { return false }
         let granted = (try? await UNUserNotificationCenter.current()
             .requestAuthorization(options: [.alert, .sound])) ?? false
         refreshNotificationStatus()
         return granted
     }
 
+    /// UNUserNotificationCenter throws outside an .app bundle (e.g. under `swift test`).
+    static var canUseNotifications: Bool {
+        Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+    }
+
     private func refreshNotificationStatus() {
+        guard Self.canUseNotifications else { return }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             let status = settings.authorizationStatus
             Task { @MainActor [weak self] in

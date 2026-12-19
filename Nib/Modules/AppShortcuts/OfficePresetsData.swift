@@ -1,3 +1,9 @@
+import Foundation
+
+/// The bundled Office presets (formerly Resources/OfficePresets.json), embedded in code so the
+/// Swift Package build needs no resource bundle.
+extension OfficePresets {
+    static let json = #"""
 [
   {
     "bundleID": "com.microsoft.Powerpoint",
@@ -305,3 +311,5 @@
     ]
   }
 ]
+"""#
+}

@@ -138,7 +138,7 @@ final class FocusTimerController {
         if settings.playSound {
             NSSound(named: session.kind == .focus ? "Glass" : "Tink")?.play()
         }
-        guard permissions.notificationsAllowed else { return }
+        guard PermissionService.canUseNotifications, permissions.notificationsAllowed else { return }
         let content = UNMutableNotificationContent()
         switch session.kind {
         case .focus:

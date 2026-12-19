@@ -1,4 +1,3 @@
-import KeyboardShortcuts
 
 extension KeyboardShortcuts.Name {
     /// History and snippets (Clipy's main menu key).

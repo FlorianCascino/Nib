@@ -1,7 +1,6 @@
 import AppKit
-import KeyboardShortcuts
 
-/// Thin wrapper over KeyboardShortcuts.
+/// Thin wrapper over Nib's own `KeyboardShortcuts` layer.
 ///
 /// Global shortcuts fire everywhere. App-scoped shortcuts are only registered while
 /// their app is frontmost, so the same keys can do different things in different apps

@@ -12,6 +12,7 @@ final class AppModel {
     let hotkeys: HotkeyService
     let paste: PasteService
     let toasts = ToastCenter()
+    let updater = Updater()
     let modelContainer: ModelContainer
     let mascot: MascotController
     let registry: ModuleRegistry
@@ -65,6 +66,7 @@ final class AppModel {
             }
         })
         registry.startAll(context: context)
+        updater.start()
         idleMonitor.start()
         if let storeError {
             toasts.show("Couldn't open the history store, using a temporary one: \(storeError.localizedDescription)", style: .error, duration: .seconds(8))
@@ -81,6 +83,7 @@ final class AppModel {
     }
 
     func stop() {
+        updater.stop()
         idleMonitor.stop()
         registry.stopAll()
         subscriptions.forEach { $0.cancel() }

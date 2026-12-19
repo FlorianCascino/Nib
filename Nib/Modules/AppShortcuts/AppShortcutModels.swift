@@ -1,5 +1,4 @@
 import Foundation
-import KeyboardShortcuts
 
 /// What a binding does.
 enum ShortcutAction: Codable, Hashable, Sendable {

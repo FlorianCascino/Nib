@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-enum ClipKind: String, Codable, Sendable {
+nonisolated enum ClipKind: String, Codable, Sendable {
     case text
     case richText
     case image
@@ -10,7 +10,7 @@ enum ClipKind: String, Codable, Sendable {
 
 /// One entry of the clipboard history.
 @Model
-final class ClipItem {
+nonisolated final class ClipItem {
     var id: UUID = UUID()
     var kindRaw: String = ClipKind.text.rawValue
     /// Plain text, or the plain fallback of rich text, or file paths joined by newlines.

@@ -34,19 +34,5 @@ struct MenuBarLabel: View {
 }
 
 #if DEBUG
-#Preview("All states") {
-    let states = MascotState.allCases
-    return VStack(alignment: .leading, spacing: 12) {
-        ForEach(states, id: \.self) { state in
-            HStack(spacing: 12) {
-                ForEach(Array(MascotArt.sprite(for: state).frames.enumerated()), id: \.offset) { _, frame in
-                    SpriteView(frame: frame, pixelSize: 3)
-                }
-                Image(nsImage: MenuBarSpriteRenderer.image(for: MascotArt.stillFrame(for: state)))
-                Text(state.rawValue).font(.caption)
-            }
-        }
-    }
-    .padding()
-}
+// #Preview blocks removed: the PreviewsMacros plugin is not available to `swift build`.
 #endif

@@ -1,6 +1,6 @@
 import Foundation
 
-struct TimerConfig: Equatable, Sendable {
+nonisolated struct TimerConfig: Equatable, Sendable {
     var focus: TimeInterval = 25 * 60
     var shortBreak: TimeInterval = 5 * 60
     var longBreak: TimeInterval = 15 * 60
@@ -20,7 +20,7 @@ struct TimerConfig: Equatable, Sendable {
 
 /// The focus timer as a pure state machine: idle → running ⇄ paused → (finished) → next phase.
 /// Uses absolute end dates, never tick counting, so it survives sleep and closed panels.
-struct TimerEngine: Equatable, Sendable {
+nonisolated struct TimerEngine: Equatable, Sendable {
     enum Status: Equatable, Sendable {
         case idle
         case running(end: Date)

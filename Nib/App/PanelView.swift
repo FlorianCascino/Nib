@@ -9,6 +9,7 @@ struct PanelView: View {
         let modules = model.registry.enabledModules
         VStack(spacing: 0) {
             header
+            updateBanner
             if modules.isEmpty {
                 ContentUnavailableView("No modules enabled",
                                        systemImage: "square.dashed",
@@ -36,6 +37,7 @@ struct PanelView: View {
         .onAppear {
             model.mascot.isPanelVisible = true
             model.permissions.refresh()
+            model.updater.scan()
         }
         .onDisappear { model.mascot.isPanelVisible = false }
     }
@@ -88,6 +90,33 @@ struct PanelView: View {
             .accessibilityLabel("Quit Nib")
         }
         .padding(Spacing.m)
+    }
+
+    /// Shown when a newer build sits in the Updates folder.
+    @ViewBuilder
+    private var updateBanner: some View {
+        let updater = model.updater
+        if let build = updater.available {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
+                Text(updater.lastError ?? "Build \(build.number) is ready (you have \(updater.currentBuild)).")
+                    .font(.caption)
+                    .foregroundStyle(updater.lastError == nil ? Color.primary : Color.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(updater.isInstalling ? "Installing…" : "Install build \(build.number)") {
+                    updater.install()
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.small)
+                .disabled(updater.isInstalling)
+            }
+            .padding(Spacing.s)
+            .nibGlass(cornerRadius: Radius.row, tint: .accentColor.opacity(0.12))
+            .padding(.horizontal, Spacing.s)
+            .padding(.bottom, Spacing.s)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     @ViewBuilder

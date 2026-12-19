@@ -2,44 +2,26 @@
 
 A light, native macOS menu bar assistant with a pixel mascot. v1 has three modules: clipboard history (with snippets), app-scoped shortcuts for PowerPoint/Word/Excel, and a focus timer. See [SPEC.md](SPEC.md).
 
-## Requirements
-
-- macOS 26 (Tahoe), Xcode 26
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-
 ## Build
 
-```sh
-scripts/build.sh test   # generate project, build, run tests
-scripts/build.sh run    # build and launch the app
-```
-
-Or by hand:
+Swift Package, no Xcode project. On a Mac with Xcode 26:
 
 ```sh
-xcodegen generate
-open Nib.xcodeproj      # or:
-xcodebuild -scheme Nib -destination 'platform=macOS' build test
+swift build            # compile
+swift test             # tests
+./build-app.sh         # dist/Nib.app + dist/Nib-build-0.zip (ad-hoc signed)
 ```
 
-The `.xcodeproj` is generated from `project.yml` and is not committed. Re-run `xcodegen generate` after adding or removing files.
+CI (`.github/workflows/build.yml`) does this on every push; pushes to `main` publish `Nib-build-N.zip` as GitHub Release `build-N`.
 
-### Signing
+## Updating
 
-Without setup, the app is signed ad hoc. That runs fine, but macOS drops the Accessibility permission after each rebuild. To keep it, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put in your Apple development team ID.
+Drop `Nib-build-N.zip` into `~/Office projects/2612 Assistant/Updates/`. Nib shows **Install build N** in its panel; that replaces `/Applications/Nib.app`, relaunches, and removes the zip and any loose copies.
 
 ## Permissions
 
 - **Accessibility**: to paste into other apps and run app shortcuts.
 - **Notifications** (optional): focus timer alerts.
-
-## Release build
-
-```sh
-scripts/archive.sh                      # Developer ID signed zip in dist/
-NOTARY_PROFILE=nib scripts/archive.sh   # also notarize (after `xcrun notarytool store-credentials nib`)
-ADHOC=1 scripts/archive.sh              # ad-hoc signed, for this Mac only
-```
 
 ## Measuring idle cost
 
