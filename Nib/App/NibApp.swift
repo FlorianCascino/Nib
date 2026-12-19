@@ -8,6 +8,7 @@ struct NibApp: App {
         MenuBarExtra {
             PanelView()
                 .environment(appDelegate.model)
+                .modelContainer(appDelegate.model.modelContainer)
         } label: {
             MenuBarLabel(model: appDelegate.model)
         }
@@ -16,6 +17,7 @@ struct NibApp: App {
         Settings {
             SettingsView()
                 .environment(appDelegate.model)
+                .modelContainer(appDelegate.model.modelContainer)
         }
     }
 }

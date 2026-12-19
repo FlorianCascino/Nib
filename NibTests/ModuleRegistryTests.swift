@@ -35,7 +35,7 @@ final class RecordingModule: AssistantModule {
         defaults = UserDefaults(suiteName: suite) ?? .standard
     }
 
-    @Test func startsInOrderAndStopsInReverse() {
+    @Test func startsInOrderAndStopsInReverse() throws {
         let log = RecordingModule.Log()
         let registry = ModuleRegistry(modules: [
             RecordingModule(id: "a", log: log),
@@ -43,29 +43,29 @@ final class RecordingModule: AssistantModule {
             RecordingModule(id: "c", log: log),
         ], defaults: defaults)
 
-        registry.startAll(context: .testing())
+        registry.startAll(context: try .testing())
         registry.stopAll()
 
         #expect(log.entries == ["start a", "start b", "start c", "stop c", "stop b", "stop a"])
     }
 
-    @Test func disabledByDefaultModuleIsNotStarted() {
+    @Test func disabledByDefaultModuleIsNotStarted() throws {
         let log = RecordingModule.Log()
         let registry = ModuleRegistry(modules: [
             RecordingModule(id: "a", log: log),
             RecordingModule(id: "b", enabledByDefault: false, log: log),
         ], defaults: defaults)
 
-        registry.startAll(context: .testing())
+        registry.startAll(context: try .testing())
 
         #expect(log.entries == ["start a"])
         #expect(registry.enabledModules.map(\.id) == ["a"])
     }
 
-    @Test func togglingStartsStopsAndPersists() {
+    @Test func togglingStartsStopsAndPersists() throws {
         let log = RecordingModule.Log()
         let registry = ModuleRegistry(modules: [RecordingModule(id: "a", log: log)], defaults: defaults)
-        registry.startAll(context: .testing())
+        registry.startAll(context: try .testing())
 
         registry.setEnabled(false, for: "a")
         #expect(log.entries == ["start a", "stop a"])
@@ -79,10 +79,10 @@ final class RecordingModule: AssistantModule {
         #expect(registry.runningIDs == ["a"])
     }
 
-    @Test func togglingTwiceDoesNotDoubleStart() {
+    @Test func togglingTwiceDoesNotDoubleStart() throws {
         let log = RecordingModule.Log()
         let registry = ModuleRegistry(modules: [RecordingModule(id: "a", log: log)], defaults: defaults)
-        registry.startAll(context: .testing())
+        registry.startAll(context: try .testing())
         registry.setEnabled(true, for: "a")
         #expect(log.entries == ["start a"])
     }

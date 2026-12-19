@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftData
 
 /// Owns the app-wide objects: shared services and the module registry.
 @MainActor
@@ -11,6 +12,7 @@ final class AppModel {
     let hotkeys: HotkeyService
     let paste: PasteService
     let toasts = ToastCenter()
+    let modelContainer: ModelContainer
     let mascot: MascotController
     let registry: ModuleRegistry
 
@@ -18,19 +20,38 @@ final class AppModel {
     @ObservationIgnored private let idleMonitor: IdleMonitor
     @ObservationIgnored private(set) lazy var onboarding = OnboardingWindowController(model: self)
 
+    /// Every SwiftData model in the app.
+    static let models: [any PersistentModel.Type] = [
+        ClipItem.self,
+        SnippetFolder.self,
+        Snippet.self,
+    ]
+
+    @ObservationIgnored private var storeError: Error?
+
     init() {
+        do {
+            modelContainer = try Persistence.makeContainer(models: Self.models)
+        } catch {
+            storeError = error
+            do {
+                modelContainer = try Persistence.makeContainer(models: Self.models, inMemory: true)
+            } catch {
+                fatalError("Could not create even an in-memory store: \(error)")
+            }
+        }
         hotkeys = HotkeyService(frontmost: frontmost)
         paste = PasteService(permissions: permissions, events: events, frontmost: frontmost)
         mascot = MascotController(events: events)
         idleMonitor = IdleMonitor(events: events)
         registry = ModuleRegistry(modules: [
-            DemoModule(),
+            ClipboardModule(),
         ])
     }
 
     var context: ModuleContext {
         ModuleContext(events: events, hotkeys: hotkeys, paste: paste,
-                      permissions: permissions, frontmost: frontmost)
+                      permissions: permissions, frontmost: frontmost, modelContainer: modelContainer)
     }
 
     func start() {
@@ -41,6 +62,9 @@ final class AppModel {
         })
         registry.startAll(context: context)
         idleMonitor.start()
+        if let storeError {
+            toasts.show("Couldn't open the history store, using a temporary one: \(storeError.localizedDescription)", style: .error, duration: .seconds(8))
+        }
         onboarding.showIfNeeded()
     }
 
