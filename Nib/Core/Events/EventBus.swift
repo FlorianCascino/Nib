@@ -8,6 +8,32 @@ enum TimerKind: String, Codable, Sendable, CaseIterable {
     var isBreak: Bool { self != .focus }
 }
 
+/// macOS memory pressure, as in Activity Monitor's graph.
+enum MemoryPressureLevel: Int, Comparable, Sendable, CaseIterable {
+    case normal = 0
+    case warning = 1
+    case critical = 2
+
+    /// From `kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical).
+    init(sysctlValue: Int) {
+        switch sysctlValue {
+        case 4...: self = .critical
+        case 2, 3: self = .warning
+        default: self = .normal
+        }
+    }
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    var title: String {
+        switch self {
+        case .normal: "Normal"
+        case .warning: "Elevated"
+        case .critical: "Critical"
+        }
+    }
+}
+
 /// App-wide signals. The mascot listens to all of them; modules post and listen
 /// without knowing about each other.
 enum AppEvent: Equatable, Sendable {
@@ -21,6 +47,7 @@ enum AppEvent: Equatable, Sendable {
     case actionFailed(reason: String)
     case userIdle
     case userActive
+    case memoryPressureChanged(MemoryPressureLevel)
 }
 
 /// Returned by `EventBus.subscribe`. Call `cancel()` to stop receiving events.

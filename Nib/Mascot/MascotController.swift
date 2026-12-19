@@ -130,6 +130,8 @@ final class MascotController {
         case .userActive:
             userIdle = false
             settle()
+        case .memoryPressureChanged:
+            break
         }
     }
 
