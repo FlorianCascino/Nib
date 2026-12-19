@@ -49,6 +49,7 @@ final class AppModel {
             ClipboardModule(),
             AppShortcutsModule(),
             FocusTimerModule(),
+            SystemStatsModule(),
         ])
     }
 

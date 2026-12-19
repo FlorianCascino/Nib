@@ -12,6 +12,8 @@ enum PixelRole: Sendable {
     case sparkle
     /// Decorations drawn next to the body: Zz, question mark.
     case detail
+    /// Sweat drop (memory pressure).
+    case sweat
 
     /// Grid characters and their roles.
     static func role(for character: Character) -> PixelRole {
@@ -23,6 +25,7 @@ enum PixelRole: Sendable {
         case "a": .accent
         case "s": .sparkle
         case "z": .detail
+        case "d": .sweat
         default: .clear
         }
     }
@@ -31,7 +34,7 @@ enum PixelRole: Sendable {
     /// silhouette so they stay visible.
     var isOpaqueInTemplate: Bool {
         switch self {
-        case .outline, .fill, .highlight, .sparkle, .detail: true
+        case .outline, .fill, .highlight, .sparkle, .detail, .sweat: true
         case .clear, .eye, .accent: false
         }
     }
@@ -122,6 +125,7 @@ struct SpritePalette: Sendable {
     var accent: Color
     var sparkle: Color
     var detail: Color
+    var sweat: Color = Color(red: 0.45, green: 0.80, blue: 0.98)
 
     func color(for role: PixelRole) -> Color? {
         switch role {
@@ -133,6 +137,7 @@ struct SpritePalette: Sendable {
         case .accent: accent
         case .sparkle: sparkle
         case .detail: detail
+        case .sweat: sweat
         }
     }
 

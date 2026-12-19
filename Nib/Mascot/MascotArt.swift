@@ -4,7 +4,7 @@ import Foundation
 /// Original artwork, 16×16. The panel shows it at 2× (32×32 pt), the menu bar at 1×.
 ///
 /// Legend: `#` outline, `f` fill, `h` highlight, `o` eye/mouth, `a` accent,
-/// `s` sparkle, `z` detail (Zz, ?), `.` clear.
+/// `s` sparkle, `z` detail (Zz, ?), `d` sweat, `.` clear.
 enum MascotArt {
     static let base = SpriteFrame([
         "................",
@@ -53,6 +53,8 @@ enum MascotArt {
         7: "...#aaaaaaaa#...",
     ]).setting([(x: 14, y: 8, character: "a"), (x: 15, y: 9, character: "a")])
 
+    static let sweatDrop = ["d.", "dd"]
+
     static let zSmall = ["zzz", ".z.", "zzz"]
     static let questionMark = ["zzz", "..z", ".zz", "...", ".z."]
 
@@ -87,6 +89,11 @@ enum MascotArt {
                 eyesClosed.stamping(zSmall, atX: 12, y: 0),
                 eyesClosed.stamping(zSmall, atX: 11, y: 1),
             ], frameDuration: .milliseconds(1200), loops: true)
+        case .strained:
+            Sprite(frames: [
+                base.stamping(sweatDrop, atX: 12, y: 3),
+                base.stamping(sweatDrop, atX: 12, y: 4),
+            ], frameDuration: .milliseconds(700), loops: true)
         case .confused:
             Sprite(frames: [
                 base.stamping(questionMark, atX: 12, y: 0),
