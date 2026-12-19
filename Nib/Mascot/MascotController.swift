@@ -2,12 +2,12 @@ import AppKit
 import Observation
 
 enum MascotState: String, CaseIterable, Sendable {
-    case idle, munch, paste, focus, celebrate, sleep, confused
+    case idle, munch, paste, focus, celebrate, sleep, confused, strained
 
     /// Higher wins when two short reactions overlap.
     var priority: Int {
         switch self {
-        case .idle, .focus, .sleep: 0
+        case .idle, .focus, .sleep, .strained: 0
         case .munch, .paste: 1
         case .celebrate: 2
         case .confused: 3
@@ -19,7 +19,7 @@ enum MascotState: String, CaseIterable, Sendable {
         switch self {
         case .munch, .paste: .milliseconds(600)
         case .celebrate, .confused: .seconds(2)
-        case .idle, .focus, .sleep: nil
+        case .idle, .focus, .sleep, .strained: nil
         }
     }
 
@@ -32,6 +32,7 @@ enum MascotState: String, CaseIterable, Sendable {
         case .celebrate: "celebrating"
         case .sleep: "sleeping"
         case .confused: "confused"
+        case .strained: "sweating, memory pressure is high"
         }
     }
 }
@@ -73,6 +74,7 @@ final class MascotController {
     @ObservationIgnored private var timerRunning = false
     @ObservationIgnored private var onBreak = false
     @ObservationIgnored private var userIdle = false
+    @ObservationIgnored private var memoryPressure: MemoryPressureLevel = .normal
 
     init(events: EventBus, defaults: UserDefaults = .standard, reduceMotion: Bool? = nil) {
         self.defaults = defaults
@@ -95,6 +97,7 @@ final class MascotController {
 
     /// The state the mascot rests in when no short reaction is playing.
     var restingState: MascotState {
+        if memoryPressure > .normal { return .strained }
         if timerRunning && !onBreak { return .focus }
         if onBreak || userIdle { return .sleep }
         return .idle
@@ -130,8 +133,9 @@ final class MascotController {
         case .userActive:
             userIdle = false
             settle()
-        case .memoryPressureChanged:
-            break
+        case .memoryPressureChanged(let level):
+            memoryPressure = level
+            settle()
         }
     }
 

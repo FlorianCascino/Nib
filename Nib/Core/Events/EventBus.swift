@@ -9,7 +9,7 @@ enum TimerKind: String, Codable, Sendable, CaseIterable {
 }
 
 /// macOS memory pressure, as in Activity Monitor's graph.
-enum MemoryPressureLevel: Int, Comparable, Sendable, CaseIterable {
+nonisolated enum MemoryPressureLevel: Int, Comparable, Sendable, CaseIterable {
     case normal = 0
     case warning = 1
     case critical = 2

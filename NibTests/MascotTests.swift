@@ -69,3 +69,19 @@ import Testing
         #expect(mascot.state == .idle)
     }
 }
+
+@MainActor
+@Suite struct MascotPressureTests {
+    @Test func strainedOnlyWhilePressureIsHigh() {
+        let bus = EventBus()
+        let mascot = MascotController(events: bus,
+                                      defaults: UserDefaults(suiteName: "nib.tests.\(UUID().uuidString)") ?? .standard,
+                                      reduceMotion: true)
+        bus.post(.memoryPressureChanged(.warning))
+        #expect(mascot.state == .strained)
+        bus.post(.memoryPressureChanged(.critical))
+        #expect(mascot.state == .strained)
+        bus.post(.memoryPressureChanged(.normal))
+        #expect(mascot.state == .idle)
+    }
+}

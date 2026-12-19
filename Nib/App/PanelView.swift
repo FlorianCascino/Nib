@@ -58,6 +58,8 @@ struct PanelView: View {
                 Button("Event: action failed") { model.debugFire(.actionFailed(reason: "Debug failure")) }
                 Button("Event: user idle") { model.debugFire(.userIdle) }
                 Button("Event: user active") { model.debugFire(.userActive) }
+                Button("Event: pressure warning") { model.debugFire(.memoryPressureChanged(.warning)) }
+                Button("Event: pressure normal") { model.debugFire(.memoryPressureChanged(.normal)) }
             } label: {
                 Image(systemName: "ladybug")
             }
