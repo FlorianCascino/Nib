@@ -11,7 +11,8 @@ struct TimerTabView: View {
     private var stats: FocusStats {
         let cutoff = Date.now.addingTimeInterval(-8 * 86_400)
         return FocusStats.make(
-            from: sessions.prefix { $0.start >= cutoff }.map { ($0.kind, $0.start, $0.end, $0.completed) },
+            from: sessions.prefix { $0.start >= cutoff }
+                .map { (kind: $0.kind, start: $0.start, end: $0.end, completed: $0.completed) },
             now: .now
         )
     }
