@@ -1,0 +1,383 @@
+# Menu bar assistant: v1 spec
+
+Status: draft, 19 Dec 2026. Owner: Florian.
+Working name: **Nib** (pending Florian's pick, see section 3). Everywhere below, "Nib" means "the app", so a rename is a find-and-replace.
+
+---
+
+## 1. What it is
+
+A light, native macOS menu bar app that acts as a personal assistant. It lives in the menu bar as a small pixel-art mascot, opens a Liquid Glass panel on click, and hosts a growing set of **modules**, each a self-contained feature.
+
+v1 ships three modules:
+
+1. **Clipboard history**, with global shortcuts that work in every app.
+2. **App shortcuts**, configurable shortcuts that only fire inside PowerPoint, Word and Excel (and later any app).
+3. **Focus timer**.
+
+Parked for later: **Murmur** as a module. The module architecture (section 5) exists so Murmur and future features drop in without touching the core.
+
+### Principles
+
+- **Light.** Idle CPU near 0%, memory under ~60 MB, no Electron, no background web views. Launch in under a second.
+- **Native.** SwiftUI first, AppKit only where SwiftUI can't do it (floating panels, event taps, pasteboard).
+- **Keyboard-first.** Every action reachable by shortcut. Mouse is optional.
+- **Private.** Everything stays on the Mac. No network calls in v1, no telemetry.
+- **Charming, not noisy.** The mascot reacts to what you do but never interrupts, never pops up uninvited.
+
+### Out of scope for v1
+
+Cloud sync, iCloud, iOS companion, AI/LLM features, Murmur, typed text expansion (`;sig` → signature; candidate for v1.1), App Store distribution.
+
+---
+
+## 2. Platform and stack
+
+| Decision | Choice | Why |
+|---|---|---|
+| Min OS | macOS 26 (Tahoe) | Liquid Glass APIs (`glassEffect`, `GlassEffectContainer`) need it. Florian is the only user, so no need to back-support. |
+| Language / UI | Swift 6, SwiftUI, AppKit bridges | Native, light. |
+| Toolchain | Xcode 26 | Required for macOS 26 SDK. |
+| Project file | **XcodeGen** (`project.yml`, `.xcodeproj` git-ignored) | Text-only project definition, so a model can edit it without corrupting a `.pbxproj`. |
+| Menu bar | `MenuBarExtra` with `.menuBarExtraStyle(.window)` | Glass popover panel. |
+| Global hotkeys | [`KeyboardShortcuts`](https://github.com/sindresorhus/KeyboardShortcuts) (SPM) | Battle-tested, user-recordable shortcuts, stored in UserDefaults. |
+| Persistence | SwiftData for clipboard items and timer sessions; `UserDefaults` / `@AppStorage` for settings | Built in, no dependency. |
+| Launch at login | `SMAppService.mainApp` | Modern API. |
+| Distribution | Not sandboxed, Developer ID signed, run locally (notarize later if shared) | Pasting into other apps and app-scoped shortcuts need Accessibility + synthesized key events, which the sandbox blocks. |
+| Tests | XCTest / Swift Testing for logic (stores, state machines, matchers) | UI verified by running the app. |
+
+App is `LSUIElement = YES` (no Dock icon, no main menu). Bundle id: `com.fcascino.nib` (placeholder).
+
+**Permissions** the app asks for, each explained in a one-screen onboarding with the mascot:
+- **Accessibility**: to paste into the frontmost app and to fire app shortcuts. Required for clipboard paste and the App shortcuts module.
+- **Notifications**: for the focus timer. Optional.
+
+---
+
+## 3. Mascot and name
+
+The app is named after its mascot. The mascot is an **original** pixel creature drawn on a small grid (16×16 for the menu bar, 32×32 in the panel). Inspired by the feel of small terminal pixel critters, but its own shape, palette and personality. No borrowed silhouettes.
+
+### Name options
+
+| Name | Creature idea | Fit | Notes |
+|---|---|---|---|
+| **Nib** ⭐ | A tiny round ink-drop sprite with a pointy top (like a pen nib) and two dot eyes | Short, typeable, "nibbles" what you copy, pen nib = office/writing work | Few Mac apps use it. Recommended. |
+| **Pip** | A seed / sprout blob with one leaf that wilts when you lose focus | Friendly, tiny | Very common name (also "picture-in-picture"). |
+| **Mochi** | A soft square rice-cake blob that squishes | Cute, memorable | Many apps and brands already use it. |
+| **Bitsy** | A one-bit pixel bug with antennae | Says "pixel" outright | Slightly childish. |
+| **Kibo** | A little box robot with a screen face | Japanese for "hope", sounds like "keyboard" | Robot is the most generic look. |
+
+**Recommendation: Nib.** It's three letters, reads as a word in English and German, ties to writing and office work (the core v1 use), and has a clear, ownable silhouette: a drop with a pointed tip. Before committing, do a quick search of the Mac App Store and GitHub for clashes.
+
+### Mascot behaviour (v1)
+
+States are driven by an app-wide event bus (section 5.3). Each state is 2 to 6 frames.
+
+| State | Trigger | Look |
+|---|---|---|
+| `idle` | default | Slow blink every few seconds |
+| `munch` | Something copied | Two-frame chomp, once |
+| `paste` | Item pasted from history | Little hop |
+| `focus` | Focus timer running | Headband, eyes narrowed, no blinking |
+| `celebrate` | Focus session completed | Jump + sparkle, 2 seconds |
+| `sleep` | Mac idle > 10 min or timer on break | Zz |
+| `confused` | Action failed (e.g. missing Accessibility permission) | Question mark |
+
+Menu bar icon: monochrome template image (adapts to light/dark bar), optionally replaced by `mm:ss` countdown next to the sprite while the timer runs. Animations in the menu bar are subtle and can be turned off in Settings ("Calm mode").
+
+Sprites are defined **in code** as character grids (e.g. `"..##..", ".#oo#."`), rendered with SwiftUI `Canvas`. No image assets needed, easy to tweak, easy for a model to author.
+
+---
+
+## 4. Modules (v1)
+
+### 4.1 Clipboard history
+
+**Goal:** never lose something you copied, and paste any recent item into any app from the keyboard.
+
+> **Reference: Clipy 1.2.1**, the tool Florian uses today (inspiration only, no code or assets reused). Its workflow, which Nib keeps so muscle memory carries over:
+> - `⌘⇧V` pops a menu **at the cursor** with recent history (numbered, first items inline, older ones grouped in sub-folders of 10) and the snippet folders below. `⌘⇧C` = history only, `⌘⇧B` = snippets only.
+> - Pick an item and it's pasted straight into the frontmost app. A modifier while picking pastes as plain text (Clipy's "Beta" settings).
+> - **Snippets**: folders of saved texts, edited in a separate Snippets editor, importable/exportable as XML.
+> - Preferences pages: General, Menu, Type (which pasteboard types to store), Exclude apps, Shortcuts.
+>
+> What Nib improves on: Clipy's picker is a plain `NSMenu` with no search, no image previews and no pinning, and Clipy is unmaintained. Nib's picker is a searchable glass panel with the same keys.
+
+**Capture**
+- Watch `NSPasteboard.general.changeCount` on a 0.5 s timer (macOS has no change notification).
+- Store: plain text, rich text (RTF/HTML, keep plain fallback), images (PNG, capped size), file URLs. Record source app (bundle id + icon) and timestamp.
+- De-duplicate: copying an existing item moves it to the top.
+- **Skip** items marked concealed or transient (`org.nspasteboard.ConcealedType`, `org.nspasteboard.TransientType`, `org.nspasteboard.AutoGeneratedType`) so password managers never land in history.
+- Excluded apps list (default: 1Password, Keychain Access, Bitwarden).
+- History limit (default 200 items, configurable 50 to 1000); pinned items never expire.
+
+**Use**
+- **Global shortcut** (default `⌘⇧V`) opens a floating glass picker **at the mouse cursor / text caret**, without stealing focus from the current app (non-activating `NSPanel`).
+- Picker: search field focused, list of items with source-app icon and age, image thumbnails. Arrow keys / `⌃N`/`⌃P` to move, `↩` to paste, `⌥↩` to paste as plain text, `⌘1`…`⌘9` to paste item N directly, `⌘P` to pin, `⌫` to delete, `esc` to close.
+- **Paste** = write item to pasteboard, close panel, re-activate previous app, synthesize `⌘V` (needs Accessibility). If permission is missing, copy only and show the `confused` mascot with a hint.
+- Optional direct shortcuts (unset by default): "paste previous item", "paste as plain text".
+- Same list also visible in the menu bar panel's Clipboard tab.
+
+**Snippets** (carried over from Clipy, because it's part of the current workflow)
+- Folders of snippets (title + text). Shown below history in the `⌘⇧V` picker, and on their own via `⌘⇧B`.
+- Each folder can have its own global shortcut that opens the picker filtered to that folder (handy for an "Excel formulas" or "PowerPoint phrases" folder).
+- Snippet editor in Settings → Clipboard → Snippets: folder list, snippet list, text editor, drag to reorder.
+- **Import Clipy's snippets XML** (Clipy: Edit Snippets → Export) so nothing has to be retyped. Export in the same format.
+
+**Settings:** history size, stored types (text / rich text / images / files, like Clipy's Type page), exclusions, shortcuts (`⌘⇧V` all, `⌘⇧C` history, `⌘⇧B` snippets), "paste plain text by default", clear history.
+
+### 4.2 App shortcuts (PowerPoint, Word, Excel)
+
+**Goal:** define your own shortcuts that only fire when a specific app is frontmost, mapped to actions those apps don't give a handy shortcut for.
+
+> **Open:** confirm with Florian what they set up today for Office (which commands, in which app). The presets below are guesses.
+
+**Model**
+- A **profile** per app, keyed by bundle id: `com.microsoft.Powerpoint`, `com.microsoft.Word`, `com.microsoft.Excel`. Users can add any other app.
+- A profile has a list of **bindings**: `shortcut → action`.
+- Bindings are active only while their app is frontmost (listen to `NSWorkspace.didActivateApplicationNotification`, enable/disable the hotkeys). A shortcut can be reused across apps for different actions.
+
+**Action types (v1)**
+1. **Menu command:** press a menu item by its path, e.g. `Arrange › Align › Align Left`, via the Accessibility API (`AXUIElement`). Most robust, survives Office keyboard changes. Matching by title is language-dependent, so store the path as shown in the user's Office language.
+2. **Key sequence:** send one or more keystrokes (e.g. `⌥⌘⇧V` for "paste and match formatting"). Good for chaining.
+3. **Paste text:** insert a fixed snippet (uses the clipboard paste path).
+
+Each action reports failure (menu item not found, permission missing) via the mascot `confused` state and a small toast in the panel.
+
+**Starter presets** (shipped disabled, user turns on and edits):
+- PowerPoint: align left/center/right/top/middle/bottom, distribute horizontally/vertically, group/ungroup, bring to front/send to back.
+- Word: paste as plain text, apply Heading 1/2/3, insert page break.
+- Excel: paste values only, format as number with 2 decimals, insert row/column, autofit column width.
+
+**Editor UI:** in Settings → App shortcuts: app picker on the left, bindings table on the right (shortcut recorder, action type, action detail). "Record menu path" helper: opens a searchable list of the target app's current menu items, read via Accessibility, so the user picks instead of typing.
+
+### 4.3 Focus timer
+
+**Goal:** a calm, Pomodoro-style timer with the mascot as company.
+
+- Presets: Focus 25 / Short break 5 / Long break 15 minutes, long break every 4 focus sessions. All editable. Plus a custom one-off duration.
+- Controls: start, pause, resume, skip, stop. Global shortcut to start/pause (unset by default).
+- Menu bar shows remaining `mm:ss` next to the mascot while running (toggle in settings).
+- Panel tab: big glass ring countdown, session dots (e.g. ●●○○), optional label ("Deck for client X").
+- End of session: system notification + optional soft sound; mascot `celebrate`, then `sleep` during break.
+- Today's stats: number of focus sessions and total focus minutes; simple 7-day bar list. Stored with SwiftData.
+- Timer survives the panel closing and sleep/wake (use absolute end date, not tick counting).
+- Optional, v1.1: turn on a macOS Focus mode during sessions via a Shortcuts integration.
+
+### 4.4 Murmur (parked)
+
+Planned as a future module. Nothing is built for it in v1. The only requirement now: the module system must support a module that owns its own global shortcut, its own panel tab, its own settings page and possibly a long-running background process or audio session. Section 5 covers that.
+
+---
+
+## 5. Architecture
+
+### 5.1 Layout
+
+```
+Nib/
+  project.yml                 # XcodeGen
+  Nib/
+    App/                      # NibApp.swift, AppDelegate, MenuBarExtra scene, onboarding
+    Core/
+      Modules/                # AssistantModule protocol, ModuleRegistry
+      Events/                 # EventBus (mascot + cross-module signals)
+      Hotkeys/                # thin wrapper over KeyboardShortcuts, app-scoped activation
+      Permissions/            # Accessibility + notifications checks and prompts
+      Paste/                  # PasteService: write pasteboard, reactivate app, ⌘V
+      Persistence/            # SwiftData container, migrations
+    DesignSystem/             # Glass components, tokens, typography, toasts
+    Mascot/                   # Sprite grids, renderer, animator, state machine
+    Modules/
+      Clipboard/
+      AppShortcuts/
+      FocusTimer/
+    Settings/                 # Settings window shell, General page, About
+  NibTests/
+```
+
+### 5.2 Module contract
+
+```swift
+@MainActor
+protocol AssistantModule: AnyObject, Identifiable {
+    var id: String { get }                 // "clipboard", "appShortcuts", "focusTimer", later "murmur"
+    var title: String { get }
+    var systemImage: String { get }        // SF Symbol for tab/settings
+    var isEnabled: Bool { get set }        // persisted by the registry
+
+    func start(context: ModuleContext)     // register hotkeys, start watchers
+    func stop()                            // tear everything down
+
+    @ViewBuilder var panelView: AnyView { get }     // tab in the menu bar panel (optional: return nil-like EmptyView)
+    @ViewBuilder var settingsView: AnyView { get }  // page in Settings
+    var menuBarAccessory: AnyView? { get }          // e.g. timer's mm:ss
+}
+
+struct ModuleContext {
+    let events: EventBus
+    let hotkeys: HotkeyService
+    let paste: PasteService
+    let permissions: PermissionService
+    let modelContainer: ModelContainer
+}
+```
+
+- `ModuleRegistry` holds all modules in order, starts enabled ones at launch, and exposes them to the panel (tabs) and Settings (sidebar).
+- Modules never import each other. They talk only through `EventBus` and shared services.
+- Adding Murmur later = one new folder under `Modules/` + one line in the registry.
+
+### 5.3 Event bus
+
+A small `@Observable` hub with typed events (`AsyncStream` or Combine `PassthroughSubject`):
+
+```swift
+enum AppEvent {
+    case copied(sourceApp: String?)
+    case pasted
+    case timerStarted, timerPaused, timerFinished(kind: TimerKind), breakStarted
+    case actionFailed(reason: String)
+    case userIdle, userActive
+}
+```
+
+The mascot state machine subscribes and maps events to states (section 3).
+
+### 5.4 Panel UI
+
+- `MenuBarExtra(.window)` with a glass panel ~360×480.
+- Header: mascot (32×32, animated) + app name + settings gear.
+- Tab strip (glass segmented control) with one tab per enabled module.
+- Footer: permission warnings if any.
+- Settings: a regular window with `NavigationSplitView` sidebar: General, one page per module, About.
+
+### 5.5 Design system (Liquid Glass)
+
+- Use system materials: `.glassEffect()` on cards and controls, `GlassEffectContainer` to group glass shapes so they blend, `.buttonStyle(.glass)` / `.glassProminent` for buttons.
+- Don't stack glass on glass; content (lists, text) sits on plain backgrounds inside a glass container.
+- Tokens: 8 pt spacing grid, corner radius 12 (cards) / 8 (rows), SF Pro, SF Mono for timer digits and shortcut chips.
+- One accent colour taken from the mascot palette; respect system accent if the user prefers (setting).
+- Respect Reduce Transparency, Reduce Motion (mascot stops animating) and Increase Contrast.
+
+---
+
+## 6. Build plan: tasks for the implementing model
+
+Rules for whoever builds (Sonnet or otherwise):
+
+- **One task = one branch = one PR.** Keep PRs under ~400 lines of change where possible.
+- Do tasks **in order**; each lists what it depends on.
+- Each task has acceptance criteria. A task is done when they all hold, the project builds with `xcodebuild` and tests pass.
+- Swift 6 strict concurrency on. No force-unwraps outside tests. No new third-party dependency without asking Florian (KeyboardShortcuts is pre-approved).
+- **Building needs Florian's Mac** (Xcode 26, macOS 26). The cloud container is Linux and cannot build this app. Run builds through a Remote Control session on the Mac: `xcodegen generate && xcodebuild -scheme Nib -destination 'platform=macOS' build test`.
+- Don't invent features outside this spec. If something is unclear, ask, and pick the simplest option meanwhile.
+
+### Milestone A: Skeleton
+
+**T1. Project scaffold**
+- Create `project.yml` (XcodeGen): macOS 26 app target `Nib`, test target `NibTests`, Swift 6, `LSUIElement=YES`, hardened runtime, no sandbox, bundle id placeholder. Add KeyboardShortcuts via SPM.
+- `NibApp.swift` with a `MenuBarExtra` (SF Symbol placeholder icon) opening an empty `.window` panel with "Hello" text. Settings scene with empty window.
+- `.gitignore` (xcodeproj, DerivedData, .DS_Store), `README.md` with build steps, `CLAUDE.md` with the rules above.
+- ✅ Builds; app shows in menu bar only (no Dock icon); clicking opens the panel; quitting via a Quit button works.
+
+**T2. Module system** (needs T1)
+- Implement `AssistantModule`, `ModuleContext`, `ModuleRegistry` (section 5.2) with persisted enabled flags.
+- Panel shows a tab per enabled module; Settings shows a sidebar page per module plus General.
+- Add a throwaway `DemoModule` to prove it, removed in T8.
+- ✅ Toggling a module in Settings → General adds/removes its tab live and persists across relaunch. Unit test for registry start/stop ordering.
+
+**T3. Design system** (needs T1)
+- `DesignSystem/`: tokens (spacing, radii, fonts), `GlassCard`, `GlassTabBar`, `ShortcutChip` (renders `⌘⇧V` nicely), `Toast` overlay, `EmptyState` view.
+- Preview file showing every component.
+- ✅ Components render in Xcode previews in light and dark; Reduce Transparency falls back to solid backgrounds.
+
+**T4. Core services** (needs T2)
+- `EventBus` (5.3), `PermissionService` (check/request Accessibility via `AXIsProcessTrustedWithOptions`; notifications via `UNUserNotificationCenter`), `HotkeyService` (wrap KeyboardShortcuts, plus `setActive(_:forBundleID:)` for app-scoped names), `PasteService` (write item to pasteboard, re-activate given app, post `⌘V` via `CGEvent`).
+- ✅ Unit tests for EventBus. A debug menu item "Test paste" pastes "hello" into the frontmost app when Accessibility is granted, and posts `actionFailed` otherwise.
+
+**T5. Onboarding** (needs T3, T4)
+- First-launch window: welcome, Accessibility explanation + "Open System Settings" button that polls until granted, notifications request, done. Re-openable from Settings → General.
+- ✅ Fresh install shows onboarding once; granting permission flips the step to ✓ without relaunch.
+
+### Milestone B: Mascot
+
+**T6. Sprite engine** (needs T3)
+- `Mascot/Sprite.swift`: a sprite is frames of character grids + a palette map (`"#" → outline`, `"o" → eye`, `"." → clear`). `SpriteView` renders a frame with `Canvas`, nearest-neighbour, at any integer scale.
+- `MenuBarSpriteRenderer` produces an `NSImage` template (monochrome) at 18 pt height for the menu bar.
+- ✅ Preview shows a test sprite at 1×, 2×, 4× crisp. Menu bar shows the sprite instead of the SF Symbol.
+
+**T7. Mascot art + state machine** (needs T4, T6, and the chosen name/creature)
+- Draw the mascot's frames for every state in section 3 (16×16 and 32×32). Original design only.
+- `MascotController` (`@Observable`): subscribes to `EventBus`, maps events to states with priorities and durations (`celebrate` 2 s then back), idle blink timer, Reduce Motion + "Calm mode" support.
+- Panel header shows the 32×32 animated mascot; menu bar shows the 16×16 one.
+- ✅ Debug menu can fire each event and the right animation plays; Reduce Motion freezes on a still frame; idle CPU stays ~0% (animation timers stop when nothing is animating).
+
+### Milestone C: Clipboard
+
+**T8. Clipboard capture + store** (needs T4)
+- SwiftData model `ClipItem` (id, kind, text, rtfData, imageData capped, fileURLs, sourceBundleID, createdAt, lastUsedAt, isPinned, contentHash).
+- `ClipboardWatcher`: polls `changeCount`, reads types, skips concealed/transient/excluded, de-dups by hash, enforces limit (pins exempt). Emits `.copied`.
+- Remove `DemoModule`.
+- ✅ Unit tests: dedup moves to top, concealed type skipped, limit prunes oldest non-pinned, image over cap is downscaled.
+
+**T9. Clipboard picker panel** (needs T3, T8)
+- Floating non-activating `NSPanel` hosting SwiftUI, shown at the mouse location (clamped to screen), glass styled. Search (fuzzy, case-insensitive), list with source icon + relative time + thumbnails, keyboard nav and all keys from 4.1.
+- Global shortcut `⌘⇧V` (recordable) toggles it. Panel closes on `esc`, on click outside and after paste.
+- ✅ Opening the picker from Word doesn't take focus away from Word; `↩` pastes into Word; `⌥↩` pastes plain; `⌘3` pastes the third item.
+
+**T10. Clipboard tab + settings** (needs T9)
+- Panel tab: same list (reuse the view), pinned section on top, clear button.
+- Settings page: history size, excluded apps (app picker), paste-plain default, shortcuts (recorders), clear history.
+- ✅ Changing history size prunes immediately; excluding an app stops capture from it.
+
+**T10b. Snippets** (needs T9)
+- SwiftData `SnippetFolder` (title, order, shortcutName?) and `Snippet` (title, text, order). Show folders under history in the picker; `⌘⇧B` opens snippets only; per-folder shortcuts open the picker filtered to that folder.
+- Snippet editor page; import/export of Clipy's snippets XML (folders → snippets → title/content). Ask Florian for an exported file to test with.
+- ✅ Unit test: import of a sample Clipy XML round-trips through export. Manual: a per-folder shortcut pastes a snippet into Excel.
+
+### Milestone D: App shortcuts
+
+**T11. Shortcut engine** (needs T4)
+- Models: `AppProfile` (bundleID, name, isEnabled, bindings), `Binding` (id, shortcutName, action, isEnabled), `ShortcutAction` enum (`menuPath([String])`, `keys([KeyStroke])`, `pasteText(String)`). Persist as JSON in Application Support (easy to back up / hand-edit).
+- `FrontmostAppMonitor`: on app switch, enable bindings for that app, disable others.
+- `MenuPathExecutor` (AX: walk menu bar by titles, `AXPress`), `KeySequenceExecutor` (CGEvent), `pasteText` via `PasteService`.
+- ✅ Unit tests for profile matching and JSON round-trip. Manual: a binding `⌃⌥L → menuPath ["Arrange","Align","Align Left"]` works in PowerPoint and does nothing in Safari.
+
+**T12. Office presets + editor UI** (needs T3, T11)
+- Ship the starter presets from 4.2 as a bundled JSON (all disabled).
+- Settings page: app list (add any app from /Applications), bindings table with shortcut recorder, action type picker, detail editor; "Pick from menu" sheet that lists the target app's menu items via AX (app must be running) with search.
+- ✅ Florian can add, edit, disable, delete bindings without touching JSON; "Pick from menu" fills the path.
+
+### Milestone E: Focus timer
+
+**T13. Timer engine** (needs T4)
+- `FocusTimer` state machine: idle → focusing → paused → onBreak → idle; uses absolute `endDate`; handles sleep/wake; auto-advance to break and back per settings. Emits events. SwiftData `FocusSession` (start, end, kind, completed, label).
+- Notifications at session end (if permitted), optional sound.
+- ✅ Unit tests for transitions, pause/resume math, long break every Nth session, sleep across end time completes the session.
+
+**T14. Timer UI** (needs T3, T7, T13)
+- Panel tab: glass ring countdown, controls, preset chips, label field, session dots, today + 7-day stats.
+- Menu bar accessory `mm:ss` (toggle). Global start/pause shortcut. Settings page for durations, cadence, sound, menu bar display.
+- ✅ Timer keeps running with panel closed; menu bar text updates once per second only while running; mascot shows `focus`, `celebrate`, `sleep` at the right moments.
+
+### Milestone F: Finish
+
+**T15. General settings + launch at login**
+- General page: launch at login (`SMAppService`), calm mode, accent colour choice, module toggles, re-run onboarding, quit. About page with version and mascot.
+- ✅ Launch at login toggle survives reboot.
+
+**T16. Polish + release build**
+- Pass over accessibility (VoiceOver labels, keyboard focus), Reduce Motion/Transparency, empty states, error toasts. Measure idle CPU and memory, fix anything above the targets in section 1.
+- Archive script: build Release, sign with Developer ID, (optional) notarize, produce a zip in `dist/`.
+- ✅ Checklist in the PR showing measured CPU/memory and each accessibility item checked.
+
+---
+
+## 7. Open questions for Florian
+
+1. **Name:** Nib (recommended), or another from section 3?
+2. **Clipy:** what do you miss in it or find annoying? And could you export your snippets (Edit Snippets → Export) so Nib can import them?
+3. **Office shortcuts:** are these today Clipy snippet folders with shortcuts, or something else? Which 5 to 10 commands do you use most, and is Office in English or German? (Menu paths depend on the UI language.)
+4. **Timer:** classic 25/5/15 fine as the default?
+5. **Developer account:** do you have an Apple Developer ID for signing, or is a local, ad-hoc signed build enough for now?
