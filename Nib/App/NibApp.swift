@@ -7,6 +7,7 @@ struct NibApp: App {
     var body: some Scene {
         MenuBarExtra {
             PanelView()
+                .environment(appDelegate.model)
         } label: {
             Image(systemName: "drop.fill")
                 .accessibilityLabel("Nib")
@@ -15,6 +16,7 @@ struct NibApp: App {
 
         Settings {
             SettingsView()
+                .environment(appDelegate.model)
         }
     }
 }
