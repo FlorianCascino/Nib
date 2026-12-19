@@ -2,7 +2,7 @@ import Foundation
 
 /// Case-insensitive fuzzy matching: contiguous matches score highest (earlier is better),
 /// then in-order subsequences (consecutive characters and word starts score higher).
-enum FuzzyMatcher {
+nonisolated enum FuzzyMatcher {
     /// Only the start of long texts is searched, to keep typing snappy.
     static let maxScannedCharacters = 4000
 
