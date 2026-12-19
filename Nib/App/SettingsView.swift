@@ -58,6 +58,12 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
+            Section("Mascot") {
+                Toggle("Calm mode (no animation in the menu bar)", isOn: Binding(
+                    get: { model.mascot.calmMode },
+                    set: { model.mascot.calmMode = $0 }
+                ))
+            }
             Section("Permissions") {
                 LabeledContent("Accessibility") {
                     Text(model.permissions.isAccessibilityTrusted ? "Granted" : "Not granted")
