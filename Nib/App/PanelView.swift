@@ -14,21 +14,24 @@ struct PanelView: View {
                                        systemImage: "square.dashed",
                                        description: Text("Turn modules on in Settings → General."))
             } else {
-                Picker("Module", selection: $selectedTab) {
-                    ForEach(modules, id: \.id) { module in
-                        Label(module.title, systemImage: module.systemImage).tag(module.id)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+                GlassTabBar(
+                    items: modules.map { .init(id: $0.id, title: $0.title, systemImage: $0.systemImage) },
+                    selection: Binding(
+                        get: { currentModule(in: modules)?.id ?? "" },
+                        set: { selectedTab = $0 }
+                    ),
+                    showsTitles: modules.count <= 3
+                )
+                .padding(.horizontal, Spacing.m)
+                .padding(.bottom, Spacing.s)
 
                 currentModule(in: modules)?.panelView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(width: 360, height: 480)
+        .toastOverlay(model.toasts)
+        .nibAccent()
     }
 
     private var header: some View {
@@ -55,7 +58,7 @@ struct PanelView: View {
             .help("Quit Nib")
             .accessibilityLabel("Quit Nib")
         }
-        .padding(16)
+        .padding(Spacing.m)
     }
 
     private func currentModule(in modules: [any AssistantModule]) -> (any AssistantModule)? {

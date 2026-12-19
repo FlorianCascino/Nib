@@ -6,6 +6,7 @@ import Observation
 @Observable
 final class AppModel {
     let registry: ModuleRegistry
+    let toasts = ToastCenter()
 
     init() {
         registry = ModuleRegistry(modules: [
