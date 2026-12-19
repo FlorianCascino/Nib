@@ -11,8 +11,6 @@ final class ClipboardModule: AssistantModule {
 
     let settings = ClipboardSettings()
     private(set) var store: ClipboardStore?
-    /// Bumped whenever history changes outside SwiftUI's view (e.g. a pin in the picker).
-    private(set) var revision = 0
 
     @ObservationIgnored private var watcher: ClipboardWatcher?
     @ObservationIgnored private var picker: ClipboardPickerController?
@@ -70,7 +68,6 @@ final class ClipboardModule: AssistantModule {
         guard let context, let store else { return }
         let content = item.pasteContent
         store.markUsed(item)
-        revision += 1
         Task { await context.paste.paste(content, plainText: plainText) }
     }
 
@@ -80,13 +77,18 @@ final class ClipboardModule: AssistantModule {
         paste(item, plainText: plainText)
     }
 
+    /// Prunes right away after the history size changes.
+    func applyHistoryLimit() {
+        store?.prune(limit: settings.historyLimit)
+    }
+
     // MARK: Views
 
     var panelView: AnyView {
-        AnyView(Text("Clipboard history arrives in T10.").foregroundStyle(.secondary))
+        AnyView(ClipboardTabView(module: self))
     }
 
     var settingsView: AnyView {
-        AnyView(Form { Text("Clipboard settings arrive in T10.") }.formStyle(.grouped))
+        AnyView(ClipboardSettingsView(module: self, settings: settings))
     }
 }

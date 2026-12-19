@@ -1,0 +1,100 @@
+import SwiftData
+import SwiftUI
+
+/// The Clipboard tab in the menu bar panel.
+struct ClipboardTabView: View {
+    let module: ClipboardModule
+
+    @Query(sort: \ClipItem.lastUsedAt, order: .reverse) private var items: [ClipItem]
+    @State private var query = ""
+    @State private var confirmClear = false
+
+    private var filtered: [ClipItem] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return items }
+        return items
+            .compactMap { item in FuzzyMatcher.score(trimmed, in: item.searchableText).map { (item, $0) } }
+            .sorted { $0.1 > $1.1 }
+            .map(\.0)
+    }
+
+    var body: some View {
+        let list = filtered
+        let pinned = list.filter(\.isPinned)
+        let recent = list.filter { !$0.isPinned }
+
+        VStack(spacing: Spacing.s) {
+            HStack(spacing: Spacing.s) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Search history", text: $query)
+                    .textFieldStyle(.plain)
+                if !items.isEmpty {
+                    Button("Clear") { confirmClear = true }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .help("Clear history (pinned items stay)")
+                }
+            }
+            .padding(.horizontal, Spacing.m)
+
+            if list.isEmpty {
+                EmptyState(title: items.isEmpty ? "Nothing copied yet" : "No matches",
+                           systemImage: "doc.on.clipboard",
+                           message: items.isEmpty ? "Copy something, or press ⌘⇧V anywhere." : nil)
+                    .frame(maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        if !pinned.isEmpty {
+                            header("Pinned")
+                            ForEach(pinned) { row($0) }
+                        }
+                        if !recent.isEmpty {
+                            if !pinned.isEmpty { header("Recent") }
+                            ForEach(recent) { row($0) }
+                        }
+                    }
+                    .padding(.horizontal, Spacing.s)
+                    .padding(.bottom, Spacing.s)
+                }
+            }
+        }
+        .confirmationDialog("Clear clipboard history?", isPresented: $confirmClear) {
+            Button("Clear History", role: .destructive) { module.store?.clear() }
+        } message: {
+            Text("Pinned items stay.")
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, Spacing.s)
+            .padding(.top, Spacing.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ item: ClipItem) -> some View {
+        Button {
+            paste(item, plainText: module.settings.pastePlainByDefault)
+        } label: {
+            ClipRowView(item: item)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Paste") { paste(item, plainText: false) }
+            Button("Paste as Plain Text") { paste(item, plainText: true) }
+            Divider()
+            Button(item.isPinned ? "Unpin" : "Pin") { module.store?.togglePin(item) }
+            Button("Delete", role: .destructive) { module.store?.delete(item) }
+        }
+        .accessibilityHint("Pastes into the previous app")
+    }
+
+    private func paste(_ item: ClipItem, plainText: Bool) {
+        // Close the menu bar panel so the previous app gets focus back.
+        NSApp.keyWindow?.orderOut(nil)
+        module.paste(item, plainText: plainText)
+    }
+}
