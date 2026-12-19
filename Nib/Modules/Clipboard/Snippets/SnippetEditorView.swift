@@ -116,7 +116,7 @@ struct SnippetEditorView: View {
         selectedSnippetID = nil
     }
 
-    private func columnButtons(add: (() -> Void)?, remove: (() -> Void)?, label: String) -> some View {
+    private func columnButtons(add: (@MainActor () -> Void)?, remove: (@MainActor () -> Void)?, label: String) -> some View {
         HStack(spacing: 0) {
             Button { add?() } label: { Image(systemName: "plus").frame(width: 24, height: 20) }
                 .disabled(add == nil)
