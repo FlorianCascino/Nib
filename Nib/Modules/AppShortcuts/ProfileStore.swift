@@ -94,13 +94,13 @@ final class ProfileStore {
         }
     }
 
-    nonisolated static func encode(_ profiles: [AppProfile]) throws -> Data {
+    static func encode(_ profiles: [AppProfile]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(profiles)
     }
 
-    nonisolated static func decode(_ data: Data) throws -> [AppProfile] {
+    static func decode(_ data: Data) throws -> [AppProfile] {
         try JSONDecoder().decode([AppProfile].self, from: data)
     }
 }

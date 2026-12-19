@@ -18,7 +18,7 @@ final class AppModel {
 
     @ObservationIgnored private var subscriptions: [EventSubscription] = []
     @ObservationIgnored private let idleMonitor: IdleMonitor
-    @ObservationIgnored private(set) lazy var onboarding = OnboardingWindowController(model: self)
+    @ObservationIgnored private var onboarding: OnboardingWindowController?
 
     /// Every SwiftData model in the app.
     static let models: [any PersistentModel.Type] = [
@@ -68,11 +68,15 @@ final class AppModel {
         if let storeError {
             toasts.show("Couldn't open the history store, using a temporary one: \(storeError.localizedDescription)", style: .error, duration: .seconds(8))
         }
+        let onboarding = OnboardingWindowController(model: self)
+        self.onboarding = onboarding
         onboarding.showIfNeeded()
     }
 
     func showOnboarding() {
-        onboarding.show()
+        let controller = onboarding ?? OnboardingWindowController(model: self)
+        onboarding = controller
+        controller.show()
     }
 
     func stop() {

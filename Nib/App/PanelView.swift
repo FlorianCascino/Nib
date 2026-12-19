@@ -15,7 +15,7 @@ struct PanelView: View {
                                        description: Text("Turn modules on in Settings → General."))
             } else {
                 GlassTabBar(
-                    items: modules.map { .init(id: $0.id, title: $0.title, systemImage: $0.systemImage) },
+                    items: modules.map { GlassTabBar<String>.Item(id: $0.id, title: $0.title, systemImage: $0.systemImage) },
                     selection: Binding(
                         get: { currentModule(in: modules)?.id ?? "" },
                         set: { selectedTab = $0 }
