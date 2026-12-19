@@ -3,6 +3,7 @@ import SwiftUI
 enum SettingsPage: Hashable {
     case general
     case module(String)
+    case about
 }
 
 struct SettingsView: View {
@@ -19,12 +20,14 @@ struct SettingsView: View {
                             .tag(SettingsPage.module(module.id))
                     }
                 }
+                Label("About", systemImage: "info.circle").tag(SettingsPage.about)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200)
         } detail: {
             detail
         }
-        .frame(minWidth: 680, minHeight: 460)
+        .frame(minWidth: 760, minHeight: 520)
+        .nibAccent()
     }
 
     @ViewBuilder
@@ -37,37 +40,10 @@ struct SettingsView: View {
             } else {
                 GeneralSettingsView()
             }
+        case .about:
+            AboutView()
         case .general, .none:
             GeneralSettingsView()
         }
-    }
-}
-
-struct GeneralSettingsView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Form {
-            Section("Modules") {
-                ForEach(model.registry.modules, id: \.id) { module in
-                    Toggle(isOn: Binding(
-                        get: { model.registry.isEnabled(module.id) },
-                        set: { model.registry.setEnabled($0, for: module.id) }
-                    )) {
-                        Label(module.title, systemImage: module.systemImage)
-                    }
-                }
-            }
-            Section("Permissions") {
-                LabeledContent("Accessibility") {
-                    Text(model.permissions.isAccessibilityTrusted ? "Granted" : "Not granted")
-                        .foregroundStyle(model.permissions.isAccessibilityTrusted ? Color.secondary : Color.orange)
-                }
-                Button("Show Welcome Guide…") { model.showOnboarding() }
-            }
-        }
-        .formStyle(.grouped)
-        .navigationTitle("General")
-        .onAppear { model.permissions.refresh() }
     }
 }

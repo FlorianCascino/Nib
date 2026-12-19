@@ -8,15 +8,16 @@ struct NibApp: App {
         MenuBarExtra {
             PanelView()
                 .environment(appDelegate.model)
+                .modelContainer(appDelegate.model.modelContainer)
         } label: {
-            Image(systemName: "drop.fill")
-                .accessibilityLabel("Nib")
+            MenuBarLabel(model: appDelegate.model)
         }
         .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()
                 .environment(appDelegate.model)
+                .modelContainer(appDelegate.model.modelContainer)
         }
     }
 }

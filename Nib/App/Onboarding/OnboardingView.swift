@@ -13,7 +13,7 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: Spacing.l) {
-            OnboardingMascot()
+            MascotView(controller: model.mascot, pixelSize: 4)
                 .frame(height: 72)
                 .padding(.top, Spacing.l)
 
@@ -172,16 +172,5 @@ private struct PermissionRow: View {
         .frame(maxWidth: 400)
         .accessibilityElement(children: .combine)
         .accessibilityValue(isGranted ? "Granted" : "Not granted")
-    }
-}
-
-/// Placeholder until the mascot sprite lands in T7.
-private struct OnboardingMascot: View {
-    var body: some View {
-        Image(systemName: "drop.fill")
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(NibColor.ink)
-            .accessibilityHidden(true)
     }
 }
