@@ -47,11 +47,14 @@ struct SnippetEditorView: View {
     private var folderColumn: some View {
         VStack(spacing: 0) {
             List(selection: $selectedFolderID) {
-                ForEach(folders) { folder in
-                    Label(folder.title.isEmpty ? "Untitled" : folder.title, systemImage: "folder")
-                        .tag(folder.id)
+                ForEach(folders, id: \.id) { (folder: SnippetFolder) in
+                    let title: String = folder.title.isEmpty ? "Untitled" : folder.title
+                    Label(title, systemImage: "folder")
+                        .tag(Optional(folder.id))
                 }
-                .onMove { store.moveFolders(from: $0, to: $1) }
+                .onMove { (source: IndexSet, destination: Int) in
+                    store.moveFolders(from: source, to: destination)
+                }
             }
             columnButtons(add: addFolder, remove: selectedFolder == nil ? nil : removeFolder, label: "folder")
         }
@@ -61,12 +64,15 @@ struct SnippetEditorView: View {
         VStack(spacing: 0) {
             List(selection: $selectedSnippetID) {
                 if let folder = selectedFolder {
-                    ForEach(folder.sortedSnippets) { snippet in
-                        Text(snippet.title.isEmpty ? snippet.text : snippet.title)
+                    ForEach(folder.sortedSnippets, id: \.id) { (snippet: Snippet) in
+                        let title: String = snippet.title.isEmpty ? snippet.text : snippet.title
+                        Text(verbatim: title)
                             .lineLimit(1)
-                            .tag(snippet.id)
+                            .tag(Optional(snippet.id))
                     }
-                    .onMove { store.moveSnippets(in: folder, from: $0, to: $1) }
+                    .onMove { (source: IndexSet, destination: Int) in
+                        store.moveSnippets(in: folder, from: source, to: destination)
+                    }
                 }
             }
             columnButtons(add: selectedFolder == nil ? nil : addSnippet,

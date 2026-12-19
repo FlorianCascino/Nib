@@ -1,6 +1,6 @@
 import Foundation
 
-struct TimerConfig: Equatable, Sendable {
+nonisolated struct TimerConfig: Equatable, Sendable {
     var focus: TimeInterval = 25 * 60
     var shortBreak: TimeInterval = 5 * 60
     var longBreak: TimeInterval = 15 * 60
