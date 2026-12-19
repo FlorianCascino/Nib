@@ -14,6 +14,7 @@ final class AppModel {
     let registry: ModuleRegistry
 
     @ObservationIgnored private var subscriptions: [EventSubscription] = []
+    @ObservationIgnored private(set) lazy var onboarding = OnboardingWindowController(model: self)
 
     init() {
         hotkeys = HotkeyService(frontmost: frontmost)
@@ -35,6 +36,11 @@ final class AppModel {
             }
         })
         registry.startAll(context: context)
+        onboarding.showIfNeeded()
+    }
+
+    func showOnboarding() {
+        onboarding.show()
     }
 
     func stop() {

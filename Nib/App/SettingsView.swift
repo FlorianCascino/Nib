@@ -58,8 +58,16 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
+            Section("Permissions") {
+                LabeledContent("Accessibility") {
+                    Text(model.permissions.isAccessibilityTrusted ? "Granted" : "Not granted")
+                        .foregroundStyle(model.permissions.isAccessibilityTrusted ? Color.secondary : Color.orange)
+                }
+                Button("Show Welcome Guide…") { model.showOnboarding() }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("General")
+        .onAppear { model.permissions.refresh() }
     }
 }
