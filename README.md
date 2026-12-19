@@ -32,3 +32,23 @@ Without setup, the app is signed ad hoc. That runs fine, but macOS drops the Acc
 
 - **Accessibility**: to paste into other apps and run app shortcuts.
 - **Notifications** (optional): focus timer alerts.
+
+## Release build
+
+```sh
+scripts/archive.sh                      # Developer ID signed zip in dist/
+NOTARY_PROFILE=nib scripts/archive.sh   # also notarize (after `xcrun notarytool store-credentials nib`)
+ADHOC=1 scripts/archive.sh              # ad-hoc signed, for this Mac only
+```
+
+## Measuring idle cost
+
+```sh
+scripts/measure.sh 60   # average/peak CPU and memory of the running app
+```
+
+## Data
+
+- Clipboard history, snippets and focus sessions: `~/Library/Application Support/Nib/Nib.store` (SwiftData)
+- App shortcuts: `~/Library/Application Support/Nib/app-shortcuts.json` (hand-editable)
+- Settings and recorded shortcuts: `defaults read com.fcascino.nib`
