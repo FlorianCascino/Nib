@@ -23,6 +23,8 @@ final class AppModel {
     /// Every SwiftData model in the app.
     static let models: [any PersistentModel.Type] = [
         ClipItem.self,
+        SnippetFolder.self,
+        Snippet.self,
     ]
 
     @ObservationIgnored private var storeError: Error?

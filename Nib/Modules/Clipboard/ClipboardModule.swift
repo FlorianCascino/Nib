@@ -11,13 +11,15 @@ final class ClipboardModule: AssistantModule {
 
     let settings = ClipboardSettings()
     private(set) var store: ClipboardStore?
+    private(set) var snippetStore: SnippetStore?
 
     @ObservationIgnored private var watcher: ClipboardWatcher?
     @ObservationIgnored private var picker: ClipboardPickerController?
     @ObservationIgnored private var context: ModuleContext?
+    @ObservationIgnored private var folderShortcuts: [KeyboardShortcuts.Name] = []
 
     static let globalShortcuts: [KeyboardShortcuts.Name] = [
-        .clipboardPicker, .clipboardHistory, .pastePreviousItem, .pastePlainText,
+        .clipboardPicker, .clipboardHistory, .snippetsPicker, .pastePreviousItem, .pastePlainText,
     ]
 
     func start(context: ModuleContext) {
@@ -30,15 +32,35 @@ final class ClipboardModule: AssistantModule {
         watcher.start()
         self.watcher = watcher
 
+        let snippetStore = SnippetStore(context: context.modelContainer.mainContext)
+        snippetStore.onFoldersChanged = { [weak self] in self?.registerFolderShortcuts() }
+        self.snippetStore = snippetStore
+
         let model = PickerViewModel(store: store)
+        model.snippets = snippetStore
         model.onPaste = { [weak self] entry, plain in self?.paste(entry, plainText: plain) }
         picker = ClipboardPickerController(model: model, settings: settings)
 
         let hotkeys = context.hotkeys
         hotkeys.register(.clipboardPicker) { [weak self] in self?.picker?.toggle(.all) }
         hotkeys.register(.clipboardHistory) { [weak self] in self?.picker?.toggle(.history) }
+        hotkeys.register(.snippetsPicker) { [weak self] in self?.picker?.toggle(.snippets) }
         hotkeys.register(.pastePreviousItem) { [weak self] in self?.pasteHistoryItem(at: 1, plainText: false) }
         hotkeys.register(.pastePlainText) { [weak self] in self?.pasteHistoryItem(at: 0, plainText: true) }
+        registerFolderShortcuts()
+    }
+
+    /// One global shortcut per snippet folder, opening the picker on that folder.
+    func registerFolderShortcuts() {
+        guard let context, let snippetStore else { return }
+        for name in folderShortcuts { context.hotkeys.unregister(name) }
+        folderShortcuts = snippetStore.folders().compactMap { folder in
+            guard let raw = folder.shortcutName else { return nil }
+            let name = KeyboardShortcuts.Name(raw)
+            let folderID = folder.id
+            context.hotkeys.register(name) { [weak self] in self?.picker?.toggle(.folder(folderID)) }
+            return name
+        }
     }
 
     func stop() {
@@ -46,9 +68,10 @@ final class ClipboardModule: AssistantModule {
         watcher = nil
         picker?.hide()
         picker = nil
-        for name in Self.globalShortcuts {
+        for name in Self.globalShortcuts + folderShortcuts {
             context?.hotkeys.unregister(name)
         }
+        folderShortcuts = []
     }
 
     // MARK: Paste
@@ -89,6 +112,6 @@ final class ClipboardModule: AssistantModule {
     }
 
     var settingsView: AnyView {
-        AnyView(ClipboardSettingsView(module: self, settings: settings))
+        AnyView(ClipboardSettingsContainer(module: self))
     }
 }
