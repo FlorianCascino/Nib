@@ -25,6 +25,7 @@ final class AppModel {
         ClipItem.self,
         SnippetFolder.self,
         Snippet.self,
+        FocusSession.self,
     ]
 
     @ObservationIgnored private var storeError: Error?
@@ -47,6 +48,7 @@ final class AppModel {
         registry = ModuleRegistry(modules: [
             ClipboardModule(),
             AppShortcutsModule(),
+            FocusTimerModule(),
         ])
     }
 
