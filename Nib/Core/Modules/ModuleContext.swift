@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 /// Shared services handed to every module when it starts.
 struct ModuleContext {
@@ -7,11 +8,12 @@ struct ModuleContext {
     let paste: PasteService
     let permissions: PermissionService
     let frontmost: FrontmostAppMonitor
+    let modelContainer: ModelContainer
 }
 
 extension ModuleContext {
-    /// A fresh set of services for unit tests and previews.
-    static func testing() -> ModuleContext {
+    /// A fresh set of services with an in-memory store, for unit tests and previews.
+    static func testing() throws -> ModuleContext {
         let events = EventBus()
         let permissions = PermissionService()
         let frontmost = FrontmostAppMonitor()
@@ -20,7 +22,8 @@ extension ModuleContext {
             hotkeys: HotkeyService(frontmost: frontmost),
             paste: PasteService(permissions: permissions, events: events, frontmost: frontmost),
             permissions: permissions,
-            frontmost: frontmost
+            frontmost: frontmost,
+            modelContainer: try Persistence.makeContainer(models: AppModel.models, inMemory: true)
         )
     }
 }
