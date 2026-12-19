@@ -1,0 +1,76 @@
+import Foundation
+
+enum TimerKind: String, Codable, Sendable, CaseIterable {
+    case focus
+    case shortBreak
+    case longBreak
+
+    var isBreak: Bool { self != .focus }
+}
+
+/// App-wide signals. The mascot listens to all of them; modules post and listen
+/// without knowing about each other.
+enum AppEvent: Equatable, Sendable {
+    case copied(sourceApp: String?)
+    case pasted
+    case timerStarted
+    case timerPaused
+    case timerStopped
+    case timerFinished(kind: TimerKind)
+    case breakStarted
+    case actionFailed(reason: String)
+    case userIdle
+    case userActive
+}
+
+/// Returned by `EventBus.subscribe`. Call `cancel()` to stop receiving events.
+@MainActor
+final class EventSubscription {
+    private var onCancel: (() -> Void)?
+
+    init(onCancel: @escaping () -> Void) { self.onCancel = onCancel }
+
+    func cancel() {
+        onCancel?()
+        onCancel = nil
+    }
+}
+
+/// A tiny synchronous pub/sub hub on the main actor.
+@MainActor
+final class EventBus {
+    private var handlers: [(id: UUID, handler: (AppEvent) -> Void)] = []
+    private var continuations: [UUID: AsyncStream<AppEvent>.Continuation] = [:]
+
+    /// Delivers `event` to every subscriber, in subscription order.
+    func post(_ event: AppEvent) {
+        let current = handlers
+        for entry in current where handlers.contains(where: { $0.id == entry.id }) {
+            entry.handler(event)
+        }
+        for continuation in continuations.values {
+            continuation.yield(event)
+        }
+    }
+
+    func subscribe(_ handler: @escaping (AppEvent) -> Void) -> EventSubscription {
+        let id = UUID()
+        handlers.append((id, handler))
+        return EventSubscription { [weak self] in
+            self?.handlers.removeAll { $0.id == id }
+        }
+    }
+
+    /// Events as an async stream, for code that prefers `for await`.
+    func stream() -> AsyncStream<AppEvent> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<AppEvent>.makeStream(bufferingPolicy: .bufferingNewest(32))
+        continuations[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in self?.continuations[id] = nil }
+        }
+        return stream
+    }
+
+    var subscriberCount: Int { handlers.count + continuations.count }
+}

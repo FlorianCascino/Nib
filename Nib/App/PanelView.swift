@@ -39,6 +39,17 @@ struct PanelView: View {
             Image(systemName: "drop.fill")
             Text("Nib").font(.headline)
             Spacer()
+            #if DEBUG
+            Menu {
+                Button("Test paste") { model.debugTestPaste() }
+            } label: {
+                Image(systemName: "ladybug")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Debug")
+            #endif
             Button {
                 NSApp.activate()
                 openSettings()
