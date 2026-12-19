@@ -372,6 +372,26 @@ Rules for whoever builds (Sonnet or otherwise):
 - Archive script: build Release, sign with Developer ID, (optional) notarize, produce a zip in `dist/`.
 - ✅ Checklist in the PR showing measured CPU/memory and each accessibility item checked.
 
+
+### Milestone G: System stats (added 19 Dec 2026)
+
+Goal: keep an eye on the Mac while running local models with **llama.cpp**. Display only: no alerts, no notifications.
+
+**T17. Stats sampler** (needs T4)
+- `SystemStatsSampler` (`Modules/SystemStats/`): memory used vs total and app/wired/compressed breakdown (`host_statistics64`), swap used (`vm.swapusage`), memory pressure level (`kern.memorystatus_vm_pressure_level` plus a `DispatchSource` memory-pressure source for instant changes), CPU load (`host_processor_info` deltas), GPU utilisation (IOKit `IOAccelerator` → `PerformanceStatistics` "Device Utilization %"; on Apple silicon GPU memory is unified, so show what the GPU has in use if reported), thermal state (`ProcessInfo.thermalState`).
+- llama.cpp process finder: running processes named `llama-server`, `llama-cli`, `llama-*` (list editable in settings), each with its memory footprint (`proc_pid_rusage` phys_footprint) and CPU %.
+- Sampling: every 2 s while the panel tab is visible; otherwise only the pressure level, from the dispatch source plus a 30 s fallback poll. Keeps idle CPU near 0%.
+- Pressure history: last 30 minutes kept in memory (not persisted).
+- Posts `AppEvent.memoryPressureChanged(level)` on change.
+- ✅ Unit tests for pressure mapping, CPU delta math, history ring buffer, process-name matching.
+
+**T18. Stats UI** (needs T3, T7, T17)
+- Menu bar: a small coloured dot next to the mascot (green normal, amber warning, red critical), toggle in settings. The only colour in the otherwise monochrome menu bar item.
+- Panel tab "System": memory used / total bar with breakdown, swap, pressure sparkline (30 min), GPU and CPU load, thermal state, llama.cpp processes with their memory. Sampled live only while the tab is open.
+- Mascot: a new `strained` state (sweat drop) only while pressure is amber or red; idle otherwise. Respects calm mode and Reduce Motion (still frame). No other reactions while monitoring.
+- Settings page: show dot, process names to watch.
+- ✅ Dot colour matches Activity Monitor's memory pressure graph; panel numbers match Activity Monitor within a few percent; idle CPU unchanged with the tab closed.
+
 ---
 
 ## 7. Open questions for Florian
