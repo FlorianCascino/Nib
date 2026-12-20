@@ -90,6 +90,7 @@ final class NotchController {
             .environment(model)
             .modelContainer(model.modelContainer))
         hosting.sizingOptions = []
+        hosting.autoresizingMask = [.width, .height]
         hosting.frame = NSRect(origin: .zero, size: geometry.windowSize)
         panel.contentView = hosting
         panel.orderFrontRegardless()
@@ -180,6 +181,8 @@ final class NotchController {
         peekTask?.cancel()
         peek = nil
         phase = .scene
+        // Only as big as the scene, so clicks beside it still reach the menu bar.
+        resizeWindow(to: geometry.sceneSize)
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
     }
@@ -191,6 +194,7 @@ final class NotchController {
         guard phase != .open else { return }
         peekTask?.cancel()
         peek = nil
+        resizeWindow(to: geometry.openSize)
         phase = .open
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
@@ -325,12 +329,21 @@ final class NotchController {
         }
     }
 
+    /// Keeps the window just around the shape (plus room for the shadow), centred on the
+    /// notch and touching the top of the screen.
+    private func resizeWindow(to shape: CGSize) {
+        guard let panel else { return }
+        let size = CGSize(width: shape.width + 40, height: shape.height + 30)
+        let frame = geometry.screenRect(for: size)
+        guard panel.frame != frame else { return }
+        panel.setFrame(frame, display: true)
+    }
+
     private func relayout() {
         guard let screen = NotchGeometry.preferredScreen() else { return }
         let fresh = NotchGeometry.from(screen)
         guard fresh != geometry else { return }
         geometry = fresh
         panel?.setFrame(fresh.windowFrame, display: true)
-        panel?.contentView?.frame = NSRect(origin: .zero, size: fresh.windowSize)
     }
 }
