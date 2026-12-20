@@ -85,3 +85,35 @@ import Testing
         #expect(HookInstaller.codexState(of: "[tui]\nnotify = true\n") == .notInstalled)
     }
 }
+
+@Suite struct NotchLeadTests {
+    let recording = NotchStatus(id: "murmur.recording", tone: .live, label: "Recording", moduleID: "murmur", activity: .recording)
+    let model = NotchStatus(id: "llama.loaded", tone: .good, label: "Model loaded", moduleID: "llama", activity: .serving)
+    let pressure = NotchStatus(id: "systemStats.pressure", tone: .attention, label: "Pressure", moduleID: "systemStats")
+
+    @Test func recordingLeadsAndFoldsInAHealthyModel() {
+        let all = [model, recording, pressure]
+        #expect(NotchController.lead(of: all)?.id == recording.id)
+        #expect(NotchController.remaining(all, lead: recording).map(\.id) == [pressure.id])
+    }
+
+    @Test func modelComesBackGreenWhenRecordingStops() {
+        let all = [model, pressure]
+        #expect(NotchController.lead(of: all)?.id == model.id)
+        #expect(NotchController.remaining(all, lead: model).map(\.id) == [pressure.id])
+    }
+
+    @Test func aStrainedModelStaysVisibleWhileRecording() {
+        var strained = model
+        strained.tone = .attention
+        #expect(NotchController.remaining([strained, recording], lead: recording).map(\.id) == [strained.id])
+    }
+
+    @Test func openPanelHugsItsContent() {
+        let geometry = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                     notchSize: CGSize(width: 200, height: 32), hasNotch: true)
+        #expect(geometry.openSize(height: 10).height == 32 + NotchGeometry.minOpenHeight)
+        #expect(geometry.openSize(height: 9_999).height == 32 + NotchGeometry.maxOpenHeight)
+        #expect(geometry.openSize(height: 300).height == 332)
+    }
+}

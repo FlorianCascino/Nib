@@ -76,6 +76,8 @@ final class KeepAwakeModule: AssistantModule {
         isOn ? turnOff() : turnOn()
     }
 
+    var preferredPanelHeight: CGFloat { 200 }
+
     var panelView: AnyView { AnyView(KeepAwakeView(module: self)) }
 
     var settingsView: AnyView {

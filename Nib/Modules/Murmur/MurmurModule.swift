@@ -139,6 +139,8 @@ final class MurmurModule: AssistantModule {
 
     // MARK: AssistantModule
 
+    var preferredPanelHeight: CGFloat { 236 }
+
     var panelView: AnyView { AnyView(MurmurView(module: self)) }
 
     var settingsView: AnyView {
@@ -159,7 +161,7 @@ final class MurmurModule: AssistantModule {
     var notchStatus: [NotchStatus] {
         if state.isRecording {
             let elapsed = state.startedAt.map { Self.clock(Date.now.timeIntervalSince($0)) }
-            return [NotchStatus(id: "murmur.recording", tone: .critical,
+            return [NotchStatus(id: "murmur.recording", tone: .live,
                                 label: "Recording\(elapsed.map { " · \($0)" } ?? "")",
                                 pulses: true, moduleID: id, activity: .recording)]
         }
@@ -189,7 +191,7 @@ struct MurmurView: View {
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 Spacer(minLength: 0)
             } else {
-                HStack(alignment: .top, spacing: Spacing.l) {
+                HStack(alignment: .top, spacing: Spacing.m) {
                     recorder.frame(width: 230)
                     VStack(alignment: .leading, spacing: Spacing.s) {
                         if module.state.isRecording { live } else { lists }
@@ -198,7 +200,7 @@ struct MurmurView: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.l)
+        .padding(.horizontal, Spacing.m)
         .padding(.top, Spacing.xs)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { if module.isRunning { module.send("ping") } }
@@ -211,13 +213,13 @@ struct MurmurView: View {
                 ZStack {
                     Circle().fill(Color.white.opacity(0.06)).frame(width: 74, height: 74)
                     Circle()
-                        .stroke(StatusTone.critical.color.opacity(0.35 + module.state.level * 0.65), lineWidth: 2 + module.state.level * 6)
+                        .stroke(StatusTone.live.color.opacity(0.35 + module.state.level * 0.65), lineWidth: 2 + module.state.level * 6)
                         .frame(width: 74, height: 74)
                         .animation(.easeOut(duration: 0.2), value: module.state.level)
                     if recording {
-                        RoundedRectangle(cornerRadius: 5).fill(StatusTone.critical.color).frame(width: 24, height: 24)
+                        RoundedRectangle(cornerRadius: 5).fill(StatusTone.live.color).frame(width: 24, height: 24)
                     } else {
-                        Circle().fill(StatusTone.critical.color).frame(width: 30, height: 30)
+                        Circle().fill(StatusTone.live.color).frame(width: 30, height: 30)
                     }
                 }
                 .contentShape(Circle())

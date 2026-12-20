@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// Clipboard history and snippets, with Clipy-style global shortcuts.
@@ -105,6 +106,12 @@ final class ClipboardModule: AssistantModule {
     }
 
     // MARK: Views
+
+    /// Search field plus up to nine rows; never taller than the history.
+    var preferredPanelHeight: CGFloat {
+        let count = (try? store?.context.fetchCount(FetchDescriptor<ClipItem>())) ?? 0
+        return 40 + CGFloat(min(max(count, 3), 9)) * 30 + 8
+    }
 
     var panelView: AnyView {
         AnyView(ClipboardTabView(module: self))

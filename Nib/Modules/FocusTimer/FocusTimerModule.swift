@@ -32,6 +32,8 @@ final class FocusTimerModule: AssistantModule {
         context?.hotkeys.unregister(.focusTimerToggle)
     }
 
+    var preferredPanelHeight: CGFloat { 330 }
+
     var panelView: AnyView {
         AnyView(Group {
             if let controller {

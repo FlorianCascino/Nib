@@ -156,6 +156,8 @@ final class AlertsModule: AssistantModule {
 
     // MARK: AssistantModule
 
+    var preferredPanelHeight: CGFloat { 230 }
+
     var panelView: AnyView { AnyView(AlertsView(module: self)) }
     var settingsView: AnyView { AnyView(AlertsSettingsView(module: self)) }
 

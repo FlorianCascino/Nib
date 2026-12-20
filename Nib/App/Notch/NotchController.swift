@@ -19,6 +19,7 @@ final class NotchPanel: NSPanel {
         isMovable = false
         isReleasedWhenClosed = false
         ignoresMouseEvents = true
+        acceptsMouseMovedEvents = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         animationBehavior = .none
     }
@@ -46,8 +47,8 @@ final class NotchController {
         var tone: StatusTone
     }
 
-    static let openDelay: Duration = .milliseconds(70)
-    static let leaveDelay: Duration = .milliseconds(450)
+    static let openDelay: Duration = .milliseconds(35)
+    static let leaveDelay: Duration = .milliseconds(380)
     static let peekDuration: Duration = .seconds(4)
     static let selectedSectionKey = "notch.selectedSection"
 
@@ -136,26 +137,66 @@ final class NotchController {
 
     /// Size of the black shape right now.
     var shapeSize: CGSize {
-        let wing = NotchGeometry.wing(forStatuses: statuses)
+        let wing = closedWing
         switch phase {
         case .closed: return geometry.closedSize(wing: wing)
         case .peeking: return geometry.peekSize(wing: wing)
         case .scene: return geometry.sceneSize
-        case .open: return geometry.openSize
+        case .open: return geometry.openSize(height: openHeight)
         }
     }
 
-    /// Width of the closed shape, for the wings.
-    var closedWidth: CGFloat {
-        geometry.closedSize(wing: NotchGeometry.wing(forStatuses: statuses)).width
+    /// Both wings are as wide as the wider one, so the shape stays centred on the notch.
+    var closedWing: CGFloat {
+        max(leadStatus == nil ? 0 : NotchGeometry.leadWing,
+            NotchGeometry.wing(forStatuses: closedStatuses))
     }
+
+    /// Width of the closed shape, for the wings.
+    var closedWidth: CGFloat { geometry.closedSize(wing: closedWing).width }
 
     var isExpanded: Bool { phase == .scene || phase == .open }
 
+    /// What Nib himself is busy with, shown beside him in the left wing: a recording,
+    /// then a loaded model, then something that needs you.
+    var leadStatus: NotchStatus? { Self.lead(of: statuses) }
+
+    /// The dots in the right wing: everything except what Nib already shows.
+    var closedStatuses: [NotchStatus] { Self.remaining(statuses, lead: leadStatus) }
+
     /// The mascot comes out beside the closed notch only when something worth seeing
     /// happens: a recording, a loaded model, something that needs you.
-    var showsMascotWhenClosed: Bool {
-        statuses.contains { ($0.activity ?? .working) > .working || $0.tone == .attention }
+    var showsMascotWhenClosed: Bool { leadStatus != nil }
+
+    nonisolated static func lead(of statuses: [NotchStatus]) -> NotchStatus? {
+        statuses.first { $0.activity == .recording }
+            ?? statuses.first { $0.activity == .serving }
+            ?? statuses.first { $0.tone >= .attention && $0.moduleID == "alerts" }
+            ?? statuses.first { $0.tone >= .attention }
+    }
+
+    /// While recording, a healthy loaded model folds into the purple recording mark; it
+    /// comes back as its own green mark when the recording stops.
+    nonisolated static func remaining(_ statuses: [NotchStatus], lead: NotchStatus?) -> [NotchStatus] {
+        guard let lead else { return statuses }
+        return statuses.filter { status in
+            if status.id == lead.id { return false }
+            if lead.activity == .recording, status.activity == .serving, status.tone == .good { return false }
+            return true
+        }
+    }
+
+    /// Height of the open panel below the notch: section bar, status chips, banners and
+    /// the section's own content.
+    var openHeight: CGFloat {
+        let modules = model.registry.enabledModules
+        let current = modules.first { $0.id == selectedSection } ?? modules.first
+        var height: CGFloat = 4 + 26 // section bar
+        if !statuses.isEmpty { height += 8 + 22 }
+        if model.updater.available != nil { height += 8 + 36 }
+        if !model.permissions.isAccessibilityTrusted { height += 8 + 36 }
+        height += 4 + (current?.preferredPanelHeight ?? 160) + 8
+        return height
     }
 
     /// The room Nib is in right now.
@@ -181,8 +222,6 @@ final class NotchController {
         peekTask?.cancel()
         peek = nil
         phase = .scene
-        // Only as big as the scene, so clicks beside it still reach the menu bar.
-        resizeWindow(to: geometry.sceneSize)
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
     }
@@ -194,12 +233,14 @@ final class NotchController {
         guard phase != .open else { return }
         peekTask?.cancel()
         peek = nil
-        resizeWindow(to: geometry.openSize)
         phase = .open
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
-        model.permissions.refresh()
-        model.updater.scan()
+        // After the first frame of the animation, so opening never waits on the disk.
+        Task { [weak self] in
+            self?.model.permissions.refresh()
+            self?.model.updater.scan()
+        }
     }
 
     func close() {
@@ -271,8 +312,7 @@ final class NotchController {
         switch phase {
         case .closed, .peeking:
             // The notch, its wings, and the very top edge above them.
-            let wing = NotchGeometry.wing(forStatuses: statuses)
-            let hot = geometry.screenRect(for: geometry.closedSize(wing: wing)).insetBy(dx: -2, dy: -1)
+            let hot = geometry.screenRect(for: geometry.closedSize(wing: closedWing)).insetBy(dx: -4, dy: -2)
             if hot.contains(point) {
                 guard openTask == nil else { return }
                 openTask = Task { [weak self] in
@@ -289,6 +329,11 @@ final class NotchController {
                 openTask = nil
             }
         case .scene, .open:
+            // The window is bigger than the shape: let clicks beside the shape through.
+            let overShape = geometry.screenRect(for: shapeSize).contains(point)
+            if let panel, panel.ignoresMouseEvents == overShape {
+                panel.ignoresMouseEvents = !overShape
+            }
             guard !isPinned else { return }
             let inside = geometry.screenRect(for: shapeSize).insetBy(dx: -12, dy: -12).contains(point)
             if inside {
@@ -327,16 +372,6 @@ final class NotchController {
             // A click in one of Nib's own other windows (Settings, the picker).
             close()
         }
-    }
-
-    /// Keeps the window just around the shape (plus room for the shadow), centred on the
-    /// notch and touching the top of the screen.
-    private func resizeWindow(to shape: CGSize) {
-        guard let panel else { return }
-        let size = CGSize(width: shape.width + 40, height: shape.height + 30)
-        let frame = geometry.screenRect(for: size)
-        guard panel.frame != frame else { return }
-        panel.setFrame(frame, display: true)
     }
 
     private func relayout() {

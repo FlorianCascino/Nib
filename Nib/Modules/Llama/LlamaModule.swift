@@ -35,8 +35,14 @@ final class LlamaModule: AssistantModule {
         }
     }
 
+    /// The model whose connection details are unfolded in the section.
+    var expandedModel: String?
+    /// True while the Llama app is open for its Settings: Nib leaves it alone until it quits.
+    private(set) var isAppHeldOpen = false
+
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var launchObserver: NSObjectProtocol?
+    @ObservationIgnored private var quitObserver: NSObjectProtocol?
     @ObservationIgnored private var subscription: EventSubscription?
     private var pressure: MemoryPressureLevel = .normal
 
@@ -62,6 +68,17 @@ final class LlamaModule: AssistantModule {
                 Task { await self?.applyHosting() }
             }
         }
+        quitObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let bundleID = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated {
+                guard bundleID == LlamaServer.appBundleID, let self, self.isAppHeldOpen else { return }
+                // Settings closed with the app: take the server back.
+                self.isAppHeldOpen = false
+                Task { await self.startService() }
+            }
+        }
         loop = Task { [weak self] in
             await self?.applyHosting()
             while !Task.isCancelled {
@@ -77,6 +94,7 @@ final class LlamaModule: AssistantModule {
         loop?.cancel()
         loop = nil
         if let launchObserver { NSWorkspace.shared.notificationCenter.removeObserver(launchObserver) }
+        if let quitObserver { NSWorkspace.shared.notificationCenter.removeObserver(quitObserver) }
         subscription?.cancel()
     }
 
@@ -95,6 +113,7 @@ final class LlamaModule: AssistantModule {
 
     /// Moves llama.cpp into Nib (quit the app, run the service) or back to its own app.
     func applyHosting() async {
+        guard !isAppHeldOpen else { return }
         if showInNib {
             guard hasCommandLineTool else { return } // Can't run it without the app; leave it be.
             let apps = NSRunningApplication.runningApplications(withBundleIdentifier: LlamaServer.appBundleID)
@@ -140,6 +159,50 @@ final class LlamaModule: AssistantModule {
         await refresh()
     }
 
+    /// The chat page llama.cpp serves, in the default browser.
+    func openChat() {
+        guard let serverURL else { return }
+        NSWorkspace.shared.open(serverURL)
+    }
+
+    /// Opens the Llama app's Settings. The app needs to run for that, so Nib lets it run
+    /// (its menu bar item is back meanwhile) and takes over again when you quit it.
+    func openSettings() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: LlamaServer.appBundleID) else {
+            lastError = "The Llama app isn't installed, so there are no Llama settings to open."
+            return
+        }
+        isAppHeldOpen = true
+        NotificationCenter.default.post(name: .nibClosePanel, object: nil)
+        Task {
+            if !isAppRunning, hasCommandLineTool, isReachable {
+                // One server at a time: the app starts its own.
+                _ = try? await LlamaServer.service("stop")
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            guard let app = try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration) else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            app.activate()
+            Self.pressCommandComma(pid: app.processIdentifier)
+        }
+    }
+
+    /// ⌘, to the app: the standard Settings shortcut.
+    private static func pressCommandComma(pid: pid_t) {
+        let comma: CGKeyCode = 0x2B
+        for keyDown in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: comma, keyDown: keyDown) else { continue }
+            event.flags = .maskCommand
+            event.postToPid(pid)
+        }
+    }
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     func openApp() {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: LlamaServer.appBundleID) else { return }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -167,6 +230,12 @@ final class LlamaModule: AssistantModule {
     // MARK: AssistantModule
 
     var panelView: AnyView { AnyView(LlamaView(module: self)) }
+
+    var preferredPanelHeight: CGFloat {
+        guard isReachable else { return 130 }
+        let rows = CGFloat(min(max(models.count, 1), 8)) * 30
+        return 66 + rows + (expandedModel == nil ? 0 : 118)
+    }
 
     var settingsView: AnyView {
         AnyView(Form {
@@ -205,10 +274,10 @@ struct LlamaView: View {
     let module: LlamaModule
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
+        VStack(alignment: .leading, spacing: 6) {
             header
             if let error = module.lastError {
-                Text(error).font(.caption).foregroundStyle(.orange)
+                Text(error).font(.caption).foregroundStyle(.orange).lineLimit(2)
             }
             if module.isReachable {
                 if module.models.isEmpty {
@@ -222,40 +291,61 @@ struct LlamaView: View {
                             }
                         }
                     }
+                    .scrollIndicators(.never)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("llama.cpp isn't running.").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                    Text(module.showInNib && module.hasCommandLineTool
-                         ? "Start runs it in the background, without a menu bar item."
-                         : "Start opens the Llama app.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("llama.cpp isn't running.").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    Text(module.isAppHeldOpen
+                         ? "The Llama app is open for its settings. Quit it and Nib takes over again."
+                         : (module.showInNib && module.hasCommandLineTool
+                            ? "Start runs it in the background, without a menu bar item."
+                            : "Start opens the Llama app."))
                         .font(.caption).foregroundStyle(.white.opacity(0.55))
                 }
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, Spacing.l)
-        .padding(.top, Spacing.xs)
+        .padding(.horizontal, Spacing.m)
+        .padding(.top, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(.easeOut(duration: 0.18), value: module.expandedModel)
         .onAppear { module.isVisible = true }
         .onDisappear { module.isVisible = false }
     }
 
+    /// The address with a copy button, then Open chat, Settings, Show in Nib, Start/Stop.
     private var header: some View {
         HStack(spacing: Spacing.s) {
             Circle()
                 .fill(module.isReachable ? StatusTone.good.color : Color.white.opacity(0.25))
-                .frame(width: 8, height: 8)
-            Text(module.isReachable ? "Running at \(module.serverURL?.host() ?? ""):\(module.serverURL?.port.map(String.init) ?? "")" : "Stopped")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
-            Spacer()
+                .frame(width: 7, height: 7)
+            if module.isReachable, let url = module.serverURL {
+                let address = "localhost:\(url.port.map(String.init) ?? "")"
+                Text(address)
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.9))
+                CopyButton(help: "Copy \(url.absoluteString)") { module.copy(url.absoluteString) }
+                Button("Open chat") { module.openChat() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(NibColor.lilac)
+                    .help("Opens the llama.cpp chat in your browser")
+            } else {
+                Text("Stopped").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+            }
+            Spacer(minLength: 0)
             Toggle("Show in Nib", isOn: Binding(get: { module.showInNib }, set: { module.showInNib = $0 }))
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.6))
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.55))
                 .help("Off: the Llama app comes back to the menu bar with its own look.")
+            Button("Settings") { module.openSettings() }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .help("Opens the Llama app's settings. Nib takes over again when you quit the app.")
             Button(module.isReachable ? "Stop" : (module.isStartingService ? "Starting…" : "Start")) {
                 Task { module.isReachable ? await module.stopServer() : await module.startService() }
             }
@@ -263,32 +353,133 @@ struct LlamaView: View {
             .controlSize(.small)
             .disabled(module.isStartingService)
         }
+        .frame(height: 28)
     }
 
     private func row(_ model: LlamaModel) -> some View {
         let busy = module.busyModels.contains(model.id) || model.isLoading
-        return HStack(spacing: Spacing.s) {
-            Circle()
-                .fill(model.status == "loaded" ? StatusTone.good.color : (busy ? StatusTone.busy.color : Color.white.opacity(0.2)))
-                .frame(width: 7, height: 7)
-            Text(model.shortName).lineLimit(1).foregroundStyle(.white.opacity(0.9))
-                .help(model.id)
-            if model.failed {
-                Text("failed to load").foregroundStyle(.orange)
-            }
-            Spacer(minLength: 0)
-            if model.status != nil {
-                Button(busy ? (model.status == "loaded" ? "Unloading…" : "Loading…") : (model.status == "loaded" ? "Unload" : "Load")) {
-                    Task { await module.toggle(model) }
+        let expanded = module.expandedModel == model.id
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Spacing.s) {
+                Circle()
+                    .fill(model.status == "loaded" ? StatusTone.good.color : (busy ? StatusTone.busy.color : Color.white.opacity(0.2)))
+                    .frame(width: 7, height: 7)
+                Text(model.shortName).lineLimit(1).foregroundStyle(.white.opacity(0.9))
+                    .help(model.id)
+                if let facts = facts(model) {
+                    Text(facts).foregroundStyle(.white.opacity(0.35)).lineLimit(1)
+                }
+                if model.failed {
+                    Text("failed to load").foregroundStyle(.orange)
+                }
+                Spacer(minLength: 0)
+                if model.status != nil {
+                    Button(busy ? (model.status == "loaded" ? "Unloading…" : "Loading…") : (model.status == "loaded" ? "Unload" : "Load")) {
+                        Task { await module.toggle(model) }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(model.status == "loaded" ? Color.white.opacity(0.6) : NibColor.lilac)
+                    .disabled(busy)
+                }
+                Button {
+                    module.expandedModel = expanded ? nil : model.id
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .frame(width: 18, height: 18)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(model.status == "loaded" ? Color.white.opacity(0.6) : NibColor.lilac)
-                .disabled(busy)
+                .foregroundStyle(.white.opacity(expanded ? 0.9 : 0.5))
+                .help("How to connect to this model")
+                .accessibilityLabel(expanded ? "Hide connection details" : "Show connection details")
+            }
+            .frame(height: 28)
+            if expanded, let server = module.serverURL {
+                VStack(alignment: .leading, spacing: 3) {
+                    detail("Model ID", model.id)
+                    detail("API base", LlamaServer.apiBase(for: server))
+                    detail("Chat endpoint", LlamaServer.chatEndpoint(for: server))
+                    HStack(spacing: Spacing.s) {
+                        Text("OpenAI-compatible: use the API base with this model ID.")
+                            .foregroundStyle(.white.opacity(0.4))
+                        Spacer(minLength: 0)
+                        Button("Copy curl example") {
+                            module.copy(LlamaServer.curlExample(model: model.id, server: server))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(NibColor.lilac)
+                    }
+                    .font(.system(size: 11))
+                    .padding(.top, 2)
+                }
+                .padding(.leading, 15)
+                .padding(.bottom, 8)
+                .transition(.opacity)
             }
         }
         .font(.system(size: 12))
         .padding(.horizontal, Spacing.s)
-        .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(model.status == "loaded" ? 0.09 : 0.04)))
+        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(model.status == "loaded" || expanded ? 0.08 : 0.035)))
+    }
+
+    /// One line of connection info, copied with a click.
+    private func detail(_ title: String, _ value: String) -> some View {
+        HStack(spacing: Spacing.s) {
+            Text(title)
+                .foregroundStyle(.white.opacity(0.45))
+                .frame(width: 88, alignment: .leading)
+            Text(value)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+            CopyButton(help: "Copy \(title.lowercased())") { module.copy(value) }
+        }
+        .font(.system(size: 11))
+        .frame(height: 20)
+    }
+
+    /// "8B · 4.9 GB · 128k ctx" when the server says.
+    private func facts(_ model: LlamaModel) -> String? {
+        var parts: [String] = []
+        if let parameters = model.parameters, parameters > 0 {
+            parts.append(String(format: parameters >= 1_000_000_000 ? "%.0fB" : "%.0fM",
+                                Double(parameters) / (parameters >= 1_000_000_000 ? 1e9 : 1e6)))
+        }
+        if let size = model.sizeBytes, size > 0 { parts.append(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) }
+        if let context = model.contextLength, context > 0 { parts.append("\(context / 1024)k ctx") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// A small copy icon that turns into a check for a moment after a click.
+private struct CopyButton: View {
+    let help: String
+    let action: () -> Void
+
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            action()
+            copied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                copied = false
+            }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(copied ? StatusTone.good.color : Color.white.opacity(0.5))
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

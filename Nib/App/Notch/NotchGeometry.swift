@@ -9,8 +9,13 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
     var notchSize: CGSize
     var hasNotch: Bool
 
-    /// Size of the open panel, notch strip included.
-    static let openContentSize = CGSize(width: 640, height: 372)
+    /// Width of the open panel.
+    static let openWidth: CGFloat = 580
+    /// The open panel's height below the notch strip: it fits the section, between these.
+    static let minOpenHeight: CGFloat = 190
+    static let maxOpenHeight: CGFloat = 440
+    /// Room for the mascot and what it's doing, in the left wing.
+    static let leadWing: CGFloat = 40
     /// Width of each wing beside the closed notch when there's nothing extra to show.
     static let minimumWing: CGFloat = 30
     /// Height of the line that drops below the notch for a short message.
@@ -18,11 +23,11 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
 
     static let fallbackNotchSize = CGSize(width: 190, height: 24)
 
-    /// Size of the window: big enough for the open panel. It never moves or resizes;
-    /// only the black shape inside it changes size.
+    /// Size of the window: big enough for the tallest open panel. It never moves or
+    /// resizes; only the black shape inside it changes size, and clicks outside the shape
+    /// go through to the apps below.
     var windowSize: CGSize {
-        CGSize(width: Self.openContentSize.width + 40,
-               height: notchSize.height + Self.openContentSize.height + 30)
+        CGSize(width: Self.openWidth + 40, height: notchSize.height + Self.maxOpenHeight + 30)
     }
 
     /// The window frame, centred on the notch and touching the top of the screen.
@@ -52,8 +57,13 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
                       height: notchSize.height + Self.peekLineHeight)
     }
 
-    var openSize: CGSize {
-        CGSize(width: Self.openContentSize.width, height: notchSize.height + Self.openContentSize.height)
+    /// The open panel at its tallest.
+    var openSize: CGSize { openSize(height: Self.maxOpenHeight) }
+
+    /// The open panel for content `height` points tall below the notch strip.
+    func openSize(height: CGFloat) -> CGSize {
+        CGSize(width: Self.openWidth,
+               height: notchSize.height + min(max(height, Self.minOpenHeight), Self.maxOpenHeight))
     }
 
     /// A shape of `size` hanging from the top centre of the screen, in screen coordinates.
@@ -90,7 +100,7 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
     /// Wing width needed for the given status items beside the notch.
     static func wing(forStatuses statuses: [NotchStatus]) -> CGFloat {
         guard !statuses.isEmpty else { return 0 }
-        var width: CGFloat = 12
+        var width: CGFloat = 14
         for (index, status) in statuses.prefix(4).enumerated() {
             if index > 0 { width += 5 }
             width += status.text == nil ? 7 : CGFloat(status.text?.count ?? 0) * 7 + 4

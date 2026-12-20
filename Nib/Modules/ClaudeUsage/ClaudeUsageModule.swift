@@ -50,6 +50,8 @@ final class ClaudeUsageModule: AssistantModule {
         }
     }
 
+    var preferredPanelHeight: CGFloat { 262 }
+
     var panelView: AnyView { AnyView(ClaudeUsageView(module: self)) }
 
     var settingsView: AnyView {
@@ -79,7 +81,7 @@ struct ClaudeUsageView: View {
                        systemImage: "chart.bar.xaxis",
                        message: "Use Claude Code on this Mac and your usage shows up here.")
         } else {
-            HStack(alignment: .top, spacing: Spacing.l) {
+            HStack(alignment: .top, spacing: Spacing.m) {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     blockCard(summary.currentBlock)
                     todayCard(summary)
@@ -90,7 +92,7 @@ struct ClaudeUsageView: View {
                     breakdown(summary)
                 }
             }
-            .padding(.horizontal, Spacing.l)
+            .padding(.horizontal, Spacing.m)
             .padding(.top, Spacing.s)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }

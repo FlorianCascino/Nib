@@ -6,6 +6,10 @@ nonisolated struct LlamaModel: Identifiable, Equatable, Sendable {
     /// "loaded", "loading", "unloaded", or nil on a single-model server.
     var status: String?
     var failed = false
+    /// From the server's model metadata, when it sends any.
+    var contextLength: Int?
+    var sizeBytes: Int64?
+    var parameters: Int64?
 
     var isLoaded: Bool { status == "loaded" || status == nil }
     var isLoading: Bool { status == "loading" }
@@ -101,8 +105,29 @@ nonisolated enum LlamaServer {
             } else {
                 status = entry["status"] as? String
             }
-            return LlamaModel(id: id, status: status, failed: failed)
+            let meta = entry["meta"] as? [String: Any]
+            func number(_ key: String) -> Int64? {
+                (meta?[key] as? NSNumber)?.int64Value ?? (entry[key] as? NSNumber)?.int64Value
+            }
+            return LlamaModel(id: id, status: status, failed: failed,
+                              contextLength: number("n_ctx_train").map { Int($0) },
+                              sizeBytes: number("size"), parameters: number("n_params"))
         }
+    }
+
+    /// What another program needs to talk to a model: the OpenAI-compatible base address,
+    /// the chat endpoint, and a request to try.
+    static func apiBase(for server: URL) -> String {
+        server.appending(path: "v1").absoluteString
+    }
+
+    static func chatEndpoint(for server: URL) -> String {
+        server.appending(path: "v1/chat/completions").absoluteString
+    }
+
+    static func curlExample(model: String, server: URL) -> String {
+        let body = #"{"model":"\#(model)","messages":[{"role":"user","content":"Hello"}]}"#
+        return "curl \(chatEndpoint(for: server)) -H \"Content-Type: application/json\" -d '\(body)'"
     }
 
     static func load(_ model: String, at base: URL) async throws {

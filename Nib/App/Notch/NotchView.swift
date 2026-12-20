@@ -28,9 +28,8 @@ struct NotchView: View {
                 }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.86),
-                   value: controller.phase)
-        .animation(.easeInOut(duration: 0.25), value: size)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.26, dampingFraction: 0.9),
+                   value: size)
         .environment(\.colorScheme, .dark)
         .nibAccent()
     }
@@ -54,41 +53,50 @@ struct NotchView: View {
                 .transition(.opacity)
         case .open:
             OpenNotchContent(controller: controller)
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.16).delay(0.04)),
+                                        removal: .opacity.animation(.easeOut(duration: 0.08))))
         }
     }
 }
 
 // MARK: - Closed
 
-/// Status dots on the right wing; on the left, the mascot peeks out from behind the notch
-/// while something worth seeing happens (recording, a loaded model, something for you).
+/// Left wing: Nib peeks out from behind the notch with a small sign of what he's doing
+/// (sound bars while recording, a server with blinking lights while a model is loaded,
+/// "!" when something needs you), in that status's colour. Right wing: the other dots,
+/// tucked against the notch.
 private struct ClosedNotchContent: View {
     let controller: NotchController
 
     var body: some View {
         let geometry = controller.geometry
-        let statuses = controller.statuses
-        let wing = max(0, (controller.closedWidth - geometry.notchSize.width) / 2)
+        let wing = controller.closedWing
         HStack(spacing: 0) {
             ZStack(alignment: .trailing) {
-                if controller.showsMascotWhenClosed {
-                    SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette)
-                        .padding(.trailing, 4)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                        .accessibilityLabel("Nib, \(controller.model.mascot.state.spokenDescription)")
+                if let lead = controller.leadStatus {
+                    HStack(spacing: 4) {
+                        LeadGlyph(status: lead)
+                        SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette)
+                    }
+                    .padding(.trailing, 5)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Nib: \(lead.label)")
                 }
             }
             .frame(width: wing, height: geometry.notchSize.height, alignment: .trailing)
             .clipped()
-            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: controller.showsMascotWhenClosed)
+            .animation(.spring(response: 0.45, dampingFraction: 0.85), value: controller.leadStatus?.id)
             Color.clear.frame(width: geometry.notchSize.width)
             HStack(spacing: 5) {
-                ForEach(statuses.prefix(4)) { status in
+                ForEach(controller.closedStatuses.prefix(4)) { status in
                     StatusMark(status: status)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
-            .frame(width: wing, height: geometry.notchSize.height)
+            .padding(.leading, 7)
+            .frame(width: wing, height: geometry.notchSize.height, alignment: .leading)
+            .animation(.easeOut(duration: 0.2), value: controller.closedStatuses.map(\.id))
         }
         .frame(height: geometry.notchSize.height)
     }
@@ -96,7 +104,58 @@ private struct ClosedNotchContent: View {
     /// Headphones while recording; otherwise the plain mascot.
     private var closedFrame: SpriteFrame {
         let frame = controller.model.mascot.notchFrame
-        return controller.scene == .studio ? SceneArt.withHeadphones(frame) : frame
+        return controller.leadStatus?.activity == .recording ? SceneArt.withHeadphones(frame) : frame
+    }
+}
+
+/// The small sign beside Nib: says in shape and colour what the dot means. Calm: it moves
+/// twice a second at most, and holds still in calm mode or with Reduce Motion.
+private struct LeadGlyph: View {
+    let status: NotchStatus
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(MascotController.calmModeKey) private var calmMode = false
+
+    var body: some View {
+        let still = reduceMotion || calmMode
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let tick = still ? 0 : Int(context.date.timeIntervalSinceReferenceDate / 0.5)
+            glyph(tick: tick)
+        }
+        .frame(width: 11, height: 14)
+        .foregroundStyle(status.tone.color)
+        .shadow(color: status.tone.color.opacity(0.55), radius: 2)
+    }
+
+    @ViewBuilder
+    private func glyph(tick: Int) -> some View {
+        switch status.activity {
+        case .recording?:
+            let heights: [[CGFloat]] = [[5, 10, 7], [9, 6, 11], [6, 11, 8], [10, 7, 5]]
+            let row = heights[tick % heights.count]
+            HStack(spacing: 1.5) {
+                ForEach(0..<3, id: \.self) { index in
+                    Capsule().frame(width: 2.5, height: row[index])
+                }
+            }
+            .animation(.easeInOut(duration: 0.45), value: tick)
+        case .serving?:
+            VStack(spacing: 1.5) {
+                ForEach(0..<3, id: \.self) { index in
+                    HStack(spacing: 1.5) {
+                        RoundedRectangle(cornerRadius: 0.75).frame(width: 6, height: 2.5).opacity(0.5)
+                        Circle().frame(width: 2.5, height: 2.5)
+                            .opacity((tick + index) % 3 == 0 ? 1 : 0.3)
+                    }
+                }
+            }
+            .animation(.easeInOut(duration: 0.3), value: tick)
+        default:
+            Text("!")
+                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .opacity(tick % 4 == 0 ? 0.6 : 1)
+                .animation(.easeInOut(duration: 0.4), value: tick)
+        }
     }
 }
 
@@ -121,13 +180,34 @@ private struct SceneNotchContent: View {
             }
             .accessibilityElement()
             .accessibilityLabel(caption)
+            legend
+            SectionBar(controller: controller, modules: modules, selected: nil, compact: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// What each dot beside the notch means, in the same colours: the key to the wings.
+    @ViewBuilder
+    private var legend: some View {
+        let statuses = controller.statuses
+        if statuses.isEmpty {
             Text(caption)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
-            SectionBar(controller: controller, modules: modules, selected: nil, compact: true)
+        } else {
+            HStack(spacing: Spacing.m) {
+                ForEach(statuses.prefix(3)) { status in
+                    HStack(spacing: 5) {
+                        Circle().fill(status.tone.color).frame(width: 6, height: 6)
+                        Text(status.label).lineLimit(1)
+                    }
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.7))
+            .padding(.horizontal, Spacing.m)
         }
-        .frame(maxWidth: .infinity)
     }
 
     private var caption: String {
@@ -249,7 +329,7 @@ private struct OpenNotchContent: View {
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 0)
             }
-            .padding(.leading, Spacing.l)
+            .padding(.leading, Spacing.m)
             .frame(width: side)
             Color.clear.frame(width: geometry.notchSize.width)
             HStack(spacing: Spacing.m) {
@@ -283,7 +363,7 @@ private struct OpenNotchContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white.opacity(0.6))
-            .padding(.trailing, Spacing.l)
+            .padding(.trailing, Spacing.m)
             .frame(width: side)
         }
         .frame(height: max(geometry.notchSize.height, 28))
@@ -313,7 +393,7 @@ private struct OpenNotchContent: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, Spacing.l)
+                .padding(.horizontal, Spacing.m)
             }
             .padding(.top, Spacing.s)
         }
@@ -344,7 +424,7 @@ private struct OpenNotchContent: View {
             }
             .padding(Spacing.s)
             .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.08)))
-            .padding(.horizontal, Spacing.l)
+            .padding(.horizontal, Spacing.m)
             .padding(.top, Spacing.s)
             .accessibilityElement(children: .combine)
         }
@@ -364,7 +444,7 @@ private struct OpenNotchContent: View {
             }
             .padding(Spacing.s)
             .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.orange.opacity(0.14)))
-            .padding(.horizontal, Spacing.l)
+            .padding(.horizontal, Spacing.m)
             .padding(.top, Spacing.s)
             .accessibilityElement(children: .combine)
         }
@@ -416,7 +496,7 @@ private struct SectionBar: View {
                     hoverTask?.cancel()
                     guard hovering, !isSelected else { return }
                     hoverTask = Task {
-                        try? await Task.sleep(for: .milliseconds(compact ? 140 : 110))
+                        try? await Task.sleep(for: .milliseconds(90))
                         guard !Task.isCancelled else { return }
                         if compact { controller.open(section: module.id) } else { controller.selectedSection = module.id }
                     }
