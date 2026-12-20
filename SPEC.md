@@ -424,6 +424,14 @@ Florian's feedback on build 6. Murmur and the llama app move into Nib **later**,
 
 **T30. Llama details.** Header: localhost address with copy, Open chat (browser), Settings (opens the Llama app's settings; Nib takes over again when the app quits), Show in Nib, Start/Stop. Each model unfolds its connection details (model ID, OpenAI-compatible API base, chat endpoint, curl example), each copyable; size, parameters and context when the server reports them.
 
+### Milestone K: Calm panel and web apps (0.5.0, 20 Dec 2026)
+
+Supersedes T29's dynamic height: Florian prefers one panel size for every section.
+
+**T31. Panel.** One fixed size again (640 × 380 below the notch), content 24 pt from the edges. "Show in Nib" for Murmur and Llama only in Nib's Settings, not in the panel.
+
+**T32. Web apps.** Alerts follows AI web apps (defaults: Figma Make, GroundUp, Solaria) through Accessibility: windows of browsers and the Figma app whose address or title matches. Page text that keeps changing is "working" (blue dot); when it stands still for 8 s Nib posts "<app> is done", unless that window has focus. Editable list in Settings → Alerts.
+
 ---
 
 ## 7. Open questions for Florian

@@ -42,7 +42,7 @@ struct ClipboardTabView: View {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .background(Capsule().fill(Color.white.opacity(0.07)))
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.l)
 
             if list.isEmpty {
                 EmptyState(title: items.isEmpty ? "Nothing copied yet" : "No matches",
@@ -61,7 +61,7 @@ struct ClipboardTabView: View {
                             ForEach(recent) { row($0) }
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, Spacing.m)
                     .padding(.bottom, Spacing.s)
                 }
             }

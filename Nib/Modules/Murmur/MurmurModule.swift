@@ -139,8 +139,6 @@ final class MurmurModule: AssistantModule {
 
     // MARK: AssistantModule
 
-    var preferredPanelHeight: CGFloat { 236 }
-
     var panelView: AnyView { AnyView(MurmurView(module: self)) }
 
     var settingsView: AnyView {
@@ -191,7 +189,7 @@ struct MurmurView: View {
                     .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
                 Spacer(minLength: 0)
             } else {
-                HStack(alignment: .top, spacing: Spacing.m) {
+                HStack(alignment: .top, spacing: Spacing.l) {
                     recorder.frame(width: 230)
                     VStack(alignment: .leading, spacing: Spacing.s) {
                         if module.state.isRecording { live } else { lists }
@@ -200,7 +198,7 @@ struct MurmurView: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.l)
         .padding(.top, Spacing.xs)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { if module.isRunning { module.send("ping") } }
@@ -241,10 +239,6 @@ struct MurmurView: View {
                 Button("Library") { module.openLibrary() }
                     .buttonStyle(.plain).font(.caption).foregroundStyle(NibColor.lilac)
                     .disabled(!module.isRunning)
-                Toggle("Show in Nib", isOn: Binding(get: { module.showInNib }, set: { module.showInNib = $0 }))
-                    .toggleStyle(.switch).controlSize(.mini).font(.caption)
-                    .foregroundStyle(.white.opacity(0.6))
-                    .help("Off: Murmur's own menu bar item comes back.")
             }
         }
         .frame(maxWidth: .infinity)

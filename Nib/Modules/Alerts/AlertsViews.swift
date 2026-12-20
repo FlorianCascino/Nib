@@ -8,13 +8,13 @@ struct AlertsView: View {
     @State private var matches: [ProcessList.Entry] = []
 
     var body: some View {
-        HStack(alignment: .top, spacing: Spacing.m) {
+        HStack(alignment: .top, spacing: Spacing.l) {
             recent
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             watchColumn
                 .frame(width: 230)
         }
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.l)
         .padding(.top, Spacing.s)
         .onAppear { module.markAllSeen() }
         .onChange(of: module.alerts.count) { module.markAllSeen() }
@@ -165,6 +165,31 @@ struct AlertsSettingsView: View {
                 Toggle("When something needs me", isOn: $module.notifyAttention)
                 Toggle("When something is done", isOn: $module.notifyDone)
                 Text("Nib always shows a short line under the notch and a dot until you look. These add a macOS notification on top.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Web apps") {
+                ForEach($module.webApps) { $app in
+                    HStack {
+                        Toggle(isOn: $app.isOn) {}
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                        TextField("Name", text: $app.name)
+                            .frame(width: 120)
+                        TextField("Address or title contains", text: $app.match)
+                        Button {
+                            module.webApps.removeAll { $0.id == app.id }
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Remove \(app.name)")
+                    }
+                }
+                Button("Add web app") {
+                    module.webApps.append(WatchedWebApp(name: "New app", match: ""))
+                }
+                Text("Nib reads the browser windows of these sites through Accessibility. When the page keeps changing (an AI writing or building) and then stands still for 8 seconds, you get “… is done”, unless you were looking at it. Match on part of the address (solaria.deloitte.it) or the window title, comma separated. Works in Safari, Chrome, Arc, Edge, Brave and the Figma app; a site in a background tab is only seen when it's the visible tab of its window.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("From your own scripts") {

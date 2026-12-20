@@ -65,3 +65,34 @@ import Testing
         }
     }
 }
+
+@Suite struct WebAppWatcherTests {
+    @Test func matchesAddressOrTitle() {
+        let solaria = WatchedWebApp(name: "Solaria", match: "solaria.deloitte.it, Solaria")
+        #expect(solaria.matches(title: "Chat", url: "https://solaria.deloitte.it/agents/1"))
+        #expect(solaria.matches(title: "Solaria – Agent", url: nil))
+        #expect(!solaria.matches(title: "Inbox", url: "https://mail.example.com"))
+    }
+
+    @Test func typingOnceIsNotWork() {
+        var tracker = ActivityTracker()
+        let start = Date(timeIntervalSince1970: 0)
+        #expect(tracker.observe(1, at: start) == nil)
+        #expect(tracker.observe(2, at: start + 3) == nil)
+        #expect(tracker.observe(2, at: start + 30) == nil)
+        #expect(!tracker.isWorking)
+    }
+
+    @Test func streamingThenQuietIsDone() {
+        var tracker = ActivityTracker()
+        let start = Date(timeIntervalSince1970: 0)
+        _ = tracker.observe(1, at: start)
+        _ = tracker.observe(2, at: start + 3)
+        _ = tracker.observe(3, at: start + 6)
+        #expect(tracker.observe(4, at: start + 9) == .started)
+        #expect(tracker.observe(5, at: start + 12) == nil)
+        #expect(tracker.observe(5, at: start + 15) == nil)
+        #expect(tracker.observe(5, at: start + 21) == .finished(seconds: 9))
+        #expect(!tracker.isWorking)
+    }
+}
