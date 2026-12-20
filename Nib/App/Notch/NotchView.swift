@@ -265,6 +265,11 @@ private struct OpenNotchContent: View {
                     .font(.caption)
                     .foregroundStyle(updater.lastError == nil ? Color.white : Color.red)
                 Spacer(minLength: 0)
+                if updater.needsAppManagement {
+                    Button("Allow…") { updater.openAppManagementSettings() }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                }
                 Button(updater.isInstalling ? "Installing…" : "Install build \(build.number)") {
                     updater.install()
                 }

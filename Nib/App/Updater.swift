@@ -15,6 +15,8 @@ final class Updater {
     private(set) var available: Build?
     private(set) var isInstalling = false
     private(set) var lastError: String?
+    /// The last install was blocked by macOS: Nib needs "App Management" to replace itself.
+    private(set) var needsAppManagement = false
 
     struct Build: Equatable {
         let number: Int
@@ -31,6 +33,7 @@ final class Updater {
     @ObservationIgnored private var source: DispatchSourceFileSystemObject?
 
     func start() {
+        readLastInstallResult()
         scan()
         watchFolder()
         // Fallback in case the folder is created later or the file event is missed.
@@ -87,6 +90,36 @@ final class Updater {
                 isInstalling = false
             }
         }
+    }
+
+    /// Opens System Settings → Privacy & Security → App Management.
+    func openAppManagementSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Reads how the last install ended from Updates/update.log.
+    private func readLastInstallResult() {
+        let log = Self.updatesFolder.appending(path: "update.log")
+        guard let text = try? String(contentsOf: log, encoding: .utf8),
+              let last = text.components(separatedBy: "--- ").last else { return }
+        if let failure = Self.installFailure(inLog: last) {
+            lastError = failure
+            needsAppManagement = last.contains("not permitted")
+        }
+    }
+
+    /// Nil when the logged install worked. Pure, for tests.
+    nonisolated static func installFailure(inLog entry: String) -> String? {
+        guard !entry.contains("\ninstalled") else { return nil }
+        if entry.contains("not permitted") {
+            return "macOS blocked the update. Allow Nib under App Management, then install again."
+        }
+        if entry.contains("could not move") || entry.contains("copy failed") || entry.contains("no executable") {
+            return "The last update didn't install; your current Nib was kept."
+        }
+        return nil
     }
 
     // MARK: Private
@@ -147,14 +180,33 @@ final class Updater {
         // launch from Downloads or the Updates folder): only one Nib should exist.
         let isLoose = running.path != Self.installedApp.path && running.lastPathComponent == "Nib.app"
         let looseCopy = isLoose ? running.path : ""
+        // Swap safely: move the old app aside first, move the new one in, check it has its
+        // executable, and only then delete the old copy and the zips. On any failure the old
+        // app goes back and the zips stay, so nothing is ever left half-installed.
+        // Every step is logged to Updates/update.log.
         let script = """
+        LOG="$UPDATES/update.log"
+        exec >>"$LOG" 2>&1
+        echo "--- $(date) installing $STAGED"
         while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
-        rm -rf "$TARGET"
-        mv "$STAGED" "$TARGET" || exit 1
+        if [ ! -x "$STAGED/Contents/MacOS/Nib" ]; then echo "staged app has no executable"; open "$TARGET"; exit 1; fi
+        OLD="$(dirname "$STAGED")/Nib-old.app"
+        if [ -e "$TARGET" ]; then
+          mv "$TARGET" "$OLD" || { echo "could not move the old app aside"; open "$TARGET"; exit 1; }
+        fi
+        if ! ditto "$STAGED" "$TARGET" || [ ! -x "$TARGET/Contents/MacOS/Nib" ]; then
+          echo "copy failed, restoring the old app"
+          rm -rf "$TARGET"
+          [ -e "$OLD" ] && mv "$OLD" "$TARGET"
+          open "$TARGET"
+          exit 1
+        fi
+        xattr -cr "$TARGET" 2>/dev/null
         rm -rf "$(dirname "$STAGED")"
         if [ -n "$LOOSE" ] && [ "$LOOSE" != "$TARGET" ]; then rm -rf "$LOOSE"; fi
         rm -f "$UPDATES"/Nib-build-*.zip
         rm -rf "$UPDATES"/Nib.app "$UPDATES"/Nib-build-*/
+        echo "installed"
         open "$TARGET"
         """
         let process = Process()

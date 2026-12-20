@@ -10,3 +10,12 @@ import Testing
         #expect(Updater.buildNumber(ofZipNamed: "Nib-build-3.txt") == nil)
     }
 }
+
+@Suite struct UpdaterLogTests {
+    @Test func readsTheLastInstallResult() {
+        #expect(Updater.installFailure(inLog: "Sat Dec 20 installing /tmp/x\ninstalled\n") == nil)
+        #expect(Updater.installFailure(inLog: "x\nmv: rename /Applications/Nib.app: Operation not permitted\ncould not move the old app aside\n")?
+            .contains("App Management") == true)
+        #expect(Updater.installFailure(inLog: "x\ncopy failed, restoring the old app\n") != nil)
+    }
+}
