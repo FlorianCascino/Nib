@@ -430,7 +430,7 @@ Supersedes T29's dynamic height: Florian prefers one panel size for every sectio
 
 **T31. Panel.** One fixed size again (640 × 380 below the notch), content 24 pt from the edges. "Show in Nib" for Murmur and Llama only in Nib's Settings, not in the panel.
 
-**T32. Web apps.** Alerts follows AI web apps (defaults: Figma Make, GroundUp, Solaria) through Accessibility: windows of browsers and the Figma app whose address or title matches. Page text that keeps changing is "working" (blue dot); when it stands still for 8 s Nib posts "<app> is done", unless that window has focus. Editable list in Settings → Alerts.
+**T32. Web apps.** Alerts follows AI web apps (defaults: Figma Make, Solaria; GroundUp reports its own finished or failed tasks with `Nib --notify --source groundup`) through Accessibility: windows of browsers and the Figma app whose address or title matches. Page text that keeps changing is "working" (blue dot); when it stands still for 8 s Nib posts "<app> is done", unless that window has focus. Editable list in Settings → Alerts.
 
 ---
 
