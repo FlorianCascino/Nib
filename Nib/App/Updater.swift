@@ -147,14 +147,33 @@ final class Updater {
         // launch from Downloads or the Updates folder): only one Nib should exist.
         let isLoose = running.path != Self.installedApp.path && running.lastPathComponent == "Nib.app"
         let looseCopy = isLoose ? running.path : ""
+        // Swap safely: move the old app aside first, move the new one in, check it has its
+        // executable, and only then delete the old copy and the zips. On any failure the old
+        // app goes back and the zips stay, so nothing is ever left half-installed.
+        // Every step is logged to Updates/update.log.
         let script = """
+        LOG="$UPDATES/update.log"
+        exec >>"$LOG" 2>&1
+        echo "--- $(date) installing $STAGED"
         while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
-        rm -rf "$TARGET"
-        mv "$STAGED" "$TARGET" || exit 1
+        if [ ! -x "$STAGED/Contents/MacOS/Nib" ]; then echo "staged app has no executable"; open "$TARGET"; exit 1; fi
+        OLD="$(dirname "$STAGED")/Nib-old.app"
+        if [ -e "$TARGET" ]; then
+          mv "$TARGET" "$OLD" || { echo "could not move the old app aside"; open "$TARGET"; exit 1; }
+        fi
+        if ! ditto "$STAGED" "$TARGET" || [ ! -x "$TARGET/Contents/MacOS/Nib" ]; then
+          echo "copy failed, restoring the old app"
+          rm -rf "$TARGET"
+          [ -e "$OLD" ] && mv "$OLD" "$TARGET"
+          open "$TARGET"
+          exit 1
+        fi
+        xattr -cr "$TARGET" 2>/dev/null
         rm -rf "$(dirname "$STAGED")"
         if [ -n "$LOOSE" ] && [ "$LOOSE" != "$TARGET" ]; then rm -rf "$LOOSE"; fi
         rm -f "$UPDATES"/Nib-build-*.zip
         rm -rf "$UPDATES"/Nib.app "$UPDATES"/Nib-build-*/
+        echo "installed"
         open "$TARGET"
         """
         let process = Process()
