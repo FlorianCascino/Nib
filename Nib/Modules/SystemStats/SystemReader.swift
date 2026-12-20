@@ -152,6 +152,27 @@ enum SystemReader {
         return results.sorted { $0.footprint > $1.footprint }
     }
 
+    /// Memory footprint of one process (Activity Monitor's "Memory" column), if readable.
+    static func footprint(pid: Int32) -> UInt64? {
+        var usage = rusage_info_v4()
+        let status = withUnsafeMutablePointer(to: &usage) { pointer in
+            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+                proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+            }
+        }
+        return status == 0 ? usage.ri_phys_footprint : nil
+    }
+
+    /// Free and total space on the startup disk. "Free" counts space macOS can make
+    /// available (purgeable files), like Finder does.
+    static func disk() -> DiskUsage? {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
+        guard let values = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys),
+              let total = values.volumeTotalCapacity,
+              let free = values.volumeAvailableCapacityForImportantUsage else { return nil }
+        return DiskUsage(total: UInt64(max(total, 0)), free: UInt64(max(free, 0)))
+    }
+
     /// rusage CPU times are in Mach absolute time units on Apple silicon.
     static func machToNanoseconds(_ value: UInt64) -> UInt64 {
         var timebase = mach_timebase_info_data_t()

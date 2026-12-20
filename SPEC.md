@@ -432,6 +432,10 @@ Supersedes T29's dynamic height: Florian prefers one panel size for every sectio
 
 **T32. Web apps.** Alerts follows AI web apps (defaults: Figma Make, Solaria; GroundUp reports its own finished or failed tasks with `Nib --notify --source groundup`) through Accessibility: windows of browsers and the Figma app whose address or title matches. Page text that keeps changing is "working" (blue dot); when it stands still for 8 s Nib posts "<app> is done", unless that window has focus. Editable list in Settings → Alerts.
 
+### Milestone L: A more useful System section (0.6.0, 20 Dec 2026)
+
+**T33.** System gets three pages: Overview (as before, plus free disk space), Apps (the apps using the most memory, with Quit that works like ⌘Q, after a confirm; Finder can't be quit), Clean up (known developer caches that tools rebuild themselves: Xcode DerivedData, Simulator caches, SwiftPM, Homebrew downloads, npm, pip, Electron updates; measured off the main thread, moved to the Trash after a confirm, skipped while the app that uses them is open). Nothing system-wide, no admin rights, no forced quits, no "free memory" tricks. A button opens Activity Monitor.
+
 ---
 
 ## 7. Open questions for Florian

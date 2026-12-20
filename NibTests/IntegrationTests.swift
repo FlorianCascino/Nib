@@ -96,3 +96,23 @@ import Testing
         #expect(!tracker.isWorking)
     }
 }
+
+@Suite struct CacheCleanerTests {
+    @Test func onlyKnownCacheFoldersInsideHome() {
+        for spot in CacheSpot.known {
+            #expect(spot.path.hasPrefix("~/"))
+            // Never a whole Library, Caches or Developer folder: always one tool's cache.
+            #expect(!["~/Library", "~/Library/Caches", "~/Library/Developer", "~/"].contains(spot.path))
+            #expect(spot.url.path.hasPrefix(FileManager.default.homeDirectoryForCurrentUser.path))
+        }
+    }
+
+    @Test func measuresAFolder() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "nib-cache-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appending(path: "a/b"), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 10_000).write(to: folder.appending(path: "a/b/file"))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(CacheSpot.size(of: folder) >= 10_000)
+        #expect(CacheSpot.size(of: folder.appending(path: "missing")) == 0)
+    }
+}

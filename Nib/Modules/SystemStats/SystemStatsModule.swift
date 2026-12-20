@@ -12,6 +12,7 @@ final class SystemStatsModule: AssistantModule {
     let systemImage = "memorychip"
 
     private(set) var sampler: SystemStatsSampler?
+    let cleaner = CacheCleaner()
     var showDot: Bool {
         didSet { UserDefaults.standard.set(showDot, forKey: Self.showDotKey) }
     }
@@ -33,7 +34,7 @@ final class SystemStatsModule: AssistantModule {
 
     var panelView: AnyView {
         AnyView(Group {
-            if let sampler { SystemTabView(sampler: sampler) }
+            if let sampler { SystemTabView(sampler: sampler, cleaner: cleaner) }
         })
     }
 
