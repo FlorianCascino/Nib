@@ -18,8 +18,8 @@ struct TimerSettingsView: View {
                 Toggle("Start focus automatically after a break", isOn: $settings.autoStartFocus)
                 Toggle("Play a sound when a session ends", isOn: $settings.playSound)
             }
-            Section("Menu bar") {
-                Toggle("Show remaining time next to Nib", isOn: $settings.showInMenuBar)
+            Section("Notch") {
+                Toggle("Show remaining time beside the notch", isOn: $settings.showInMenuBar)
                 KeyboardShortcuts.Recorder("Start / pause:", name: .focusTimerToggle)
             }
         }

@@ -85,3 +85,31 @@ import Testing
         #expect(mascot.state == .idle)
     }
 }
+
+@MainActor
+@Suite struct MascotActivityTests {
+    func makeController() -> (EventBus, MascotController) {
+        let defaults = UserDefaults(suiteName: "nib.tests.\(UUID().uuidString)") ?? .standard
+        let bus = EventBus()
+        return (bus, MascotController(events: bus, defaults: defaults, reduceMotion: true))
+    }
+
+    @Test func worksWhileSomethingRuns() {
+        let (bus, mascot) = makeController()
+        bus.post(.activityChanged(source: "claude", active: true))
+        #expect(mascot.state == .working)
+        bus.post(.activityChanged(source: "process.12", active: true))
+        bus.post(.activityChanged(source: "claude", active: false))
+        #expect(mascot.state == .working)
+        bus.post(.activityChanged(source: "process.12", active: false))
+        #expect(mascot.state == .idle)
+    }
+
+    @Test func wavesWhenSomethingNeedsYou() {
+        let (bus, mascot) = makeController()
+        bus.post(.needsAttention(title: "Codex needs you", detail: nil))
+        #expect(mascot.state == .attention)
+        bus.post(.copied(sourceApp: nil))
+        #expect(mascot.state == .attention)
+    }
+}

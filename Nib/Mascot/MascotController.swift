@@ -2,15 +2,15 @@ import AppKit
 import Observation
 
 enum MascotState: String, CaseIterable, Sendable {
-    case idle, munch, paste, focus, celebrate, sleep, confused, strained
+    case idle, munch, paste, focus, working, attention, celebrate, sleep, confused, strained
 
     /// Higher wins when two short reactions overlap.
     var priority: Int {
         switch self {
-        case .idle, .focus, .sleep, .strained: 0
+        case .idle, .focus, .working, .sleep, .strained: 0
         case .munch, .paste: 1
         case .celebrate: 2
-        case .confused: 3
+        case .confused, .attention: 3
         }
     }
 
@@ -19,7 +19,8 @@ enum MascotState: String, CaseIterable, Sendable {
         switch self {
         case .munch, .paste: .milliseconds(600)
         case .celebrate, .confused: .seconds(2)
-        case .idle, .focus, .sleep, .strained: nil
+        case .attention: .seconds(3)
+        case .idle, .focus, .working, .sleep, .strained: nil
         }
     }
 
@@ -29,6 +30,8 @@ enum MascotState: String, CaseIterable, Sendable {
         case .munch: "munching a copy"
         case .paste: "pasting"
         case .focus: "focusing"
+        case .working: "watching something run"
+        case .attention: "waving, something needs you"
         case .celebrate: "celebrating"
         case .sleep: "sleeping"
         case .confused: "confused"
@@ -45,10 +48,10 @@ final class MascotController {
     static let calmModeKey = "mascot.calmMode"
 
     private(set) var state: MascotState = .idle
-    /// Frame for the panel.
+    /// Current frame, for the panel.
     private(set) var frame: SpriteFrame = MascotArt.base
-    /// Frame for the menu bar: frozen per state in calm mode.
-    var menuBarFrame: SpriteFrame {
+    /// Frame for the small notch silhouette: frozen per state in calm mode.
+    var notchFrame: SpriteFrame {
         calmMode || reduceMotion ? MascotArt.stillFrame(for: state) : frame
     }
 
@@ -75,6 +78,8 @@ final class MascotController {
     @ObservationIgnored private var onBreak = false
     @ObservationIgnored private var userIdle = false
     @ObservationIgnored private var memoryPressure: MemoryPressureLevel = .normal
+    /// Sources (e.g. "claude", a watched process) that report work in progress.
+    @ObservationIgnored private var activeSources: Set<String> = []
 
     init(events: EventBus, defaults: UserDefaults = .standard, reduceMotion: Bool? = nil) {
         self.defaults = defaults
@@ -99,6 +104,7 @@ final class MascotController {
     var restingState: MascotState {
         if memoryPressure > .normal { return .strained }
         if timerRunning && !onBreak { return .focus }
+        if !activeSources.isEmpty { return .working }
         if onBreak || userIdle { return .sleep }
         return .idle
     }
@@ -136,6 +142,13 @@ final class MascotController {
         case .memoryPressureChanged(let level):
             memoryPressure = level
             settle()
+        case .activityChanged(let source, let active):
+            if active { activeSources.insert(source) } else { activeSources.remove(source) }
+            settle()
+        case .needsAttention:
+            react(.attention)
+        case .taskFinished:
+            react(.celebrate)
         }
     }
 
@@ -201,9 +214,18 @@ final class MascotController {
         while !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(Int.random(in: 3500...6500)))
             if Task.isCancelled { return }
-            frame = MascotArt.blink
-            try? await Task.sleep(for: .milliseconds(140))
-            if Task.isCancelled { return }
+            // Mostly a blink, now and then a little tuft wiggle.
+            if Int.random(in: 0..<4) == 0 {
+                for next in [MascotArt.tuftRight, MascotArt.base, MascotArt.tuftRight] {
+                    frame = next
+                    try? await Task.sleep(for: .milliseconds(160))
+                    if Task.isCancelled { return }
+                }
+            } else {
+                frame = MascotArt.blink
+                try? await Task.sleep(for: .milliseconds(140))
+                if Task.isCancelled { return }
+            }
             frame = MascotArt.base
         }
     }

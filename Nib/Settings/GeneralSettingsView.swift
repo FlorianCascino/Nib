@@ -36,10 +36,10 @@ struct GeneralSettingsView: View {
 
             Section("Appearance") {
                 Picker("Accent colour", selection: $useSystemAccent) {
-                    Text("Nib ink").tag(false)
+                    Text("Nib lilac").tag(false)
                     Text("System accent").tag(true)
                 }
-                Toggle("Calm mode (no animation in the menu bar)", isOn: Binding(
+                Toggle("Calm mode (no animation next to the notch)", isOn: Binding(
                     get: { model.mascot.calmMode },
                     set: { model.mascot.calmMode = $0 }
                 ))

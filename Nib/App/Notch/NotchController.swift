@@ -1,0 +1,292 @@
+import AppKit
+import Observation
+import SwiftUI
+
+/// A borderless panel that sits over the notch. It never moves: the black shape inside
+/// grows and shrinks. While closed it lets every click through to the menu bar.
+final class NotchPanel: NSPanel {
+    init(frame: NSRect) {
+        super.init(contentRect: frame,
+                   styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+                   backing: .buffered, defer: false)
+        isFloatingPanel = true
+        // Above the menu bar, below the clipboard picker and menus.
+        level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        isMovable = false
+        isReleasedWhenClosed = false
+        ignoresMouseEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        animationBehavior = .none
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Nib's home: shows the mascot and status dots beside the notch, opens the panel when
+/// the pointer touches the notch, and closes it on a click outside.
+///
+/// Opening: the pointer rests on the notch or its wings for a moment (`openDelay`).
+/// Closing: a click anywhere outside the panel, `esc`, or, if you never clicked inside,
+/// moving the pointer away from the panel for `leaveDelay`.
+@MainActor
+@Observable
+final class NotchController {
+    enum Phase: Equatable { case closed, peeking, open }
+
+    struct Peek: Equatable {
+        var title: String
+        var detail: String?
+        var tone: StatusTone
+    }
+
+    static let openDelay: Duration = .milliseconds(70)
+    static let leaveDelay: Duration = .milliseconds(450)
+    static let peekDuration: Duration = .seconds(4)
+    static let selectedSectionKey = "notch.selectedSection"
+
+    private(set) var phase: Phase = .closed
+    private(set) var geometry: NotchGeometry
+    private(set) var peek: Peek?
+    /// The module whose section is showing in the open panel.
+    var selectedSection: String {
+        didSet { UserDefaults.standard.set(selectedSection, forKey: Self.selectedSectionKey) }
+    }
+    /// True after a click inside the open panel: then only a click outside closes it.
+    private(set) var isPinned = false
+
+    @ObservationIgnored let model: AppModel
+    @ObservationIgnored private var panel: NotchPanel?
+    @ObservationIgnored private var monitors: [Any] = []
+    @ObservationIgnored private var openTask: Task<Void, Never>?
+    @ObservationIgnored private var closeTask: Task<Void, Never>?
+    @ObservationIgnored private var peekTask: Task<Void, Never>?
+    @ObservationIgnored private var screenObserver: NSObjectProtocol?
+    @ObservationIgnored private var closeObserver: NSObjectProtocol?
+    @ObservationIgnored private var subscription: EventSubscription?
+
+    init(model: AppModel) {
+        self.model = model
+        self.selectedSection = UserDefaults.standard.string(forKey: Self.selectedSectionKey) ?? ""
+        if let screen = NotchGeometry.preferredScreen() {
+            geometry = NotchGeometry.from(screen)
+        } else {
+            geometry = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                     notchSize: NotchGeometry.fallbackNotchSize, hasNotch: false)
+        }
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        let panel = NotchPanel(frame: geometry.windowFrame)
+        let hosting = NSHostingView(rootView: NotchView(controller: self)
+            .environment(model)
+            .modelContainer(model.modelContainer))
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(origin: .zero, size: geometry.windowSize)
+        panel.contentView = hosting
+        panel.orderFrontRegardless()
+        self.panel = panel
+
+        installMonitors()
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.relayout() }
+        }
+        closeObserver = NotificationCenter.default.addObserver(forName: .nibClosePanel, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+        subscription = model.events.subscribe { [weak self] event in
+            switch event {
+            case .needsAttention(let title, let detail):
+                self?.selectedSection = "alerts"
+                self?.showPeek(Peek(title: title, detail: detail, tone: .attention))
+            case .taskFinished(let title, let detail):
+                self?.showPeek(Peek(title: title, detail: detail, tone: .good))
+            default:
+                break
+            }
+        }
+    }
+
+    func stop() {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors.removeAll()
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        subscription?.cancel()
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
+    // MARK: Open and close
+
+    var statuses: [NotchStatus] {
+        model.registry.enabledModules.flatMap(\.notchStatus)
+    }
+
+    /// Size of the black shape right now.
+    var shapeSize: CGSize {
+        let wing = NotchGeometry.wing(forStatuses: statuses)
+        switch phase {
+        case .closed: return geometry.closedSize(wing: wing)
+        case .peeking: return geometry.peekSize(wing: wing)
+        case .open: return geometry.openSize
+        }
+    }
+
+    func open(section: String? = nil) {
+        openTask?.cancel()
+        closeTask?.cancel()
+        if let section { selectedSection = section }
+        guard phase != .open else { return }
+        peekTask?.cancel()
+        peek = nil
+        phase = .open
+        panel?.ignoresMouseEvents = false
+        model.mascot.isPanelVisible = true
+        model.permissions.refresh()
+        model.updater.scan()
+    }
+
+    func close() {
+        openTask?.cancel()
+        closeTask?.cancel()
+        guard phase == .open else { return }
+        phase = .closed
+        isPinned = false
+        model.mascot.isPanelVisible = false
+        guard let panel else { return }
+        panel.ignoresMouseEvents = true
+        if panel.isKeyWindow {
+            // Hand the keyboard back to the app you were using.
+            panel.orderOut(nil)
+            panel.orderFrontRegardless()
+        }
+    }
+
+    func toggle() {
+        phase == .open ? close() : open()
+    }
+
+    /// A short line under the notch for a few seconds, e.g. "Codex is done".
+    func showPeek(_ peek: Peek) {
+        guard phase != .open else { return }
+        self.peek = peek
+        phase = .peeking
+        peekTask?.cancel()
+        peekTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.peekDuration)
+            guard !Task.isCancelled, let self, self.phase == .peeking else { return }
+            self.phase = .closed
+            self.peek = nil
+        }
+    }
+
+    // MARK: Pointer
+
+    private func installMonitors() {
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.pointerMoved() }
+            return event
+        }) { monitors.append(local) }
+
+        if let globalClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown], handler: { [weak self] _ in
+            // Clicks in other apps: anything outside the panel closes it.
+            MainActor.assumeIsolated { self?.clickedOutside() }
+        }) { monitors.append(globalClick) }
+        if let localClick = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.localClick(event) }
+            return event
+        }) { monitors.append(localClick) }
+        if let keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard event.keyCode == 53 else { return event } // esc
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let self, self.phase == .open, event.window === self.panel else { return false }
+                self.close()
+                return true
+            }
+            return handled ? nil : event
+        }) { monitors.append(keys) }
+    }
+
+    private func pointerMoved() {
+        let point = NSEvent.mouseLocation
+        switch phase {
+        case .closed, .peeking:
+            // The notch, its wings, and the very top edge above them.
+            let hot = geometry.screenRect(for: shapeSize).insetBy(dx: -2, dy: -1)
+            if hot.contains(point) {
+                guard openTask == nil else { return }
+                openTask = Task { [weak self] in
+                    try? await Task.sleep(for: Self.openDelay)
+                    guard !Task.isCancelled, let self else { return }
+                    self.openTask = nil
+                    if self.geometry.screenRect(for: self.shapeSize).insetBy(dx: -2, dy: -1)
+                        .contains(NSEvent.mouseLocation) {
+                        self.open()
+                    }
+                }
+            } else {
+                openTask?.cancel()
+                openTask = nil
+            }
+        case .open:
+            guard !isPinned else { return }
+            let inside = geometry.screenRect(for: geometry.openSize).insetBy(dx: -12, dy: -12).contains(point)
+            if inside {
+                closeTask?.cancel()
+                closeTask = nil
+            } else if closeTask == nil {
+                closeTask = Task { [weak self] in
+                    try? await Task.sleep(for: Self.leaveDelay)
+                    guard !Task.isCancelled, let self else { return }
+                    self.closeTask = nil
+                    if !self.isPinned { self.close() }
+                }
+            }
+        }
+    }
+
+    private func clickedOutside() {
+        guard phase == .open else { return }
+        let point = NSEvent.mouseLocation
+        if !geometry.screenRect(for: geometry.openSize).contains(point) {
+            close()
+        }
+    }
+
+    private func localClick(_ event: NSEvent) {
+        guard phase == .open else { return }
+        if event.window === panel {
+            if geometry.screenRect(for: geometry.openSize).contains(NSEvent.mouseLocation) {
+                isPinned = true
+                closeTask?.cancel()
+                closeTask = nil
+            } else {
+                close()
+            }
+        } else {
+            // A click in one of Nib's own other windows (Settings, the picker).
+            close()
+        }
+    }
+
+    private func relayout() {
+        guard let screen = NotchGeometry.preferredScreen() else { return }
+        let fresh = NotchGeometry.from(screen)
+        guard fresh != geometry else { return }
+        geometry = fresh
+        panel?.setFrame(fresh.windowFrame, display: true)
+        panel?.contentView?.frame = NSRect(origin: .zero, size: fresh.windowSize)
+    }
+}

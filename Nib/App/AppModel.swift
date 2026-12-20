@@ -20,6 +20,7 @@ final class AppModel {
     @ObservationIgnored private var subscriptions: [EventSubscription] = []
     @ObservationIgnored private let idleMonitor: IdleMonitor
     @ObservationIgnored private var onboarding: OnboardingWindowController?
+    @ObservationIgnored private var settingsWindow: SettingsWindowController?
 
     /// Every SwiftData model in the app.
     static let models: [any PersistentModel.Type] = [
@@ -51,6 +52,9 @@ final class AppModel {
             AppShortcutsModule(),
             FocusTimerModule(),
             SystemStatsModule(),
+            ClaudeUsageModule(),
+            AlertsModule(),
+            KeepAwakeModule(),
         ])
     }
 
@@ -79,6 +83,12 @@ final class AppModel {
     func showOnboarding() {
         let controller = onboarding ?? OnboardingWindowController(model: self)
         onboarding = controller
+        controller.show()
+    }
+
+    func openSettings() {
+        let controller = settingsWindow ?? SettingsWindowController(model: self)
+        settingsWindow = controller
         controller.show()
     }
 

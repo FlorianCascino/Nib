@@ -392,6 +392,24 @@ Goal: keep an eye on the Mac while running local models with **llama.cpp**. Disp
 - Settings page: show dot, process names to watch.
 - ✅ Dot colour matches Activity Monitor's memory pressure graph; panel numbers match Activity Monitor within a few percent; idle CPU unchanged with the tab closed.
 
+### Milestone H: Notch home (added 20 Dec 2026)
+
+Florian's feedback on build 6. Murmur and the llama app move into Nib **later**, after this milestone.
+
+**T19. Stable signing.** Sign every build with one self-signed certificate (`Packaging/signing/nib-signing.p12`, designated requirement pinned to its hash) instead of ad hoc, so the Accessibility grant survives updates.
+
+**T20. Notch home.** Nib leaves the menu bar and lives at the notch (pretend notch on screens without one). Closed: black notch with a small mascot silhouette on the left wing and status dots on the right wing. Pointer on the notch opens the panel (~70 ms), sections switch by resting on their icon, a click outside or `esc` closes it; if you never clicked inside, moving away closes it too. Short messages drop a line under the notch for 4 s. Settings open in their own window. Only one mascot is ever on screen.
+
+**T21. Status dots.** `AssistantModule.notchStatus` → dots or short text beside the notch. Colours: green fine/running, blue busy (breathes), amber needs you / elevated, red critical. Llama.cpp model loaded (checked every 10 s, coloured by memory pressure), timer mm:ss, keep awake, Claude Code working, watched process, unseen alert.
+
+**T22. Mascot v2.** Blocky lilac critter with a pen-nib tuft, tall eyes, blush, stubby arms, two feet. Own shape and colour (not Claw'd). New states: `working` (looks left/right), `attention` (waves with "!"); idle blinks and wiggles its tuft; celebrate raises arms.
+
+**T23. Keep awake.** Module: IOKit `PreventUserIdleDisplaySleep` assertion, until off or 1/2/4 h, also a cup button in the panel header. Off at launch.
+
+**T24. Claude Code usage.** Module reading `~/.claude/projects/**/*.jsonl` incrementally: current 5-hour window (tokens, reset time), today (tokens, replies, cache reads, by model, by project), last 7 days. "Working" while a transcript changed in the last 25 s.
+
+**T25. Alerts.** `Nib --notify` command-line mode posts a distributed notification to the running app. Settings buttons add hooks to Claude Code (`Stop`, `Notification`) and Codex (`notify`), with a backup. Watch any running process and get told when it exits. Alerts: line under the notch, dot until seen, optional macOS notification (on for "needs you", off for "done").
+
 ---
 
 ## 7. Open questions for Florian

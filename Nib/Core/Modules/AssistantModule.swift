@@ -20,15 +20,15 @@ protocol AssistantModule: AnyObject {
     /// Tear everything down. Called when the module is disabled or the app quits.
     func stop()
 
-    /// The module's tab in the menu bar panel.
+    /// The module's section in the notch panel.
     var panelView: AnyView { get }
     /// The module's page in Settings.
     var settingsView: AnyView { get }
-    /// Optional view shown next to the mascot in the menu bar (e.g. the timer's mm:ss).
-    var menuBarAccessory: AnyView? { get }
+    /// Status dots or short text beside the closed notch (e.g. the timer's mm:ss).
+    var notchStatus: [NotchStatus] { get }
 }
 
 extension AssistantModule {
     var isEnabledByDefault: Bool { true }
-    var menuBarAccessory: AnyView? { nil }
+    var notchStatus: [NotchStatus] { [] }
 }

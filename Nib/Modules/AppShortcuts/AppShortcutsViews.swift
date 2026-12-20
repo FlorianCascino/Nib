@@ -8,7 +8,6 @@ import UniformTypeIdentifiers
 struct AppShortcutsTabView: View {
     let module: AppShortcutsModule
     @Environment(AppModel.self) private var model
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         let app = model.frontmost.lastExternalApp
@@ -23,8 +22,7 @@ struct AppShortcutsTabView: View {
                 Text(app?.localizedName ?? "No app").font(.headline)
                 Spacer()
                 Button("Edit…") {
-                    NSApp.activate()
-                    openSettings()
+                    model.openSettings()
                 }
                 .buttonStyle(.glass)
                 .controlSize(.small)
