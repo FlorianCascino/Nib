@@ -24,9 +24,11 @@ enum NibFont {
 }
 
 enum NibColor {
-    /// The mascot's ink colour, used as the app accent unless the user prefers the system accent.
-    static let ink = Color(red: 0.33, green: 0.36, blue: 0.93)
-    static let inkLight = Color(red: 0.62, green: 0.66, blue: 1.0)
+    /// The mascot's lilac, used as the app accent unless the user prefers the system accent.
+    static let lilac = Color(red: 0.66, green: 0.61, blue: 1.0)
+    static let lilacLight = Color(red: 0.83, green: 0.80, blue: 1.0)
+    static let lilacShade = Color(red: 0.48, green: 0.42, blue: 0.88)
+    static let ink = lilac
     static let sparkle = Color(red: 1.0, green: 0.78, blue: 0.25)
 
     /// Settings key: when true, use the system accent colour instead of the mascot's ink.

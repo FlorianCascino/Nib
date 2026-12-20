@@ -48,6 +48,12 @@ enum AppEvent: Equatable, Sendable {
     case userIdle
     case userActive
     case memoryPressureChanged(MemoryPressureLevel)
+    /// Something is working in the background (Claude Code writing, a watched process).
+    case activityChanged(source: String, active: Bool)
+    /// Something needs the user: a permission prompt, a question, an approval.
+    case needsAttention(title: String, detail: String?)
+    /// Something the user waits for has finished.
+    case taskFinished(title: String, detail: String?)
 }
 
 /// Returned by `EventBus.subscribe`. Call `cancel()` to stop receiving events.

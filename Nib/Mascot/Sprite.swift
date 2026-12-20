@@ -14,6 +14,8 @@ enum PixelRole: Sendable {
     case detail
     /// Sweat drop (memory pressure).
     case sweat
+    /// Cheeks.
+    case blush
 
     /// Grid characters and their roles.
     static func role(for character: Character) -> PixelRole {
@@ -26,6 +28,7 @@ enum PixelRole: Sendable {
         case "s": .sparkle
         case "z": .detail
         case "d": .sweat
+        case "b": .blush
         default: .clear
         }
     }
@@ -34,7 +37,7 @@ enum PixelRole: Sendable {
     /// silhouette so they stay visible.
     var isOpaqueInTemplate: Bool {
         switch self {
-        case .outline, .fill, .highlight, .sparkle, .detail, .sweat: true
+        case .outline, .fill, .highlight, .sparkle, .detail, .sweat, .blush: true
         case .clear, .eye, .accent: false
         }
     }
@@ -97,6 +100,14 @@ struct SpriteFrame: Hashable, Sendable {
         return setting(pixels)
     }
 
+    /// Moves the whole image down by `count` rows (rows falling off the bottom are lost).
+    func shiftedDown(_ count: Int) -> SpriteFrame {
+        guard count > 0 else { return self }
+        let blank = String(repeating: ".", count: width)
+        let kept = Array(rows.dropLast(count))
+        return SpriteFrame(Array(repeating: blank, count: min(count, height)) + kept)
+    }
+
     /// Moves the whole image up by `count` rows (rows falling off the top are lost).
     func shiftedUp(_ count: Int) -> SpriteFrame {
         guard count > 0 else { return self }
@@ -126,6 +137,7 @@ struct SpritePalette: Sendable {
     var sparkle: Color
     var detail: Color
     var sweat: Color = Color(red: 0.45, green: 0.80, blue: 0.98)
+    var blush: Color = Color(red: 1.0, green: 0.62, blue: 0.72)
 
     func color(for role: PixelRole) -> Color? {
         switch role {
@@ -138,27 +150,43 @@ struct SpritePalette: Sendable {
         case .sparkle: sparkle
         case .detail: detail
         case .sweat: sweat
+        case .blush: blush
         }
     }
 
+    /// Nib in colour: lilac body, pink cheeks.
     static let nib = SpritePalette(
-        outline: Color(red: 0.13, green: 0.14, blue: 0.40),
-        fill: NibColor.ink,
-        highlight: NibColor.inkLight,
-        eye: Color(red: 0.05, green: 0.05, blue: 0.14),
-        accent: Color(red: 0.96, green: 0.38, blue: 0.40),
+        outline: NibColor.lilacShade,
+        fill: NibColor.lilac,
+        highlight: NibColor.lilacLight,
+        eye: Color(red: 0.10, green: 0.08, blue: 0.19),
+        accent: Color(red: 1.0, green: 0.42, blue: 0.42),
         sparkle: NibColor.sparkle,
-        detail: Color.secondary
+        detail: Color.white.opacity(0.85)
+    )
+
+    /// The small silhouette next to the notch: soft white on black, so the colour dots
+    /// beside it are the only colour.
+    static let silhouette = SpritePalette(
+        outline: Color.white.opacity(0.72),
+        fill: Color.white.opacity(0.9),
+        highlight: Color.white,
+        eye: .black,
+        accent: Color.white.opacity(0.55),
+        sparkle: NibColor.sparkle,
+        detail: Color.white.opacity(0.9),
+        sweat: Color(red: 0.45, green: 0.80, blue: 0.98),
+        blush: Color.white.opacity(0.9)
     )
 
     /// High-contrast variant (Increase Contrast).
     static let highContrast = SpritePalette(
-        outline: .black,
-        fill: NibColor.ink,
-        highlight: NibColor.inkLight,
+        outline: NibColor.lilacShade,
+        fill: NibColor.lilac,
+        highlight: NibColor.lilacLight,
         eye: .black,
         accent: .red,
         sparkle: .orange,
-        detail: .primary
+        detail: .white
     )
 }

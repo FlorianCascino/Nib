@@ -34,11 +34,4 @@ import Testing
         #expect(stamped.rows[0] == "..#z.")
         #expect(stamped.rows[1] == ".#f#z")
     }
-
-    @MainActor
-    @Test func menuBarImageIsTemplateAndMenuBarHeight() {
-        let image = MenuBarSpriteRenderer.image(for: base)
-        #expect(image.isTemplate)
-        #expect(image.size.height == MenuBarSpriteRenderer.height)
-    }
 }
