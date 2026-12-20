@@ -15,6 +15,8 @@ final class Updater {
     private(set) var available: Build?
     private(set) var isInstalling = false
     private(set) var lastError: String?
+    /// The last install was blocked by macOS: Nib needs "App Management" to replace itself.
+    private(set) var needsAppManagement = false
 
     struct Build: Equatable {
         let number: Int
@@ -31,6 +33,7 @@ final class Updater {
     @ObservationIgnored private var source: DispatchSourceFileSystemObject?
 
     func start() {
+        readLastInstallResult()
         scan()
         watchFolder()
         // Fallback in case the folder is created later or the file event is missed.
@@ -87,6 +90,36 @@ final class Updater {
                 isInstalling = false
             }
         }
+    }
+
+    /// Opens System Settings → Privacy & Security → App Management.
+    func openAppManagementSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Reads how the last install ended from Updates/update.log.
+    private func readLastInstallResult() {
+        let log = Self.updatesFolder.appending(path: "update.log")
+        guard let text = try? String(contentsOf: log, encoding: .utf8),
+              let last = text.components(separatedBy: "--- ").last else { return }
+        if let failure = Self.installFailure(inLog: last) {
+            lastError = failure
+            needsAppManagement = last.contains("not permitted")
+        }
+    }
+
+    /// Nil when the logged install worked. Pure, for tests.
+    nonisolated static func installFailure(inLog entry: String) -> String? {
+        guard !entry.contains("\ninstalled") else { return nil }
+        if entry.contains("not permitted") {
+            return "macOS blocked the update. Allow Nib under App Management, then install again."
+        }
+        if entry.contains("could not move") || entry.contains("copy failed") || entry.contains("no executable") {
+            return "The last update didn't install; your current Nib was kept."
+        }
+        return nil
     }
 
     // MARK: Private
