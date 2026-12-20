@@ -21,9 +21,9 @@ nonisolated struct WatchedWebApp: Codable, Identifiable, Equatable, Sendable {
         return terms.contains { haystack.contains($0) }
     }
 
+    /// GroundUp isn't here: it tells Nib itself when a task ends (`Nib --notify --source groundup`).
     static let defaults: [WatchedWebApp] = [
         WatchedWebApp(name: "Figma Make", match: "figma.com/make, Figma Make"),
-        WatchedWebApp(name: "GroundUp", match: "groundup"),
         WatchedWebApp(name: "Solaria", match: "solaria.deloitte.it, Solaria"),
     ]
 }
