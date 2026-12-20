@@ -71,6 +71,21 @@ enum ThermalLevel: String, Sendable {
 }
 
 /// A llama.cpp (or other watched) process.
+struct DiskUsage: Equatable, Sendable {
+    var total: UInt64
+    var free: UInt64
+    var freeFraction: Double { total > 0 ? Double(free) / Double(total) : 0 }
+}
+
+/// An app you can see and quit, with its memory.
+struct AppUsage: Identifiable, Equatable, Sendable {
+    var pid: Int32
+    var name: String
+    var bundleID: String?
+    var footprint: UInt64
+    var id: Int32 { pid }
+}
+
 struct WatchedProcess: Identifiable, Equatable, Sendable {
     var pid: Int32
     var name: String

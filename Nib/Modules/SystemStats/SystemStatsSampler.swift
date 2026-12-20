@@ -1,3 +1,4 @@
+import AppKit
 import Dispatch
 import Foundation
 import Observation
@@ -17,6 +18,9 @@ final class SystemStatsSampler {
     private(set) var snapshot: SystemSnapshot?
     private(set) var history = RingBuffer<PressureSample>(capacity: 60)
     private(set) var processes: [WatchedProcess] = []
+    /// The apps using the most memory, biggest first.
+    private(set) var topApps: [AppUsage] = []
+    private(set) var disk: DiskUsage?
 
     var processPatterns: [String] {
         didSet { defaults.set(processPatterns, forKey: Self.processPatternsKey) }
@@ -139,5 +143,31 @@ final class SystemStatsSampler {
             return WatchedProcess(pid: reading.pid, name: reading.name, footprint: reading.footprint, cpu: cpuShare)
         }
         lastProcessTimes = times
+        disk = SystemReader.disk()
+        topApps = Self.appsByMemory(limit: 7)
+    }
+
+    /// Regular apps (with a Dock icon) by memory footprint. Nib leaves itself out.
+    static func appsByMemory(limit: Int) -> [AppUsage] {
+        let me = ProcessInfo.processInfo.processIdentifier
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != me }
+            .compactMap { app -> AppUsage? in
+                guard let footprint = SystemReader.footprint(pid: app.processIdentifier) else { return nil }
+                return AppUsage(pid: app.processIdentifier, name: app.localizedName ?? "App",
+                                bundleID: app.bundleIdentifier, footprint: footprint)
+            }
+            .sorted { $0.footprint > $1.footprint }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    /// Asks an app to quit, as ⌘Q would: it can still ask you to save. Never forced.
+    func quit(_ app: AppUsage) {
+        NSRunningApplication(processIdentifier: app.pid)?.terminate()
+        Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            sampleNow()
+        }
     }
 }
