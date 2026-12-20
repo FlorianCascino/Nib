@@ -410,6 +410,20 @@ Florian's feedback on build 6. Murmur and the llama app move into Nib **later**,
 
 **T25. Alerts.** `Nib --notify` command-line mode posts a distributed notification to the running app. Settings buttons add hooks to Claude Code (`Stop`, `Notification`) and Codex (`notify`), with a backup. Watch any running process and get told when it exits. Alerts: line under the notch, dot until seen, optional macOS notification (on for "needs you", off for "done").
 
+### Milestone I: Scenes, Murmur and Llama in Nib (0.3.0, 20 Dec 2026)
+
+**T26.** Two-step hover: the notch first shows a small pixel scene of Nib (desk, desk with laptop, server room while a model is loaded, studio while recording, bedroom when asleep) with the section icons; resting on an icon opens the full panel. The mascot appears beside the closed notch only when relevant. Murmur and Llama sections with a "Show in Nib" switch; versioned releases (`VERSION`, major.minor.patch); app icon; compact System section with memory pressure in %.
+
+### Milestone J: Polish from Florian's list (0.4.0, 20 Dec 2026)
+
+**T27. Snappier notch.** The window keeps its full size and lets clicks beside the black shape through (no window resizing while hovering); shorter delays and one spring for every size change.
+
+**T28. Clearer dots.** Left wing: Nib with a small sign of what he does, in the status colour (sound bars while recording, a server with blinking lights while a model is loaded, "!" when something needs you). Right wing: the other dots, against the notch. Recording is purple (new tone `live`); a healthy loaded model folds into it and comes back green when the recording stops. The scene step shows a legend of the dots.
+
+**T29. Denser panel.** The panel is 580 pt wide and as tall as the section needs (`AssistantModule.preferredPanelHeight`, 190–440 pt); smaller paddings. Clipboard: compact one-line rows with hover highlight.
+
+**T30. Llama details.** Header: localhost address with copy, Open chat (browser), Settings (opens the Llama app's settings; Nib takes over again when the app quits), Show in Nib, Start/Stop. Each model unfolds its connection details (model ID, OpenAI-compatible API base, chat endpoint, curl example), each copyable; size, parameters and context when the server reports them.
+
 ---
 
 ## 7. Open questions for Florian

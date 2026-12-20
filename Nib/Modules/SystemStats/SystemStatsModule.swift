@@ -31,6 +31,10 @@ final class SystemStatsModule: AssistantModule {
         sampler = nil
     }
 
+    var preferredPanelHeight: CGFloat {
+        204 + CGFloat(max(sampler?.processes.count ?? 0, 1)) * 26
+    }
+
     var panelView: AnyView {
         AnyView(Group {
             if let sampler { SystemTabView(sampler: sampler) }

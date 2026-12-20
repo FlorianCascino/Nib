@@ -11,6 +11,8 @@ nonisolated enum StatusTone: Int, Sendable, Comparable {
     case good
     /// Busy: Claude Code writing, a watched process running.
     case busy
+    /// Live: Murmur is recording. Purple, so it never reads as an error.
+    case live
     /// Needs a look: something waits for you, memory pressure is elevated.
     case attention
     /// Something is wrong: memory pressure is critical, a task failed.
@@ -22,6 +24,7 @@ nonisolated enum StatusTone: Int, Sendable, Comparable {
         switch self {
         case .good: Color(red: 0.30, green: 0.85, blue: 0.48)
         case .busy: Color(red: 0.38, green: 0.72, blue: 1.0)
+        case .live: Color(red: 0.72, green: 0.50, blue: 1.0)
         case .attention: Color(red: 1.0, green: 0.70, blue: 0.20)
         case .critical: Color(red: 1.0, green: 0.33, blue: 0.33)
         }

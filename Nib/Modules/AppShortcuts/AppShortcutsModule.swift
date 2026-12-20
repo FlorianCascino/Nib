@@ -59,6 +59,8 @@ final class AppShortcutsModule: AssistantModule {
         runner?.run(action, in: app)
     }
 
+    var preferredPanelHeight: CGFloat { 280 }
+
     var panelView: AnyView {
         AnyView(AppShortcutsTabView(module: self))
     }

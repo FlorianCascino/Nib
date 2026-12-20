@@ -173,7 +173,7 @@ struct SpritePalette: Sendable {
         case .led: StatusTone.good.color
         case .warm: Color(red: 1.0, green: 0.78, blue: 0.27)
         case .glow: Color(red: 0.43, green: 0.78, blue: 1.0)
-        case .rec: StatusTone.critical.color
+        case .rec: StatusTone.live.color
         }
     }
 

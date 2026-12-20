@@ -8,13 +8,13 @@ struct AlertsView: View {
     @State private var matches: [ProcessList.Entry] = []
 
     var body: some View {
-        HStack(alignment: .top, spacing: Spacing.l) {
+        HStack(alignment: .top, spacing: Spacing.m) {
             recent
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             watchColumn
                 .frame(width: 230)
         }
-        .padding(.horizontal, Spacing.l)
+        .padding(.horizontal, Spacing.m)
         .padding(.top, Spacing.s)
         .onAppear { module.markAllSeen() }
         .onChange(of: module.alerts.count) { module.markAllSeen() }

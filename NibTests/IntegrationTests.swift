@@ -37,6 +37,21 @@ import Testing
         let models = LlamaServer.parseModels(Data(#"{"data":[{"id":"model.gguf"}]}"#.utf8))
         #expect(models.first?.isLoaded == true)
     }
+
+    @Test func readsModelMetadata() {
+        let json = #"{"data":[{"id":"m","meta":{"n_ctx_train":131072,"size":4920000000,"n_params":8030000000}}]}"#
+        let model = LlamaServer.parseModels(Data(json.utf8)).first
+        #expect(model?.contextLength == 131072)
+        #expect(model?.sizeBytes == 4_920_000_000)
+        #expect(model?.parameters == 8_030_000_000)
+    }
+
+    @Test func connectionDetails() throws {
+        let server = try #require(URL(string: "http://127.0.0.1:9931"))
+        #expect(LlamaServer.apiBase(for: server) == "http://127.0.0.1:9931/v1")
+        #expect(LlamaServer.chatEndpoint(for: server) == "http://127.0.0.1:9931/v1/chat/completions")
+        #expect(LlamaServer.curlExample(model: "gemma", server: server).contains(#""model":"gemma""#))
+    }
 }
 
 @Suite struct SceneTests {

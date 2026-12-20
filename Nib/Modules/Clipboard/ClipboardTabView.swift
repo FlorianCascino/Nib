@@ -24,17 +24,24 @@ struct ClipboardTabView: View {
         let recent = list.filter { !$0.isPinned }
 
         VStack(spacing: Spacing.s) {
-            HStack(spacing: Spacing.s) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search history", text: $query)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
+                TextField("Search \(items.count) items", text: $query)
                     .textFieldStyle(.plain)
+                    .font(.system(size: 12))
                 if !items.isEmpty {
                     Button("Clear") { confirmClear = true }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.5))
                         .help("Clear history (pinned items stay)")
                 }
             }
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(Capsule().fill(Color.white.opacity(0.07)))
             .padding(.horizontal, Spacing.m)
 
             if list.isEmpty {
@@ -44,7 +51,7 @@ struct ClipboardTabView: View {
                     .frame(maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         if !pinned.isEmpty {
                             header("Pinned")
                             ForEach(pinned) { row($0) }
@@ -54,7 +61,7 @@ struct ClipboardTabView: View {
                             ForEach(recent) { row($0) }
                         }
                     }
-                    .padding(.horizontal, Spacing.s)
+                    .padding(.horizontal, 10)
                     .padding(.bottom, Spacing.s)
                 }
             }
@@ -79,7 +86,7 @@ struct ClipboardTabView: View {
         Button {
             paste(item, plainText: module.settings.pastePlainByDefault)
         } label: {
-            ClipRowView(item: item)
+            ClipRowView(item: item, compact: true)
         }
         .buttonStyle(.plain)
         .contextMenu {

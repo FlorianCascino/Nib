@@ -7,8 +7,55 @@ struct ClipRowView: View {
     let item: ClipItem
     var shortcutNumber: Int?
     var isSelected = false
+    /// The notch panel's dense list: one 30 pt line with a hover highlight.
+    var compact = false
+
+    @State private var isHovered = false
 
     var body: some View {
+        if compact { compactBody } else { fullBody }
+    }
+
+    private var compactBody: some View {
+        HStack(spacing: 8) {
+            sourceIcon.scaleEffect(0.9)
+            if item.isPinned {
+                Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.orange)
+                    .accessibilityLabel("Pinned")
+            }
+            if item.kind == .image, let thumbnail = Thumbnails.image(for: item) {
+                Image(nsImage: thumbnail)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 80, maxHeight: 22, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            } else {
+                Text(item.title.trimmingCharacters(in: .whitespacesAndNewlines))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+            Spacer(minLength: Spacing.s)
+            Text(item.lastUsedAt, format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                .font(.system(size: 10))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.35))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                .fill(Color.white.opacity(isHovered ? 0.08 : 0))
+        )
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var fullBody: some View {
         HStack(spacing: Spacing.s) {
             sourceIcon
             content
