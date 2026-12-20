@@ -9,11 +9,8 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
     var notchSize: CGSize
     var hasNotch: Bool
 
-    /// Width of the open panel.
-    static let openWidth: CGFloat = 580
-    /// The open panel's height below the notch strip: it fits the section, between these.
-    static let minOpenHeight: CGFloat = 190
-    static let maxOpenHeight: CGFloat = 440
+    /// Size of the open panel below the notch strip: the same for every section.
+    static let openContentSize = CGSize(width: 640, height: 380)
     /// Room for the mascot and what it's doing, in the left wing.
     static let leadWing: CGFloat = 40
     /// Width of each wing beside the closed notch when there's nothing extra to show.
@@ -23,11 +20,11 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
 
     static let fallbackNotchSize = CGSize(width: 190, height: 24)
 
-    /// Size of the window: big enough for the tallest open panel. It never moves or
+    /// Size of the window: big enough for the open panel. It never moves or
     /// resizes; only the black shape inside it changes size, and clicks outside the shape
     /// go through to the apps below.
     var windowSize: CGSize {
-        CGSize(width: Self.openWidth + 40, height: notchSize.height + Self.maxOpenHeight + 30)
+        CGSize(width: Self.openContentSize.width + 40, height: notchSize.height + Self.openContentSize.height + 30)
     }
 
     /// The window frame, centred on the notch and touching the top of the screen.
@@ -57,13 +54,8 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
                       height: notchSize.height + Self.peekLineHeight)
     }
 
-    /// The open panel at its tallest.
-    var openSize: CGSize { openSize(height: Self.maxOpenHeight) }
-
-    /// The open panel for content `height` points tall below the notch strip.
-    func openSize(height: CGFloat) -> CGSize {
-        CGSize(width: Self.openWidth,
-               height: notchSize.height + min(max(height, Self.minOpenHeight), Self.maxOpenHeight))
+    var openSize: CGSize {
+        CGSize(width: Self.openContentSize.width, height: notchSize.height + Self.openContentSize.height)
     }
 
     /// A shape of `size` hanging from the top centre of the screen, in screen coordinates.

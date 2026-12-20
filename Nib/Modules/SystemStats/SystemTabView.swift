@@ -23,7 +23,7 @@ struct SystemTabView: View {
             processes
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.l)
         .padding(.top, Spacing.xs)
         .onAppear {
             sampler.isLive = true

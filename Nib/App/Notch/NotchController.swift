@@ -142,7 +142,7 @@ final class NotchController {
         case .closed: return geometry.closedSize(wing: wing)
         case .peeking: return geometry.peekSize(wing: wing)
         case .scene: return geometry.sceneSize
-        case .open: return geometry.openSize(height: openHeight)
+        case .open: return geometry.openSize
         }
     }
 
@@ -184,19 +184,6 @@ final class NotchController {
             if lead.activity == .recording, status.activity == .serving, status.tone == .good { return false }
             return true
         }
-    }
-
-    /// Height of the open panel below the notch: section bar, status chips, banners and
-    /// the section's own content.
-    var openHeight: CGFloat {
-        let modules = model.registry.enabledModules
-        let current = modules.first { $0.id == selectedSection } ?? modules.first
-        var height: CGFloat = 4 + 26 // section bar
-        if !statuses.isEmpty { height += 8 + 22 }
-        if model.updater.available != nil { height += 8 + 36 }
-        if !model.permissions.isAccessibilityTrusted { height += 8 + 36 }
-        height += 4 + (current?.preferredPanelHeight ?? 160) + 8
-        return height
     }
 
     /// The room Nib is in right now.

@@ -231,12 +231,6 @@ final class LlamaModule: AssistantModule {
 
     var panelView: AnyView { AnyView(LlamaView(module: self)) }
 
-    var preferredPanelHeight: CGFloat {
-        guard isReachable else { return 130 }
-        let rows = CGFloat(min(max(models.count, 1), 8)) * 30
-        return 66 + rows + (expandedModel == nil ? 0 : 118)
-    }
-
     var settingsView: AnyView {
         AnyView(Form {
             Section {
@@ -306,7 +300,7 @@ struct LlamaView: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, Spacing.m)
+        .padding(.horizontal, Spacing.l)
         .padding(.top, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeOut(duration: 0.18), value: module.expandedModel)
@@ -314,7 +308,8 @@ struct LlamaView: View {
         .onDisappear { module.isVisible = false }
     }
 
-    /// The address with a copy button, then Open chat, Settings, Show in Nib, Start/Stop.
+    /// The address with a copy button, then Open chat, the Llama app's settings, Start/Stop.
+    /// "Show in Nib" lives in Nib's Settings.
     private var header: some View {
         HStack(spacing: Spacing.s) {
             Circle()
@@ -336,13 +331,7 @@ struct LlamaView: View {
                 Text("Stopped").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7))
             }
             Spacer(minLength: 0)
-            Toggle("Show in Nib", isOn: Binding(get: { module.showInNib }, set: { module.showInNib = $0 }))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.55))
-                .help("Off: the Llama app comes back to the menu bar with its own look.")
-            Button("Settings") { module.openSettings() }
+            Button("Llama Settings") { module.openSettings() }
                 .buttonStyle(.glass)
                 .controlSize(.small)
                 .help("Opens the Llama app's settings. Nib takes over again when you quit the app.")

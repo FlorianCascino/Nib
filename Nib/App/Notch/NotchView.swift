@@ -311,8 +311,8 @@ private struct OpenNotchContent: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.top, Spacing.xs)
-            .padding(.bottom, Spacing.s)
+            .padding(.top, Spacing.s)
+            .padding(.bottom, Spacing.m)
         }
         .toastOverlay(model.toasts)
     }
@@ -329,7 +329,7 @@ private struct OpenNotchContent: View {
                     .foregroundStyle(.white.opacity(0.9))
                 Spacer(minLength: 0)
             }
-            .padding(.leading, Spacing.m)
+            .padding(.leading, Spacing.l)
             .frame(width: side)
             Color.clear.frame(width: geometry.notchSize.width)
             HStack(spacing: Spacing.m) {
@@ -363,7 +363,7 @@ private struct OpenNotchContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.white.opacity(0.6))
-            .padding(.trailing, Spacing.m)
+            .padding(.trailing, Spacing.l)
             .frame(width: side)
         }
         .frame(height: max(geometry.notchSize.height, 28))
@@ -393,7 +393,7 @@ private struct OpenNotchContent: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, Spacing.m)
+                .padding(.horizontal, Spacing.l)
             }
             .padding(.top, Spacing.s)
         }
@@ -424,7 +424,7 @@ private struct OpenNotchContent: View {
             }
             .padding(Spacing.s)
             .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.08)))
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.l)
             .padding(.top, Spacing.s)
             .accessibilityElement(children: .combine)
         }
@@ -444,7 +444,7 @@ private struct OpenNotchContent: View {
             }
             .padding(Spacing.s)
             .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.orange.opacity(0.14)))
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.l)
             .padding(.top, Spacing.s)
             .accessibilityElement(children: .combine)
         }

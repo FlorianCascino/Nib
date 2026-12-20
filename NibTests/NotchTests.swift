@@ -109,11 +109,4 @@ import Testing
         #expect(NotchController.remaining([strained, recording], lead: recording).map(\.id) == [strained.id])
     }
 
-    @Test func openPanelHugsItsContent() {
-        let geometry = NotchGeometry(screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
-                                     notchSize: CGSize(width: 200, height: 32), hasNotch: true)
-        #expect(geometry.openSize(height: 10).height == 32 + NotchGeometry.minOpenHeight)
-        #expect(geometry.openSize(height: 9_999).height == 32 + NotchGeometry.maxOpenHeight)
-        #expect(geometry.openSize(height: 300).height == 332)
-    }
 }
