@@ -41,7 +41,7 @@ struct OnboardingView: View {
     private var welcome: some View {
         StepText(
             title: "Hi, I'm Nib.",
-            message: "I live in your menu bar and keep your clipboard, Office shortcuts and focus sessions close at hand. Everything stays on this Mac."
+            message: "I live in your notch and keep your clipboard, Office shortcuts and focus sessions close at hand. Everything stays on this Mac."
         )
     }
 
@@ -81,7 +81,7 @@ struct OnboardingView: View {
     private var done: some View {
         StepText(
             title: "All set",
-            message: "Click the drop in the menu bar to open Nib. Press ⌘⇧V anywhere to open your clipboard history. You can reopen this guide from Settings → General."
+            message: "Move the pointer onto the notch to open Nib; click outside to close it. Press ⌘⇧V anywhere to open your clipboard history. You can reopen this guide from Settings → General."
         )
     }
 

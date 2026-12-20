@@ -1,0 +1,91 @@
+import AppKit
+
+/// Where the notch is and how big Nib's shapes are around it. Pure values, so the sizes
+/// can be unit tested without a screen.
+nonisolated struct NotchGeometry: Equatable, Sendable {
+    /// The screen Nib lives on, in global coordinates (bottom-left origin).
+    var screenFrame: CGRect
+    /// The hardware notch, or a pretend one on screens without a notch.
+    var notchSize: CGSize
+    var hasNotch: Bool
+
+    /// Size of the open panel, notch strip included.
+    static let openContentSize = CGSize(width: 640, height: 372)
+    /// Width of each wing beside the closed notch when there's nothing extra to show.
+    static let minimumWing: CGFloat = 30
+    /// Height of the line that drops below the notch for a short message.
+    static let peekLineHeight: CGFloat = 30
+
+    static let fallbackNotchSize = CGSize(width: 190, height: 24)
+
+    /// Size of the window: big enough for the open panel. It never moves or resizes;
+    /// only the black shape inside it changes size.
+    var windowSize: CGSize {
+        CGSize(width: Self.openContentSize.width + 40,
+               height: notchSize.height + Self.openContentSize.height + 30)
+    }
+
+    /// The window frame, centred on the notch and touching the top of the screen.
+    var windowFrame: CGRect {
+        let size = windowSize
+        return CGRect(x: screenFrame.midX - size.width / 2, y: screenFrame.maxY - size.height,
+                      width: size.width, height: size.height)
+    }
+
+    /// Closed shape: the notch plus a wing on each side.
+    func closedSize(wing: CGFloat) -> CGSize {
+        CGSize(width: notchSize.width + 2 * max(wing, Self.minimumWing), height: notchSize.height)
+    }
+
+    func peekSize(wing: CGFloat) -> CGSize {
+        let closed = closedSize(wing: wing)
+        return CGSize(width: max(closed.width, notchSize.width + 2 * 110),
+                      height: notchSize.height + Self.peekLineHeight)
+    }
+
+    var openSize: CGSize {
+        CGSize(width: Self.openContentSize.width, height: notchSize.height + Self.openContentSize.height)
+    }
+
+    /// A shape of `size` hanging from the top centre of the screen, in screen coordinates.
+    func screenRect(for size: CGSize) -> CGRect {
+        CGRect(x: screenFrame.midX - size.width / 2, y: screenFrame.maxY - size.height,
+               width: size.width, height: size.height)
+    }
+
+    /// Reads the notch from a screen. Screens without one get a pretend notch the height
+    /// of the menu bar.
+    @MainActor
+    static func from(_ screen: NSScreen) -> NotchGeometry {
+        let frame = screen.frame
+        if screen.safeAreaInsets.top > 0,
+           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            let width = frame.width - left.width - right.width
+            return NotchGeometry(screenFrame: frame,
+                                 notchSize: CGSize(width: max(width, 120), height: screen.safeAreaInsets.top),
+                                 hasNotch: true)
+        }
+        let menuBar = frame.maxY - screen.visibleFrame.maxY
+        let height = menuBar > 10 ? menuBar : fallbackNotchSize.height
+        return NotchGeometry(screenFrame: frame,
+                             notchSize: CGSize(width: fallbackNotchSize.width, height: height),
+                             hasNotch: false)
+    }
+
+    /// The built-in screen with a notch if there is one, else the main screen.
+    @MainActor
+    static func preferredScreen() -> NSScreen? {
+        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+    }
+
+    /// Wing width needed for the given status items beside the notch.
+    static func wing(forStatuses statuses: [NotchStatus]) -> CGFloat {
+        guard !statuses.isEmpty else { return minimumWing }
+        var width: CGFloat = 12
+        for (index, status) in statuses.prefix(4).enumerated() {
+            if index > 0 { width += 5 }
+            width += status.text == nil ? 7 : CGFloat(status.text?.count ?? 0) * 7 + 4
+        }
+        return max(minimumWing, width)
+    }
+}

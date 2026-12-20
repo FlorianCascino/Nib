@@ -2,16 +2,21 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
+    private var notch: NotchController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Menu bar only: no Dock icon even if LSUIElement is ignored (e.g. when run from Xcode).
+        // No Dock icon even if LSUIElement is ignored.
         NSApp.setActivationPolicy(.accessory)
         // Unit tests run inside the app: don't start watchers, hotkeys or onboarding there.
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         model.start()
+        let notch = NotchController(model: model)
+        notch.start()
+        self.notch = notch
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        notch?.stop()
         model.stop()
     }
 }

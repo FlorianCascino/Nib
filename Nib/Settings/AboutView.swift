@@ -15,7 +15,7 @@ struct AboutView: View {
             MascotView(controller: model.mascot, pixelSize: 6)
             Text("Nib").font(.largeTitle.weight(.semibold))
             Text(version).foregroundStyle(.secondary)
-            Text("A small assistant for your menu bar. Everything stays on this Mac.")
+            Text("A small assistant that lives in your notch. Everything stays on this Mac.")
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 320)

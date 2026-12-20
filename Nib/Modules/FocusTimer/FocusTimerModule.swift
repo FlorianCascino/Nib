@@ -44,14 +44,15 @@ final class FocusTimerModule: AssistantModule {
         AnyView(TimerSettingsView(settings: settings, controller: controller))
     }
 
-    /// mm:ss next to the mascot while a session runs or is paused.
-    var menuBarAccessory: AnyView? {
-        guard settings.showInMenuBar, let controller, !controller.isIdle else { return nil }
-        return AnyView(
-            Text(FocusTimerController.format(controller.remaining))
-                .font(NibFont.menuBarDigits)
-                .monospacedDigit()
-                .accessibilityLabel("\(controller.phase == .focus ? "Focus" : "Break"), \(FocusTimerController.format(controller.remaining)) left")
-        )
+    /// mm:ss beside the notch while a session runs or is paused.
+    var notchStatus: [NotchStatus] {
+        guard settings.showInMenuBar, let controller, !controller.isIdle else { return [] }
+        let time = FocusTimerController.format(controller.remaining)
+        let isFocus = controller.phase == .focus
+        return [NotchStatus(id: "focusTimer.remaining",
+                            tone: isFocus ? .busy : .good,
+                            label: "\(isFocus ? "Focus" : "Break"), \(time) left",
+                            text: time,
+                            moduleID: id)]
     }
 }

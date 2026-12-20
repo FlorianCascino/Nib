@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// The Clipboard tab in the menu bar panel.
+/// The Clipboard section in the notch panel.
 struct ClipboardTabView: View {
     let module: ClipboardModule
 
@@ -93,8 +93,8 @@ struct ClipboardTabView: View {
     }
 
     private func paste(_ item: ClipItem, plainText: Bool) {
-        // Close the menu bar panel so the previous app gets focus back.
-        NSApp.keyWindow?.orderOut(nil)
+        // Close the notch panel so the previous app gets focus back.
+        NotificationCenter.default.post(name: .nibClosePanel, object: nil)
         module.paste(item, plainText: plainText)
     }
 }

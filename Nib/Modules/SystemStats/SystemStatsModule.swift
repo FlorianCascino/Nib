@@ -41,15 +41,25 @@ final class SystemStatsModule: AssistantModule {
         AnyView(SystemStatsSettingsView(module: self))
     }
 
-    /// The coloured memory pressure dot: the only colour in the menu bar item.
-    var menuBarAccessory: AnyView? {
-        guard showDot, let sampler else { return nil }
+    /// A dot while a llama.cpp model is loaded (green, amber or red by memory pressure),
+    /// or a pressure dot alone when memory gets tight without one.
+    var notchStatus: [NotchStatus] {
+        guard showDot, let sampler else { return [] }
         let level = sampler.pressure
-        return AnyView(
-            Image(nsImage: PressureDot.image(for: level))
-                .renderingMode(.original)
-                .accessibilityLabel("Memory pressure \(level.title)")
-        )
+        let tone: StatusTone = switch level {
+        case .normal: .good
+        case .warning: .attention
+        case .critical: .critical
+        }
+        if let model = sampler.runningModels.first {
+            let more = sampler.runningModels.count > 1 ? " +\(sampler.runningModels.count - 1)" : ""
+            return [NotchStatus(id: "systemStats.llama", tone: tone,
+                                label: "Model loaded: \(model)\(more). Memory pressure \(level.title.lowercased())",
+                                moduleID: id)]
+        }
+        guard level > .normal else { return [] }
+        return [NotchStatus(id: "systemStats.pressure", tone: tone,
+                            label: "Memory pressure \(level.title.lowercased())", moduleID: id)]
     }
 }
 
