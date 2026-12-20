@@ -9,16 +9,22 @@ struct NotchView: View {
 
     var body: some View {
         let size = controller.shapeSize
-        let isOpen = controller.phase == .open
+        let isOpen = controller.isExpanded
+        let bottom: CGFloat = switch controller.phase {
+        case .open: 26
+        case .scene: 22
+        case .peeking: 16
+        case .closed: 9
+        }
         ZStack(alignment: .top) {
-            NotchShape(topRadius: isOpen ? 10 : 6, bottomRadius: isOpen ? 26 : (controller.phase == .peeking ? 16 : 9))
+            NotchShape(topRadius: isOpen ? 10 : 6, bottomRadius: bottom)
                 .fill(Color.black)
                 .frame(width: size.width, height: size.height)
                 .shadow(color: .black.opacity(isOpen ? 0.45 : 0), radius: 18, y: 8)
                 .overlay(alignment: .top) {
                     content
                         .frame(width: size.width, height: size.height, alignment: .top)
-                        .clipShape(NotchShape(topRadius: isOpen ? 10 : 6, bottomRadius: isOpen ? 26 : 9))
+                        .clipShape(NotchShape(topRadius: isOpen ? 10 : 6, bottomRadius: bottom))
                 }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -43,6 +49,9 @@ struct NotchView: View {
                 }
             }
             .transition(.opacity)
+        case .scene:
+            SceneNotchContent(controller: controller)
+                .transition(.opacity)
         case .open:
             OpenNotchContent(controller: controller)
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
@@ -52,18 +61,27 @@ struct NotchView: View {
 
 // MARK: - Closed
 
-/// Mascot silhouette on the left wing, status dots on the right wing.
+/// Status dots on the right wing; on the left, the mascot peeks out from behind the notch
+/// while something worth seeing happens (recording, a loaded model, something for you).
 private struct ClosedNotchContent: View {
     let controller: NotchController
 
     var body: some View {
         let geometry = controller.geometry
         let statuses = controller.statuses
-        let wing = (controller.shapeSize.width - geometry.notchSize.width) / 2
+        let wing = max(0, (controller.closedWidth - geometry.notchSize.width) / 2)
         HStack(spacing: 0) {
-            SpriteView(frame: controller.model.mascot.notchFrame, pixelSize: 1, palette: .silhouette)
-                .frame(width: wing, height: geometry.notchSize.height)
-                .accessibilityLabel("Nib, \(controller.model.mascot.state.spokenDescription)")
+            ZStack(alignment: .trailing) {
+                if controller.showsMascotWhenClosed {
+                    SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette)
+                        .padding(.trailing, 4)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .accessibilityLabel("Nib, \(controller.model.mascot.state.spokenDescription)")
+                }
+            }
+            .frame(width: wing, height: geometry.notchSize.height, alignment: .trailing)
+            .clipped()
+            .animation(.spring(response: 0.45, dampingFraction: 0.8), value: controller.showsMascotWhenClosed)
             Color.clear.frame(width: geometry.notchSize.width)
             HStack(spacing: 5) {
                 ForEach(statuses.prefix(4)) { status in
@@ -73,6 +91,53 @@ private struct ClosedNotchContent: View {
             .frame(width: wing, height: geometry.notchSize.height)
         }
         .frame(height: geometry.notchSize.height)
+    }
+
+    /// Headphones while recording; otherwise the plain mascot.
+    private var closedFrame: SpriteFrame {
+        let frame = controller.model.mascot.notchFrame
+        return controller.scene == .studio ? SceneArt.withHeadphones(frame) : frame
+    }
+}
+
+// MARK: - Scene
+
+/// Step one of opening: Nib in a little room doing what the Mac does, a line saying what
+/// that is, and the section icons. Resting on an icon opens that section.
+private struct SceneNotchContent: View {
+    let controller: NotchController
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let scene = controller.scene
+        let modules = controller.model.registry.enabledModules
+        VStack(spacing: 6) {
+            Color.clear.frame(height: controller.geometry.notchSize.height - 4)
+            TimelineView(.periodic(from: .now, by: 0.4)) { context in
+                let tick = reduceMotion ? 0 : Int(context.date.timeIntervalSinceReferenceDate / 0.4)
+                SpriteView(frame: SceneArt.frame(scene, mascot: controller.model.mascot.frame, tick: tick),
+                           pixelSize: NotchGeometry.scenePixel, palette: .nib)
+            }
+            .accessibilityElement()
+            .accessibilityLabel(caption)
+            Text(caption)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1)
+            SectionBar(controller: controller, modules: modules, selected: nil, compact: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var caption: String {
+        if let main = controller.statuses.max(by: { ($0.activity?.rawValue ?? 0) < ($1.activity?.rawValue ?? 0) }) {
+            return main.label
+        }
+        switch controller.model.mascot.state {
+        case .sleep: return "Nib is asleep. Nothing running."
+        default: return "All quiet. Rest on an icon to open it."
+        }
     }
 }
 
@@ -261,7 +326,7 @@ private struct OpenNotchContent: View {
         if let build = updater.available {
             HStack(spacing: Spacing.s) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
-                Text(updater.lastError ?? "Build \(build.number) is ready (you have \(updater.currentBuild)).")
+                Text(updater.lastError ?? "Nib \(build.label) is ready (you have \(updater.currentLabel)).")
                     .font(.caption)
                     .foregroundStyle(updater.lastError == nil ? Color.white : Color.red)
                 Spacer(minLength: 0)
@@ -270,7 +335,7 @@ private struct OpenNotchContent: View {
                         .buttonStyle(.glass)
                         .controlSize(.small)
                 }
-                Button(updater.isInstalling ? "Installing…" : "Install build \(build.number)") {
+                Button(updater.isInstalling ? "Installing…" : "Install \(build.label)") {
                     updater.install()
                 }
                 .buttonStyle(.glassProminent)
@@ -312,6 +377,8 @@ private struct SectionBar: View {
     let controller: NotchController
     let modules: [any AssistantModule]
     let selected: String?
+    /// In the scene: icons only, and resting on one opens the full panel there.
+    var compact = false
 
     @State private var hoverTask: Task<Void, Never>?
     @Namespace private var highlight
@@ -321,17 +388,17 @@ private struct SectionBar: View {
             ForEach(modules, id: \.id) { module in
                 let isSelected = module.id == selected
                 Button {
-                    controller.selectedSection = module.id
+                    if compact { controller.open(section: module.id) } else { controller.selectedSection = module.id }
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: module.systemImage)
                             .font(.system(size: 12, weight: .medium))
-                        if isSelected {
+                        if isSelected, !compact {
                             Text(module.title).font(.system(size: 12, weight: .medium))
                         }
                     }
                     .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.5))
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, compact ? 8 : 10)
                     .frame(height: 26)
                     .background {
                         if isSelected {
@@ -349,9 +416,9 @@ private struct SectionBar: View {
                     hoverTask?.cancel()
                     guard hovering, !isSelected else { return }
                     hoverTask = Task {
-                        try? await Task.sleep(for: .milliseconds(110))
+                        try? await Task.sleep(for: .milliseconds(compact ? 140 : 110))
                         guard !Task.isCancelled else { return }
-                        controller.selectedSection = module.id
+                        if compact { controller.open(section: module.id) } else { controller.selectedSection = module.id }
                     }
                 }
             }

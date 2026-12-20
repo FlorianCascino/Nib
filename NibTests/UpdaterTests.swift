@@ -19,3 +19,19 @@ import Testing
         #expect(Updater.installFailure(inLog: "x\ncopy failed, restoring the old app\n") != nil)
     }
 }
+
+@Suite struct VersionTests {
+    @Test func parsesVersionedZips() {
+        #expect(Updater.version(ofZipNamed: "Nib-0.3.1.zip") == AppVersion("0.3.1"))
+        #expect(Updater.version(ofZipNamed: "Nib-1.10.0 (1).zip") == AppVersion("1.10.0"))
+        #expect(Updater.version(ofZipNamed: "Nib-build-12.zip") == nil)
+        #expect(Updater.version(ofZipNamed: "Nib-x.zip") == nil)
+    }
+
+    @Test func comparesVersions() throws {
+        let a = try #require(AppVersion("0.3.9"))
+        let b = try #require(AppVersion("0.10.0"))
+        #expect(a < b)
+        #expect(try #require(AppVersion("1.0")) > b)
+    }
+}

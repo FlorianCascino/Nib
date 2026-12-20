@@ -32,9 +32,18 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
                       width: size.width, height: size.height)
     }
 
-    /// Closed shape: the notch plus a wing on each side.
+    /// Closed shape: the notch plus a wing on each side (none when there's nothing to show).
     func closedSize(wing: CGFloat) -> CGSize {
-        CGSize(width: notchSize.width + 2 * max(wing, Self.minimumWing), height: notchSize.height)
+        CGSize(width: notchSize.width + 2 * max(wing, 0), height: notchSize.height)
+    }
+
+    /// Scene shape: the little room under the notch, with a caption and the section icons.
+    static let sceneContentSize = CGSize(width: 420, height: 112)
+    static let scenePixel: CGFloat = 2.5
+
+    var sceneSize: CGSize {
+        CGSize(width: max(Self.sceneContentSize.width, notchSize.width + 120),
+               height: notchSize.height + Self.sceneContentSize.height)
     }
 
     func peekSize(wing: CGFloat) -> CGSize {
@@ -80,7 +89,7 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
 
     /// Wing width needed for the given status items beside the notch.
     static func wing(forStatuses statuses: [NotchStatus]) -> CGFloat {
-        guard !statuses.isEmpty else { return minimumWing }
+        guard !statuses.isEmpty else { return 0 }
         var width: CGFloat = 12
         for (index, status) in statuses.prefix(4).enumerated() {
             if index > 0 { width += 5 }

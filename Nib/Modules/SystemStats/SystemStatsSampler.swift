@@ -17,9 +17,6 @@ final class SystemStatsSampler {
     private(set) var snapshot: SystemSnapshot?
     private(set) var history = RingBuffer<PressureSample>(capacity: 60)
     private(set) var processes: [WatchedProcess] = []
-    /// Names of watched (llama.cpp) processes running now, checked every 10 s even when
-    /// the System tab is closed, for the notch dot.
-    private(set) var runningModels: [String] = []
 
     var processPatterns: [String] {
         didSet { defaults.set(processPatterns, forKey: Self.processPatternsKey) }
@@ -57,12 +54,9 @@ final class SystemStatsSampler {
         pressureSource = source
 
         pollTask = Task { [weak self] in
-            var tick = 0
             while !Task.isCancelled {
-                if tick % 3 == 0 { self?.recordHistory() }
-                self?.checkRunningModels()
-                tick += 1
-                try? await Task.sleep(for: .seconds(10), tolerance: .seconds(2))
+                self?.recordHistory()
+                try? await Task.sleep(for: Self.historyInterval, tolerance: .seconds(5))
             }
         }
     }
@@ -82,11 +76,6 @@ final class SystemStatsSampler {
         guard level != pressure else { return }
         pressure = level
         events.post(.memoryPressureChanged(level))
-    }
-
-    private func checkRunningModels() {
-        let names = SystemReader.processes(matching: processPatterns).map(\.name)
-        if names != runningModels { runningModels = names }
     }
 
     private func recordHistory() {
@@ -129,6 +118,7 @@ final class SystemStatsSampler {
                 memory: memory,
                 swap: SystemReader.swap() ?? SwapUsage(total: 0, used: 0),
                 pressure: pressure,
+                pressurePercent: SystemReader.pressurePercent(),
                 cpu: cpu ?? snapshot?.cpu,
                 gpu: SystemReader.gpu(),
                 thermal: SystemReader.thermal()

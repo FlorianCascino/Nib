@@ -9,8 +9,8 @@ import Testing
     @Test func closedShapeIsNotchPlusWings() {
         let size = geometry.closedSize(wing: 30)
         #expect(size == CGSize(width: 260, height: 32))
-        // Never narrower than the minimum wing.
-        #expect(geometry.closedSize(wing: 5).width == 260)
+        // Nothing to show: just the notch.
+        #expect(geometry.closedSize(wing: 0).width == 200)
     }
 
     @Test func shapesHangFromTheTopCentre() {
@@ -28,7 +28,7 @@ import Testing
     @Test func wingGrowsForTimerText() {
         let dot = NotchStatus(id: "a", tone: .good, label: "a", moduleID: "x")
         let timer = NotchStatus(id: "b", tone: .busy, label: "b", text: "24:59", moduleID: "x")
-        #expect(NotchGeometry.wing(forStatuses: []) == NotchGeometry.minimumWing)
+        #expect(NotchGeometry.wing(forStatuses: []) == 0)
         #expect(NotchGeometry.wing(forStatuses: [dot]) == NotchGeometry.minimumWing)
         #expect(NotchGeometry.wing(forStatuses: [dot, timer]) > NotchGeometry.minimumWing)
     }

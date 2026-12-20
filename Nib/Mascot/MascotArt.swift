@@ -96,7 +96,7 @@ enum MascotArt {
         .shiftedDown(1)
 
     static let sweatDrop = ["d.", "dd"]
-    static let zSmall = ["zzz", ".z.", "zzz"]
+    static let zSmall = ["zzz", "..z", ".z.", "zzz"]
     static let questionMark = ["zz", ".z", "z.", "..", "z."]
     static let exclamation = ["z", "z", "z", ".", "z"]
 
@@ -137,7 +137,7 @@ enum MascotArt {
         case .sleep:
             Sprite(frames: [
                 eyesClosed.stamping(zSmall, atX: 12, y: 0),
-                eyesClosed.stamping(zSmall, atX: 11, y: 1),
+                eyesClosed.stamping(zSmall, atX: 13, y: 1),
             ], frameDuration: .milliseconds(1200), loops: true)
         case .strained:
             Sprite(frames: [

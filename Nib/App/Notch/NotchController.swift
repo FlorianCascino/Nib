@@ -30,13 +30,15 @@ final class NotchPanel: NSPanel {
 /// Nib's home: shows the mascot and status dots beside the notch, opens the panel when
 /// the pointer touches the notch, and closes it on a click outside.
 ///
-/// Opening: the pointer rests on the notch or its wings for a moment (`openDelay`).
-/// Closing: a click anywhere outside the panel, `esc`, or, if you never clicked inside,
-/// moving the pointer away from the panel for `leaveDelay`.
+/// Two steps: resting the pointer on the notch (`openDelay`) shows a small scene of Nib
+/// doing what the Mac is doing, with the section icons under it; resting on an icon opens
+/// the full panel at that section.
+/// Closing: a click anywhere outside, `esc`, or, if you never clicked inside, moving the
+/// pointer away for `leaveDelay`.
 @MainActor
 @Observable
 final class NotchController {
-    enum Phase: Equatable { case closed, peeking, open }
+    enum Phase: Equatable { case closed, peeking, scene, open }
 
     struct Peek: Equatable {
         var title: String
@@ -137,8 +139,49 @@ final class NotchController {
         switch phase {
         case .closed: return geometry.closedSize(wing: wing)
         case .peeking: return geometry.peekSize(wing: wing)
+        case .scene: return geometry.sceneSize
         case .open: return geometry.openSize
         }
+    }
+
+    /// Width of the closed shape, for the wings.
+    var closedWidth: CGFloat {
+        geometry.closedSize(wing: NotchGeometry.wing(forStatuses: statuses)).width
+    }
+
+    var isExpanded: Bool { phase == .scene || phase == .open }
+
+    /// The mascot comes out beside the closed notch only when something worth seeing
+    /// happens: a recording, a loaded model, something that needs you.
+    var showsMascotWhenClosed: Bool {
+        statuses.contains { ($0.activity ?? .working) > .working || $0.tone == .attention }
+    }
+
+    /// The room Nib is in right now.
+    var scene: NibScene {
+        let activity = statuses.compactMap(\.activity).max()
+        switch activity {
+        case .recording: return .studio
+        case .serving: return .server
+        default: break
+        }
+        switch model.mascot.state {
+        case .sleep: return .bedroom
+        case .working, .focus: return .deskLaptop
+        default: return activity == .working ? .deskLaptop : .desk
+        }
+    }
+
+    /// Step one: the small scene under the notch.
+    func showScene() {
+        openTask?.cancel()
+        closeTask?.cancel()
+        guard phase == .closed || phase == .peeking else { return }
+        peekTask?.cancel()
+        peek = nil
+        phase = .scene
+        panel?.ignoresMouseEvents = false
+        model.mascot.isPanelVisible = true
     }
 
     func open(section: String? = nil) {
@@ -158,7 +201,7 @@ final class NotchController {
     func close() {
         openTask?.cancel()
         closeTask?.cancel()
-        guard phase == .open else { return }
+        guard isExpanded else { return }
         phase = .closed
         isPinned = false
         model.mascot.isPanelVisible = false
@@ -172,12 +215,12 @@ final class NotchController {
     }
 
     func toggle() {
-        phase == .open ? close() : open()
+        isExpanded ? close() : open()
     }
 
     /// A short line under the notch for a few seconds, e.g. "Codex is done".
     func showPeek(_ peek: Peek) {
-        guard phase != .open else { return }
+        guard !isExpanded else { return }
         self.peek = peek
         phase = .peeking
         peekTask?.cancel()
@@ -211,7 +254,7 @@ final class NotchController {
         if let keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             guard event.keyCode == 53 else { return event } // esc
             let handled = MainActor.assumeIsolated { () -> Bool in
-                guard let self, self.phase == .open, event.window === self.panel else { return false }
+                guard let self, self.isExpanded, event.window === self.panel else { return false }
                 self.close()
                 return true
             }
@@ -224,7 +267,8 @@ final class NotchController {
         switch phase {
         case .closed, .peeking:
             // The notch, its wings, and the very top edge above them.
-            let hot = geometry.screenRect(for: shapeSize).insetBy(dx: -2, dy: -1)
+            let wing = NotchGeometry.wing(forStatuses: statuses)
+            let hot = geometry.screenRect(for: geometry.closedSize(wing: wing)).insetBy(dx: -2, dy: -1)
             if hot.contains(point) {
                 guard openTask == nil else { return }
                 openTask = Task { [weak self] in
@@ -233,16 +277,16 @@ final class NotchController {
                     self.openTask = nil
                     if self.geometry.screenRect(for: self.shapeSize).insetBy(dx: -2, dy: -1)
                         .contains(NSEvent.mouseLocation) {
-                        self.open()
+                        self.showScene()
                     }
                 }
             } else {
                 openTask?.cancel()
                 openTask = nil
             }
-        case .open:
+        case .scene, .open:
             guard !isPinned else { return }
-            let inside = geometry.screenRect(for: geometry.openSize).insetBy(dx: -12, dy: -12).contains(point)
+            let inside = geometry.screenRect(for: shapeSize).insetBy(dx: -12, dy: -12).contains(point)
             if inside {
                 closeTask?.cancel()
                 closeTask = nil
@@ -258,17 +302,17 @@ final class NotchController {
     }
 
     private func clickedOutside() {
-        guard phase == .open else { return }
+        guard isExpanded else { return }
         let point = NSEvent.mouseLocation
-        if !geometry.screenRect(for: geometry.openSize).contains(point) {
+        if !geometry.screenRect(for: shapeSize).contains(point) {
             close()
         }
     }
 
     private func localClick(_ event: NSEvent) {
-        guard phase == .open else { return }
+        guard isExpanded else { return }
         if event.window === panel {
-            if geometry.screenRect(for: geometry.openSize).contains(NSEvent.mouseLocation) {
+            if geometry.screenRect(for: shapeSize).contains(NSEvent.mouseLocation) {
                 isPinned = true
                 closeTask?.cancel()
                 closeTask = nil

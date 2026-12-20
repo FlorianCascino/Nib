@@ -4,14 +4,18 @@
 #   ./build-app.sh                 # build number 0 (local)
 #   BUILD_NUMBER=42 ./build-app.sh # CI passes the run number; it becomes CFBundleVersion
 #
-# Output: dist/Nib.app and dist/Nib-build-<N>.zip
+# Output: dist/Nib.app, dist/Nib-<version>.zip and dist/Nib-build-<N>.zip
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="0.1.0"
+# Semantic version (major.minor.patch) lives in VERSION; bump it for every release:
+# patch for fixes, minor for new features, major for big changes.
+VERSION="$(tr -d '[:space:]' < VERSION)"
 BUILD_NUMBER="${BUILD_NUMBER:-0}"
 APP="dist/Nib.app"
-ZIP="dist/Nib-build-${BUILD_NUMBER}.zip"
+ZIP="dist/Nib-${VERSION}.zip"
+# Also published under the old name so builds up to 0.2.x can install it.
+LEGACY_ZIP="dist/Nib-build-${BUILD_NUMBER}.zip"
 
 echo "▸ swift build (release, universal)"
 swift build -c release --arch arm64 --arch x86_64
@@ -23,6 +27,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/Nib" "$APP/Contents/MacOS/Nib"
 sed -e "s/__VERSION__/${VERSION}/" -e "s/__BUILD__/${BUILD_NUMBER}/" Packaging/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
+cp Packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Sign with the same self-signed certificate every build. macOS ties the Accessibility
 # grant to the signing identity, so a stable certificate keeps that permission across
@@ -56,4 +61,5 @@ codesign --display --requirements - "$APP" 2>&1 | tail -1
 
 echo "▸ Zipping $ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
+cp "$ZIP" "$LEGACY_ZIP"
 echo "✓ $ZIP"

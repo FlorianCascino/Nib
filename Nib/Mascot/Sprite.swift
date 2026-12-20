@@ -16,6 +16,8 @@ enum PixelRole: Sendable {
     case sweat
     /// Cheeks.
     case blush
+    // Scene props.
+    case wood, woodDark, metal, metalLight, screen, paper, led, warm, glow, rec
 
     /// Grid characters and their roles.
     static func role(for character: Character) -> PixelRole {
@@ -29,6 +31,16 @@ enum PixelRole: Sendable {
         case "z": .detail
         case "d": .sweat
         case "b": .blush
+        case "w": .wood
+        case "W": .woodDark
+        case "k": .metal
+        case "K": .metalLight
+        case "l": .screen
+        case "p": .paper
+        case "g": .led
+        case "y": .warm
+        case "c": .glow
+        case "r": .rec
         default: .clear
         }
     }
@@ -39,6 +51,7 @@ enum PixelRole: Sendable {
         switch self {
         case .outline, .fill, .highlight, .sparkle, .detail, .sweat, .blush: true
         case .clear, .eye, .accent: false
+        case .wood, .woodDark, .metal, .metalLight, .screen, .paper, .led, .warm, .glow, .rec: true
         }
     }
 }
@@ -151,6 +164,16 @@ struct SpritePalette: Sendable {
         case .detail: detail
         case .sweat: sweat
         case .blush: blush
+        case .wood: Color(red: 0.59, green: 0.42, blue: 0.28)
+        case .woodDark: Color(red: 0.41, green: 0.29, blue: 0.20)
+        case .metal: Color(red: 0.23, green: 0.24, blue: 0.28)
+        case .metalLight: Color(red: 0.36, green: 0.38, blue: 0.44)
+        case .screen: Color(red: 0.59, green: 0.63, blue: 0.71)
+        case .paper: Color(red: 0.92, green: 0.92, blue: 0.94)
+        case .led: StatusTone.good.color
+        case .warm: Color(red: 1.0, green: 0.78, blue: 0.27)
+        case .glow: Color(red: 0.43, green: 0.78, blue: 1.0)
+        case .rec: StatusTone.critical.color
         }
     }
 

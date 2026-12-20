@@ -48,7 +48,18 @@ enum SystemReader {
         return MemoryPressureLevel(sysctlValue: Int(level))
     }
 
-    static func cpuTicks() -> CPUTicks? {
+    /// Memory pressure in percent, as `memory_pressure` reports it: 100 minus
+    /// `kern.memorystatus_level` (the system-wide free percentage).
+    static func pressurePercent() -> Int? {
+        var level: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("kern.memorystatus_level", &level, &size, nil, 0) == 0, (0...100).contains(level) else {
+            return nil
+        }
+        return 100 - Int(level)
+    }
+
+        static func cpuTicks() -> CPUTicks? {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.stride / MemoryLayout<integer_t>.stride)
         let result = withUnsafeMutablePointer(to: &info) { pointer in

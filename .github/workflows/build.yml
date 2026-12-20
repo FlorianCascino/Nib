@@ -1,6 +1,7 @@
 name: Build
 
-# Every push to main builds Nib.app and publishes Nib-build-N.zip in a GitHub Release "build-N".
+# Every push to main builds Nib.app and, when VERSION is new, publishes Nib-<version>.zip in a
+# GitHub Release "v<version>".
 # Pushes to claude/* branches only build and test (no release), to check a change first.
 on:
   push:
@@ -34,16 +35,23 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Nib-build-${{ github.run_number }}
-          path: dist/Nib-build-${{ github.run_number }}.zip
+          path: dist/Nib-*.zip
 
-      - name: Publish release build-${{ github.run_number }}
+      # One release per version: bump VERSION to publish. A push to main without a bump
+      # builds and tests but publishes nothing.
+      - name: Publish release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          V=$(tr -d '[:space:]' < VERSION)
           N=${{ github.run_number }}
-          gh release create "build-$N" "dist/Nib-build-$N.zip" \
-            --title "Nib build $N" \
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "v$V is already released; bump VERSION to publish a new one."
+            exit 0
+          fi
+          gh release create "v$V" "dist/Nib-$V.zip" "dist/Nib-build-$N.zip" \
+            --title "Nib $V" \
             --notes "$(git log -1 --format='%s%n%n%b')" \
             --target "$GITHUB_SHA"
 

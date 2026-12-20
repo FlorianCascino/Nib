@@ -28,6 +28,18 @@ nonisolated enum StatusTone: Int, Sendable, Comparable {
     }
 }
 
+/// What a status says Nib is doing, for the scene behind the notch. Higher wins.
+nonisolated enum NotchActivity: Int, Sendable, Comparable {
+    /// Claude Code writing, a watched process running.
+    case working = 1
+    /// A llama.cpp model is loaded.
+    case serving = 2
+    /// Murmur is recording.
+    case recording = 3
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
 /// A small sign a module shows beside the closed notch, so you see at a glance that
 /// something runs and whether it's fine. Hover the notch for the label.
 struct NotchStatus: Identifiable, Equatable {
@@ -42,4 +54,7 @@ struct NotchStatus: Identifiable, Equatable {
     var pulses = false
     /// The panel section to open when this status is clicked or hovered.
     var moduleID: String
+    /// What it means for the scene; recording and serving also bring the mascot out
+    /// beside the notch.
+    var activity: NotchActivity? = nil
 }
