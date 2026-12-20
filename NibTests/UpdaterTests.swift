@@ -17,6 +17,8 @@ import Testing
         #expect(Updater.installFailure(inLog: "x\nmv: rename /Applications/Nib.app: Operation not permitted\ncould not move the old app aside\n")?
             .contains("App Management") == true)
         #expect(Updater.installFailure(inLog: "x\ncopy failed, restoring the old app\n") != nil)
+        let denied = "x\nmv: rename /Applications/Nib.app to /tmp/Nib-old.app: Permission denied\ncould not move the old app aside\n"
+        #expect(Updater.installFailure(inLog: denied)?.contains("App Management") == true)
     }
 }
 

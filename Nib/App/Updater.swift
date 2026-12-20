@@ -136,14 +136,20 @@ final class Updater {
               let last = text.components(separatedBy: "--- ").last else { return }
         if let failure = Self.installFailure(inLog: last) {
             lastError = failure
-            needsAppManagement = last.contains("not permitted")
+            needsAppManagement = Self.isBlockedByMacOS(last)
         }
+    }
+
+    /// App Management shows up as either "Operation not permitted" or, for `mv` out of
+    /// /Applications, "Permission denied".
+    nonisolated static func isBlockedByMacOS(_ entry: String) -> Bool {
+        entry.contains("not permitted") || entry.contains("Permission denied")
     }
 
     /// Nil when the logged install worked. Pure, for tests.
     nonisolated static func installFailure(inLog entry: String) -> String? {
         guard !entry.contains("\ninstalled") else { return nil }
-        if entry.contains("not permitted") {
+        if isBlockedByMacOS(entry) {
             return "macOS blocked the update. Allow Nib under App Management, then install again."
         }
         if entry.contains("could not move") || entry.contains("copy failed") || entry.contains("no executable") {
