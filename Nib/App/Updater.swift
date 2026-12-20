@@ -18,9 +18,16 @@ final class Updater {
     /// The last install was blocked by macOS: Nib needs "App Management" to replace itself.
     private(set) var needsAppManagement = false
 
+    /// A zip in the Updates folder: `Nib-0.3.1.zip`, or the older `Nib-build-12.zip`.
     struct Build: Equatable {
+        /// Semantic version, when the zip is named by version.
+        let version: AppVersion?
+        /// CI run number, for the older naming.
         let number: Int
         let zip: URL
+
+        /// "0.3.1", or "build 12".
+        var label: String { version.map(\.description) ?? "build \(number)" }
     }
 
     nonisolated static let updatesFolder = FileManager.default.homeDirectoryForCurrentUser
@@ -28,6 +35,12 @@ final class Updater {
     nonisolated static let installedApp = URL(fileURLWithPath: "/Applications/Nib.app", isDirectory: true)
 
     let currentBuild: Int = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    let currentVersion: AppVersion? = AppVersion(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+
+    /// "0.3.0 (build 14)".
+    var currentLabel: String {
+        currentVersion.map { "\($0) (build \(currentBuild))" } ?? "build \(currentBuild)"
+    }
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var source: DispatchSourceFileSystemObject?
@@ -56,15 +69,32 @@ final class Updater {
         let files = (try? fm.contentsOfDirectory(at: Self.updatesFolder, includingPropertiesForKeys: nil)) ?? []
         var newest: Build?
         for file in files {
-            guard let number = Self.buildNumber(ofZipNamed: file.lastPathComponent) else { continue }
-            if number <= currentBuild {
-                try? fm.removeItem(at: file)
-            } else if number > (newest?.number ?? 0) {
-                newest = Build(number: number, zip: file)
+            let name = file.lastPathComponent
+            if let version = Self.version(ofZipNamed: name) {
+                if let currentVersion, version <= currentVersion {
+                    try? fm.removeItem(at: file)
+                } else if newest?.version == nil || version > (newest?.version ?? version) {
+                    newest = Build(version: version, number: 0, zip: file)
+                }
+            } else if let number = Self.buildNumber(ofZipNamed: name) {
+                if number <= currentBuild {
+                    try? fm.removeItem(at: file)
+                } else if newest == nil || (newest?.version == nil && number > (newest?.number ?? 0)) {
+                    // A version-named zip wins over the old naming.
+                    newest = Build(version: nil, number: number, zip: file)
+                }
             }
         }
         if source == nil { watchFolder() }
         if available != newest { available = newest }
+    }
+
+    /// "Nib-0.3.1.zip" → 0.3.1. Finder's "Nib-0.3.1 (1).zip" duplicates count too.
+    nonisolated static func version(ofZipNamed name: String) -> AppVersion? {
+        guard name.hasPrefix("Nib-"), name.hasSuffix(".zip"), !name.hasPrefix("Nib-build-") else { return nil }
+        let middle = name.dropFirst("Nib-".count).dropLast(".zip".count)
+        let token = middle.prefix { $0.isNumber || $0 == "." }
+        return AppVersion(String(token))
     }
 
     /// "Nib-build-12.zip" → 12. Finder's "Nib-build-12 (1).zip" duplicates count too.
@@ -204,7 +234,7 @@ final class Updater {
         xattr -cr "$TARGET" 2>/dev/null
         rm -rf "$(dirname "$STAGED")"
         if [ -n "$LOOSE" ] && [ "$LOOSE" != "$TARGET" ]; then rm -rf "$LOOSE"; fi
-        rm -f "$UPDATES"/Nib-build-*.zip
+        rm -f "$UPDATES"/Nib-build-*.zip "$UPDATES"/Nib-[0-9]*.zip
         rm -rf "$UPDATES"/Nib.app "$UPDATES"/Nib-build-*/
         echo "installed"
         open "$TARGET"
@@ -233,5 +263,26 @@ final class Updater {
             case .toolFailed(let tool): "\((tool as NSString).lastPathComponent) failed"
             }
         }
+    }
+}
+
+/// major.minor.patch.
+nonisolated struct AppVersion: Comparable, Hashable, Sendable, CustomStringConvertible {
+    var major: Int
+    var minor: Int
+    var patch: Int
+
+    init?(_ string: String) {
+        let parts = string.split(separator: ".").map { Int($0) }
+        guard (2...3).contains(parts.count), parts.allSatisfy({ $0 != nil }) else { return nil }
+        major = parts[0] ?? 0
+        minor = parts[1] ?? 0
+        patch = parts.count > 2 ? (parts[2] ?? 0) : 0
+    }
+
+    var description: String { "\(major).\(minor).\(patch)" }
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
     }
 }

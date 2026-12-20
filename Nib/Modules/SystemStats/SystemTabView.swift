@@ -1,24 +1,30 @@
 import SwiftUI
 
-/// The System tab. Sampling runs only while it's on screen.
+/// The System section, compact enough to read at a glance. Sampling runs only while it's
+/// on screen.
 struct SystemTabView: View {
     let sampler: SystemStatsSampler
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.m) {
-                pressureHeader
-                if let snapshot = sampler.snapshot {
-                    memoryCard(snapshot)
-                    loadCard(snapshot)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
-                processesCard
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(alignment: .top, spacing: Spacing.s) {
+                pressureTile
+                memoryTile
             }
-            .padding(.horizontal, Spacing.m)
-            .padding(.bottom, Spacing.m)
+            HStack(spacing: Spacing.s) {
+                let snapshot = sampler.snapshot
+                meter("CPU", snapshot?.cpu)
+                meter("GPU", snapshot?.gpu.utilization)
+                figure("Swap", snapshot.map { $0.swap.used.byteString } ?? "–",
+                       warn: (snapshot?.swap.used ?? 0) > 1_073_741_824)
+                figure("Thermal", snapshot?.thermal.title ?? "–",
+                       warn: !(snapshot.map { $0.thermal == .nominal || $0.thermal == .fair } ?? true))
+            }
+            processes
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, Spacing.l)
+        .padding(.top, Spacing.xs)
         .onAppear {
             sampler.isLive = true
             sampler.sampleNow()
@@ -26,143 +32,127 @@ struct SystemTabView: View {
         .onDisappear { sampler.isLive = false }
     }
 
-    // MARK: Pressure
+    // MARK: Tiles
 
-    private var pressureHeader: some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                HStack(spacing: Spacing.s) {
-                    Circle().fill(sampler.pressure.color).frame(width: 10, height: 10)
-                    Text("Memory pressure: \(sampler.pressure.title)").font(.headline)
-                }
-                .accessibilityElement(children: .combine)
-                PressureHistoryView(samples: sampler.history.elements)
-                    .frame(height: 36)
-                Text("Last 30 minutes, used memory coloured by pressure")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+    private var pressureTile: some View {
+        let percent = sampler.snapshot?.pressurePercent
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Circle().fill(sampler.pressure.color).frame(width: 8, height: 8)
+                Text("Memory pressure").font(.caption).foregroundStyle(.white.opacity(0.55))
+                Spacer(minLength: 0)
+                Text(sampler.pressure.title).font(.caption).foregroundStyle(sampler.pressure.color)
             }
+            Text(percent.map { "\($0)%" } ?? "–")
+                .font(.system(size: 26, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .contentTransition(.numericText())
+            PressureHistoryView(samples: sampler.history.elements)
+                .frame(height: 22)
         }
-    }
-
-    // MARK: Memory
-
-    private func memoryCard(_ snapshot: SystemSnapshot) -> some View {
-        let memory = snapshot.memory
-        return GlassCard {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                HStack {
-                    Text("Memory").font(.headline)
-                    Spacer()
-                    Text("\(memory.used.byteString) of \(memory.total.byteString)")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                MemoryBar(memory: memory)
-                    .frame(height: 10)
-                HStack(spacing: Spacing.m) {
-                    legend("App", memory.app, .accentColor)
-                    legend("Wired", memory.wired, .purple)
-                    legend("Compressed", memory.compressed, .orange)
-                }
-                HStack {
-                    Text("Cached files")
-                    Spacer()
-                    Text(memory.cached.byteString).monospacedDigit()
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                HStack {
-                    Text("Swap used")
-                    Spacer()
-                    Text(snapshot.swap.used.byteString).monospacedDigit()
-                        .foregroundStyle(snapshot.swap.used > 1_073_741_824 ? Color.orange : Color.secondary)
-                }
-                .font(.caption)
-                if let gpuMemory = snapshot.gpu.memoryInUse {
-                    HStack {
-                        Text("GPU memory in use")
-                        Spacer()
-                        Text(gpuMemory.byteString).monospacedDigit()
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private func legend(_ title: String, _ bytes: UInt64, _ color: Color) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text("\(title) \(bytes.byteString)").font(.caption2).foregroundStyle(.secondary)
-        }
+        .tile()
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Load
-
-    private func loadCard(_ snapshot: SystemSnapshot) -> some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                loadRow("CPU", snapshot.cpu)
-                loadRow("GPU", snapshot.gpu.utilization)
-                HStack {
-                    Text("Thermal state").font(.callout)
-                    Spacer()
-                    Text(snapshot.thermal.title)
-                        .foregroundStyle(snapshot.thermal == .nominal || snapshot.thermal == .fair ? Color.secondary : Color.orange)
+    private var memoryTile: some View {
+        let memory = sampler.snapshot?.memory
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Memory used").font(.caption).foregroundStyle(.white.opacity(0.55))
+                Spacer(minLength: 0)
+                if let memory {
+                    Text("\(Int((memory.usedFraction * 100).rounded()))%")
+                        .font(.caption).monospacedDigit().foregroundStyle(.white.opacity(0.55))
+                }
+            }
+            Text(memory.map { "\($0.used.byteString) of \($0.total.byteString)" } ?? "–")
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+            if let memory {
+                MemoryBar(memory: memory).frame(height: 6)
+                HStack(spacing: Spacing.s) {
+                    legend("App", memory.app, NibColor.lilac)
+                    legend("Wired", memory.wired, .purple)
+                    legend("Compressed", memory.compressed, .orange)
                 }
             }
         }
+        .tile()
     }
 
-    private func loadRow(_ title: String, _ value: Double?) -> some View {
-        HStack(spacing: Spacing.s) {
-            Text(title).font(.callout).frame(width: 36, alignment: .leading)
-            ProgressView(value: value ?? 0)
-                .progressViewStyle(.linear)
-            Text(value.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(width: 40, alignment: .trailing)
+    private func legend(_ title: String, _ bytes: UInt64, _ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text("\(title) \(bytes.byteString)").font(.system(size: 10)).foregroundStyle(.white.opacity(0.55))
         }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func meter(_ title: String, _ value: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.caption).foregroundStyle(.white.opacity(0.55))
+                Spacer(minLength: 0)
+                Text(value.map { "\(Int(($0 * 100).rounded()))%" } ?? "–")
+                    .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+            }
+            ProgressView(value: min(max(value ?? 0, 0), 1)).tint(NibColor.lilac).controlSize(.mini)
+        }
+        .tile()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title) load")
         .accessibilityValue(value.map { "\(Int(($0 * 100).rounded())) percent" } ?? "unknown")
     }
 
-    // MARK: Processes
+    private func figure(_ title: String, _ value: String, warn: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.white.opacity(0.55))
+            Text(value).font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(warn ? Color.orange : Color.white)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .tile()
+        .accessibilityElement(children: .combine)
+    }
 
-    private var processesCard: some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                Text("llama.cpp").font(.headline)
-                if sampler.processes.isEmpty {
-                    Text("No llama.cpp process running.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(sampler.processes) { process in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(process.name).font(.callout)
-                                Text("pid \(process.pid)").font(.caption2).foregroundStyle(.tertiary)
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text(process.footprint.byteString).monospacedDigit()
-                                Text(process.cpu.map { "CPU \(Int(($0 * 100).rounded()))%" } ?? " ")
-                                    .font(.caption2)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
+    @ViewBuilder
+    private var processes: some View {
+        if sampler.processes.isEmpty {
+            Text("No llama.cpp process running.")
+                .font(.caption).foregroundStyle(.white.opacity(0.45))
+                .padding(.horizontal, 2)
+        } else {
+            VStack(spacing: 2) {
+                ForEach(sampler.processes) { process in
+                    HStack(spacing: Spacing.s) {
+                        Circle().fill(StatusTone.good.color).frame(width: 6, height: 6)
+                        Text(process.name).lineLimit(1).foregroundStyle(.white.opacity(0.85))
+                        Text("pid \(process.pid)").foregroundStyle(.white.opacity(0.35))
+                        Spacer(minLength: 0)
+                        Text(process.cpu.map { "CPU \(Int(($0 * 100).rounded()))%" } ?? "")
+                            .foregroundStyle(.white.opacity(0.55))
+                        Text(process.footprint.byteString).foregroundStyle(.white)
                     }
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .padding(.horizontal, Spacing.s)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.05)))
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
+    }
+}
+
+private extension View {
+    func tile() -> some View {
+        padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.white.opacity(0.06)))
     }
 }
 
@@ -174,12 +164,12 @@ private struct MemoryBar: View {
         GeometryReader { proxy in
             let total = Double(max(memory.total, 1))
             HStack(spacing: 0) {
-                segment(memory.app, total, proxy.size.width, .accentColor)
+                segment(memory.app, total, proxy.size.width, NibColor.lilac)
                 segment(memory.wired, total, proxy.size.width, .purple)
                 segment(memory.compressed, total, proxy.size.width, .orange)
                 Spacer(minLength: 0)
             }
-            .background(Color.primary.opacity(0.1))
+            .background(Color.white.opacity(0.1))
             .clipShape(Capsule())
         }
         .accessibilityElement(children: .ignore)
@@ -208,7 +198,7 @@ private struct PressureHistoryView: View {
                 context.fill(Path(rect), with: .color(sample.level.color.opacity(0.8)))
             }
         }
-        .background(Color.primary.opacity(0.05))
+        .background(Color.white.opacity(0.05))
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .accessibilityElement()
         .accessibilityLabel("Memory pressure history")

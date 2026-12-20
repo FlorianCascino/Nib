@@ -86,6 +86,8 @@ struct SystemSnapshot: Equatable, Sendable {
     var memory: MemoryUsage
     var swap: SwapUsage
     var pressure: MemoryPressureLevel
+    /// Activity Monitor's memory pressure as a percentage (100 − free percentage).
+    var pressurePercent: Int?
     var cpu: Double?
     var gpu: GPUStats
     var thermal: ThermalLevel

@@ -67,8 +67,11 @@ struct AppShortcutsSettingsView: View {
     private var store: ProfileStore { module.store }
 
     var body: some View {
-        HSplitView {
-            profileList.frame(minWidth: 170, idealWidth: 190, maxWidth: 240)
+        // A plain HStack: HSplitView inside the settings split view grew past the window
+        // whenever a long line (bundle id, hint text) asked for more width.
+        HStack(spacing: 0) {
+            profileList.frame(width: 200)
+            Divider()
             Group {
                 if let id = selectedProfileID, let profile = store.profile(withID: id) {
                     ProfileEditor(module: module, profile: profile)
@@ -77,8 +80,9 @@ struct AppShortcutsSettingsView: View {
                                message: "Shortcuts only work while their app is in front.")
                 }
             }
-            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if selectedProfileID == nil { selectedProfileID = store.profiles.first?.id }
         }
@@ -146,9 +150,10 @@ private struct ProfileEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(profile.name).font(.title3.weight(.semibold))
+                Text(profile.name).font(.title3.weight(.semibold)).lineLimit(1)
                 Text(profile.bundleID).font(.caption).foregroundStyle(.secondary)
-                Spacer()
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: Spacing.s)
                 Toggle("Enabled", isOn: Binding(
                     get: { profile.isEnabled },
                     set: { value in
@@ -183,10 +188,11 @@ private struct ProfileEditor: View {
                     store.update(copy)
                     editing = binding
                 }
-                Spacer()
                 Text("Turn a shortcut on, then click its recorder and press the keys.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(Spacing.m)
         }
@@ -228,14 +234,16 @@ private struct BindingRow: View {
                 .labelsHidden()
                 .accessibilityLabel("Enable \(binding.title)")
             VStack(alignment: .leading, spacing: 1) {
-                Text(binding.title)
+                Text(binding.title).lineLimit(1)
                 Text("\(binding.action.kind.title): \(binding.action.summary)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Spacer()
+            .layoutPriority(-1)
+            Spacer(minLength: Spacing.xs)
             KeyboardShortcuts.Recorder(for: binding.shortcutName)
+                .fixedSize()
                 .disabled(!binding.isEnabled)
             Button("Edit…", action: onEdit)
             Button(role: .destructive, action: onDelete) {

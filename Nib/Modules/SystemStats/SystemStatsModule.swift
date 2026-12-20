@@ -41,25 +41,13 @@ final class SystemStatsModule: AssistantModule {
         AnyView(SystemStatsSettingsView(module: self))
     }
 
-    /// A dot while a llama.cpp model is loaded (green, amber or red by memory pressure),
-    /// or a pressure dot alone when memory gets tight without one.
+    /// A dot only when memory gets tight. (The Llama section shows a loaded model.)
     var notchStatus: [NotchStatus] {
-        guard showDot, let sampler else { return [] }
+        guard showDot, let sampler, sampler.pressure > .normal else { return [] }
         let level = sampler.pressure
-        let tone: StatusTone = switch level {
-        case .normal: .good
-        case .warning: .attention
-        case .critical: .critical
-        }
-        if let model = sampler.runningModels.first {
-            let more = sampler.runningModels.count > 1 ? " +\(sampler.runningModels.count - 1)" : ""
-            return [NotchStatus(id: "systemStats.llama", tone: tone,
-                                label: "Model loaded: \(model)\(more). Memory pressure \(level.title.lowercased())",
-                                moduleID: id)]
-        }
-        guard level > .normal else { return [] }
-        return [NotchStatus(id: "systemStats.pressure", tone: tone,
-                            label: "Memory pressure \(level.title.lowercased())", moduleID: id)]
+        let percent = SystemReader.pressurePercent().map { " (\($0)%)" } ?? ""
+        return [NotchStatus(id: "systemStats.pressure", tone: level == .critical ? .critical : .attention,
+                            label: "Memory pressure \(level.title.lowercased())\(percent)", moduleID: id)]
     }
 }
 

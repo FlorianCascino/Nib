@@ -7,8 +7,8 @@ struct SystemStatsSettingsView: View {
     var body: some View {
         Form {
             Section("Notch") {
-                Toggle("Show a dot beside the notch", isOn: $module.showDot)
-                Text("While a watched model process runs, a dot shows it's loaded: green when memory is fine, amber when pressure is elevated, red when critical. Without a model, the dot only appears when pressure is amber or red. Nib sweats while it's amber or red.")
+                Toggle("Show a memory pressure dot beside the notch", isOn: $module.showDot)
+Text("Amber when memory pressure is elevated, red when critical; no dot while it's normal. Nib sweats while it's amber or red.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

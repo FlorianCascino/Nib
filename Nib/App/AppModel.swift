@@ -52,6 +52,8 @@ final class AppModel {
             AppShortcutsModule(),
             FocusTimerModule(),
             SystemStatsModule(),
+            MurmurModule(),
+            LlamaModule(),
             ClaudeUsageModule(),
             AlertsModule(),
             KeepAwakeModule(),

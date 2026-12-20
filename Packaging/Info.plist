@@ -8,6 +8,8 @@
 	<string>Nib</string>
 	<key>CFBundleExecutable</key>
 	<string>Nib</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.fcascino.nib</string>
 	<key>CFBundleInfoDictionaryVersion</key>
