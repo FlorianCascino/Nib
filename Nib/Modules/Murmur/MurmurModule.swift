@@ -121,6 +121,19 @@ final class MurmurModule: AssistantModule {
         send(state.isRecording ? "stop" : "start")
     }
 
+    /// Changes one of Murmur's recording choices; shown at once, confirmed by Murmur's next state.
+    func set(_ key: String, _ value: String) {
+        switch key {
+        case "mode": state.mode = value
+        case "accurate": state.accurate = value == "1"
+        case "template": state.template = value
+        case "summaryModel": state.summaryModel = value
+        case "audioModel": state.audioModel = value
+        default: break
+        }
+        send("set", ["key": key, "value": value])
+    }
+
     func openLibrary(_ recordingID: String? = nil) {
         if let recordingID {
             send("open", ["id": recordingID])
@@ -190,12 +203,25 @@ struct MurmurView: View {
                 Spacer(minLength: 0)
             } else {
                 HStack(alignment: .top, spacing: Spacing.l) {
-                    recorder.frame(width: 230)
                     VStack(alignment: .leading, spacing: Spacing.s) {
+                        recorder
                         if module.state.isRecording { live } else { lists }
+                    }
+                    .frame(width: 250, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: Spacing.s) {
+                        if module.state.hasOptions, !module.state.isRecording { options }
+                        if module.state.isRecording, !module.state.status.isEmpty {
+                            Text(module.state.status).font(.caption).foregroundStyle(.white.opacity(0.5)).lineLimit(3)
+                        }
+                        if !module.state.hasOptions, module.isRunning {
+                            Text("Update Murmur to change its recording options here.")
+                                .font(.caption).foregroundStyle(.white.opacity(0.5))
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                Spacer(minLength: 0)
+                toolbar
             }
         }
         .padding(.horizontal, Spacing.l)
@@ -204,51 +230,153 @@ struct MurmurView: View {
         .onAppear { if module.isRunning { module.send("ping") } }
     }
 
+    // MARK: Recorder
+
     private var recorder: some View {
         let recording = module.state.isRecording
-        return VStack(spacing: Spacing.s) {
+        return HStack(spacing: Spacing.m) {
             Button { module.toggleRecording() } label: {
                 ZStack {
-                    Circle().fill(Color.white.opacity(0.06)).frame(width: 74, height: 74)
+                    Circle().fill(Color.white.opacity(0.06)).frame(width: 52, height: 52)
                     Circle()
-                        .stroke(StatusTone.live.color.opacity(0.35 + module.state.level * 0.65), lineWidth: 2 + module.state.level * 6)
-                        .frame(width: 74, height: 74)
+                        .stroke(StatusTone.live.color.opacity(0.35 + module.state.level * 0.65), lineWidth: 2 + module.state.level * 5)
+                        .frame(width: 52, height: 52)
                         .animation(.easeOut(duration: 0.2), value: module.state.level)
                     if recording {
-                        RoundedRectangle(cornerRadius: 5).fill(StatusTone.live.color).frame(width: 24, height: 24)
+                        RoundedRectangle(cornerRadius: 4).fill(StatusTone.live.color).frame(width: 18, height: 18)
                     } else {
-                        Circle().fill(StatusTone.live.color).frame(width: 30, height: 30)
+                        Circle().fill(Color(red: 0.86, green: 0.33, blue: 0.33)).frame(width: 22, height: 22)
                     }
                 }
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(recording ? "Stop recording" : "Record")
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(recording ? MurmurModule.clock(context.date.timeIntervalSince(module.state.startedAt ?? context.date))
-                     : (module.isRunning ? "Record" : "Open Murmur and record"))
-                    .font(.system(size: recording ? 18 : 12, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(recording ? 1 : 0.7))
-            }
-            if !module.state.status.isEmpty {
-                Text(module.state.status).font(.caption).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
-                    .multilineTextAlignment(.center)
-            }
-            HStack(spacing: Spacing.m) {
-                Button("Library") { module.openLibrary() }
-                    .buttonStyle(.plain).font(.caption).foregroundStyle(NibColor.lilac)
-                    .disabled(!module.isRunning)
+            VStack(alignment: .leading, spacing: 2) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(recording ? MurmurModule.clock(context.date.timeIntervalSince(module.state.startedAt ?? context.date)) : "Murmur")
+                        .font(.system(size: recording ? 18 : 14, weight: .semibold, design: recording ? .rounded : .default))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                }
+                Text(caption).font(.caption).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
             }
         }
-        .frame(maxWidth: .infinity)
     }
+
+    private var caption: String {
+        if module.state.isRecording { return "Recording, click to stop" }
+        if !module.isRunning { return "Click to open Murmur and record" }
+        return module.state.mode == "room" ? "Click to record a meeting in the room" : "Click to record a call"
+    }
+
+    // MARK: Options (same as Murmur's own panel)
+
+    private var options: some View {
+        let state = module.state
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                modeChip("call", "Call", "headphones")
+                modeChip("room", "In the room", "person.3.fill")
+            }
+            if !state.modeDetail.isEmpty {
+                Text(state.modeDetail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+            }
+            VStack(spacing: 0) {
+                row("Accurate pass") {
+                    Toggle("", isOn: Binding(get: { module.state.accurate }, set: { module.set("accurate", $0 ? "1" : "0") }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                        .help("After the meeting, re-transcribe with your audio model for better text and speakers")
+                }
+                row("Template") {
+                    menu(selection: state.template, options: state.templates, key: "template")
+                }
+                if state.models.isEmpty {
+                    row("Models") {
+                        Button("Connect to llama.cpp") { module.send("models") }
+                            .buttonStyle(.plain).foregroundStyle(NibColor.lilac)
+                    }
+                } else {
+                    row("Summary") {
+                        menu(selection: state.summaryModel, options: state.models, key: "summaryModel")
+                    }
+                    if state.accurate {
+                        row("Audio") {
+                            menu(selection: state.audioModel, options: state.models.filter(\.acceptsAudio), key: "audioModel")
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.white.opacity(0.05)))
+        }
+        .font(.system(size: 12))
+    }
+
+    private func modeChip(_ mode: String, _ title: String, _ symbol: String) -> some View {
+        let isOn = module.state.mode == mode
+        return Button { module.set("mode", mode) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+                Text(title).font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(isOn ? Color.white : Color.white.opacity(0.55))
+            .frame(maxWidth: .infinity)
+            .frame(height: 26)
+            .background(Capsule().fill(isOn ? NibColor.lilacShade : Color.white.opacity(0.06)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func row<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: Spacing.s) {
+            Text(title).foregroundStyle(.white.opacity(0.55)).fixedSize()
+            Spacer(minLength: Spacing.s)
+            content()
+        }
+        .frame(height: 28)
+    }
+
+    private func menu(selection: String, options: [MurmurBridge.Option], key: String) -> some View {
+        let current = options.first { $0.id == selection }
+        return Menu {
+            ForEach(options) { option in
+                Button {
+                    module.set(key, option.id)
+                } label: {
+                    if option.id == selection { Label(option.name, systemImage: "checkmark") } else { Text(option.name) }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                if current?.isLoaded == true { Circle().fill(StatusTone.good.color).frame(width: 6, height: 6) }
+                Text(current?.name ?? "Choose…").lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .foregroundStyle(.white.opacity(0.9))
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.08)))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(maxWidth: 200, alignment: .trailing)
+    }
+
+    // MARK: Lists
 
     private var live: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Live").font(.caption).foregroundStyle(.white.opacity(0.55))
             if module.state.liveLines.isEmpty {
-                Text("Listening…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                Text("Words appear here a few seconds after someone speaks.")
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
             }
             ForEach(Array(module.state.liveLines.enumerated()), id: \.offset) { _, line in
                 Text(line).font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
@@ -259,7 +387,6 @@ struct MurmurView: View {
     @ViewBuilder
     private var lists: some View {
         if !module.state.busy.isEmpty {
-            Text("Working on").font(.caption).foregroundStyle(.white.opacity(0.55))
             ForEach(module.state.busy) { item in
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
@@ -271,8 +398,8 @@ struct MurmurView: View {
             }
         }
         if !module.state.recent.isEmpty {
-            Text("Recent").font(.caption).foregroundStyle(.white.opacity(0.55))
-            ForEach(module.state.recent) { item in
+            Text("Recent").font(.caption).foregroundStyle(.white.opacity(0.55)).padding(.top, 2)
+            ForEach(module.state.recent.prefix(3)) { item in
                 Button { module.openLibrary(item.id) } label: {
                     HStack {
                         Text(item.title).lineLimit(1).foregroundStyle(.white.opacity(0.85))
@@ -281,16 +408,49 @@ struct MurmurView: View {
                     }
                     .font(.system(size: 12))
                     .padding(.horizontal, Spacing.s)
-                    .padding(.vertical, 4)
+                    .frame(height: 24)
                     .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.05)))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-        } else if module.state.busy.isEmpty {
-            Text(module.isRunning ? (module.speaksToNib ? "No recordings yet." : "Waiting for Murmur… An older Murmur can't talk to Nib; install the latest build.")
-                 : "Murmur isn't running. Record starts it.")
-                .font(.caption).foregroundStyle(.white.opacity(0.5))
         }
+    }
+
+    // MARK: Toolbar (same buttons as Murmur's panel)
+
+    private var toolbar: some View {
+        HStack(spacing: 4) {
+            Button { module.openLibrary() } label: {
+                Label("Library", systemImage: "square.stack")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            tool("waveform.badge.plus", "Upload an audio file to transcribe and summarize", "upload")
+            tool("captions.bubble", "Live transcript window", "live")
+            tool("text.magnifyingglass", "Search all meetings", "search")
+            tool("gearshape", "Murmur settings", "settings")
+            tool("power", "Quit Murmur", "quit")
+        }
+        .disabled(!module.isRunning)
+        .padding(.bottom, Spacing.xs)
+    }
+
+    private func tool(_ symbol: String, _ help: String, _ action: String) -> some View {
+        Button {
+            if action != "quit" { NotificationCenter.default.post(name: .nibClosePanel, object: nil) }
+            module.send(action)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .frame(width: 26, height: 26)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

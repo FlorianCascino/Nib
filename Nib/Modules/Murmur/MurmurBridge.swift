@@ -6,7 +6,9 @@ nonisolated enum MurmurBridge {
     static let bundleID = "local.murmur.app"
     /// Murmur → Nib: its state, while recording often, otherwise on changes and on ping.
     static let stateName = Notification.Name("com.fcascino.murmur.state")
-    /// Nib → Murmur: `action` = start, stop, library, open (with `id`), ping, hosted (with `value` "1"/"0").
+    /// Nib → Murmur: `action` = start, stop, library, open (with `id`), ping, hosted (with
+    /// `value` "1"/"0"), set (with `key` mode/accurate/template/summaryModel/audioModel and
+    /// `value`), models, upload, live, search, settings, quit.
     static let commandName = Notification.Name("com.fcascino.murmur.command")
 
     struct Recent: Identifiable, Equatable, Sendable {
@@ -21,6 +23,13 @@ nonisolated enum MurmurBridge {
         var id: String { title + progress }
     }
 
+    struct Option: Identifiable, Equatable, Sendable {
+        var id: String
+        var name: String
+        var isLoaded = false
+        var acceptsAudio = false
+    }
+
     struct State: Equatable, Sendable {
         var isRecording = false
         var startedAt: Date?
@@ -30,6 +39,17 @@ nonisolated enum MurmurBridge {
         var status = ""
         var busy: [Busy] = []
         var recent: [Recent] = []
+        /// "call" or "room".
+        var mode = "call"
+        var modeDetail = ""
+        var accurate = false
+        var template = ""
+        var templates: [Option] = []
+        var summaryModel = ""
+        var audioModel = ""
+        var models: [Option] = []
+        /// False with an older Murmur that doesn't send its panel choices.
+        var hasOptions = false
     }
 
     /// Reads a state message. Pure, for tests.
@@ -50,6 +70,27 @@ nonisolated enum MurmurBridge {
             guard parts.count >= 2 else { return nil }
             return Recent(id: parts[0], title: parts[1], duration: parts.count > 2 ? parts[2] : "")
         }
+        state.hasOptions = info["mode"] != nil
+        state.mode = info["mode"] ?? "call"
+        state.modeDetail = info["modeDetail"] ?? ""
+        state.accurate = info["accurate"] == "1"
+        state.template = info["template"] ?? ""
+        state.summaryModel = info["summaryModel"] ?? ""
+        state.audioModel = info["audioModel"] ?? ""
+        state.templates = rows(info["templates"]).compactMap { parts in
+            parts.count >= 2 ? Option(id: parts[0], name: parts[1]) : nil
+        }
+        state.models = rows(info["models"]).compactMap { parts in
+            guard parts.count >= 2 else { return nil }
+            return Option(id: parts[0], name: parts[1], isLoaded: parts.count > 2 && parts[2] == "1",
+                          acceptsAudio: parts.count > 3 && parts[3] == "1")
+        }
         return state
+    }
+
+    private static func rows(_ text: String?) -> [[String]] {
+        (text ?? "").split(separator: "\n").map {
+            $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        }
     }
 }

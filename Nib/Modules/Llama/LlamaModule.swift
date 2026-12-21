@@ -27,9 +27,13 @@ final class LlamaModule: AssistantModule {
         didSet { if isVisible && !oldValue { Task { await refresh() } } }
     }
 
+    @ObservationIgnored private var isApplying = false
+
     var showInNib: Bool {
         didSet {
             guard showInNib != oldValue else { return }
+            gaveUp = false
+            quitTimes.removeAll()
             UserDefaults.standard.set(showInNib, forKey: Self.hostKey)
             Task { await applyHosting() }
         }
@@ -43,6 +47,10 @@ final class LlamaModule: AssistantModule {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var launchObserver: NSObjectProtocol?
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
+    /// When Nib quit the Llama app, to notice it coming back again and again.
+    @ObservationIgnored private var quitTimes: [Date] = []
+    /// Set after the app kept coming back: Nib stops fighting it until you flip the switch.
+    private(set) var gaveUp = false
     @ObservationIgnored private var subscription: EventSubscription?
     private var pressure: MemoryPressureLevel = .normal
 
@@ -82,6 +90,11 @@ final class LlamaModule: AssistantModule {
         loop = Task { [weak self] in
             await self?.applyHosting()
             while !Task.isCancelled {
+                // The app may have been opened while Nib missed the launch (login items,
+                // a relaunch by the app itself): check every round, not only on launch.
+                if let self, self.showInNib, self.isAppRunning, !self.isAppHeldOpen, !self.gaveUp {
+                    await self.applyHosting()
+                }
                 await self?.refresh()
                 let fast = (self?.isVisible ?? false) || !(self?.busyModels.isEmpty ?? true)
                     || (self?.models.contains(where: \.isLoading) ?? false)
@@ -113,12 +126,30 @@ final class LlamaModule: AssistantModule {
 
     /// Moves llama.cpp into Nib (quit the app, run the service) or back to its own app.
     func applyHosting() async {
-        guard !isAppHeldOpen else { return }
+        guard !isAppHeldOpen, !isApplying else { return }
+        isApplying = true
+        defer { isApplying = false }
         if showInNib {
-            guard hasCommandLineTool else { return } // Can't run it without the app; leave it be.
+            guard hasCommandLineTool, !gaveUp else { return } // Can't run it without the app; leave it be.
             let apps = NSRunningApplication.runningApplications(withBundleIdentifier: LlamaServer.appBundleID)
             guard !apps.isEmpty else { return }
+            // Coming back three times within two minutes: something keeps starting it
+            // (a login item, or the service itself). Stop, say so, and leave it running.
+            let now = Date.now
+            quitTimes = quitTimes.filter { now.timeIntervalSince($0) < 120 } + [now]
+            if quitTimes.count > 3 {
+                gaveUp = true
+                lastError = "The Llama app keeps coming back after Nib quits it, so Nib leaves it in the menu bar for now. Check that Llama isn't a login item (System Settings › General › Login Items), then switch Show in Nib off and on."
+                return
+            }
             apps.forEach { $0.terminate() }
+            // A menu bar app may refuse a polite quit; after 4 s it's asked firmly. Its
+            // server is restarted as the background service right after.
+            for _ in 0..<8 where isAppRunning { try? await Task.sleep(for: .milliseconds(500)) }
+            if isAppRunning {
+                NSRunningApplication.runningApplications(withBundleIdentifier: LlamaServer.appBundleID)
+                    .forEach { $0.forceTerminate() }
+            }
             // Let the app's own server shut down before the service takes the port.
             try? await Task.sleep(for: .seconds(2))
             await startService()
