@@ -72,6 +72,13 @@ import Testing
         #expect(LlamaPresets.presetPath(arguments: ["llama"], environment: ["LLAMA_ARG_MODELS_PRESET=/y.ini"]) == "/y.ini")
     }
 
+    @Test func readsTheSpeechServerCommandLine() {
+        let arguments = ["nemo-speech", "serve", "--asr-model", "/x/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-Q4_K_M.gguf", "--port", "9941"]
+        #expect(SpeechServer.value(after: "--port", in: arguments) == "9941")
+        let path = SpeechServer.value(after: "--asr-model", in: arguments) ?? ""
+        #expect(SpeechServer.displayName(path) == "Nemotron 3.5 Transcribe 30B A4B Q4_K_M")
+    }
+
     @Test func connectionDetails() throws {
         let server = try #require(URL(string: "http://127.0.0.1:9931"))
         #expect(LlamaServer.apiBase(for: server) == "http://127.0.0.1:9931/v1")

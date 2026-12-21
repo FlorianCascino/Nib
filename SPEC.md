@@ -458,6 +458,12 @@ Supersedes T29's dynamic height: Florian prefers one panel size for every sectio
 
 **T41. Fixes.** System finds the `llama` process (the binary `llama service` and the Llama app run; stored default patterns are upgraded). The left wing is wide enough for glyph and mascot. One dot per colour in the right wing. Web-app "done" ignores digits and short labels, so timers and spinners no longer keep a page "working" until reload.
 
+### Milestone O: Local models and one layout (0.9.0)
+
+**T42. Local models.** The Llama section becomes "Local models" (same id, same settings). Besides llama.cpp it shows a speech model Murmur runs with NeMo-Speech.cpp (`nemo-speech serve`, port 9941, for the Nemotron 3.5 Transcribe accurate pass): name, memory, loading or running. It counts in the notch status ("Model running: …") and the server scene. Murmur starts and stops it, so Nib shows it without buttons. System also lists `nemo-speech`.
+
+**T43. One layout for every section.** `SectionTopBar` (Nib/DesignSystem/SectionChrome.swift): the state on the left (dot and a few words, or the search field or page tabs), the actions on the right: icon tools, then buttons that open something, then the main action in lilac. Notes and errors on one line under it. No buttons along the bottom. Every section uses it.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?

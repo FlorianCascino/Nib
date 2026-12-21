@@ -26,25 +26,25 @@ struct ClipboardTabView: View {
         let recent = list.filter { !$0.isPinned }
 
         VStack(spacing: Spacing.s) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
-                TextField("Search \(items.count) items", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                if !items.isEmpty {
-                    Button("Clear") { confirmClear = true }
-                        .buttonStyle(.plain)
+            SectionTopBar {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .help("Clear history (pinned items stay)")
+                        .foregroundStyle(.white.opacity(0.45))
+                    TextField("Search \(items.count) items", text: $query)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
                 }
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(Capsule().fill(Color.white.opacity(0.07)))
+            } actions: {
+                SectionButton(title: "Clear") { confirmClear = true }
+                    .disabled(items.isEmpty)
+                    .help("Clear history (pinned items stay)")
             }
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(Capsule().fill(Color.white.opacity(0.07)))
             .padding(.horizontal, Spacing.l)
+            .padding(.top, Spacing.xs)
 
             if list.isEmpty {
                 EmptyState(title: items.isEmpty ? "Nothing copied yet" : "No matches",

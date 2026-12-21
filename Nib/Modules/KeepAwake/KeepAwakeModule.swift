@@ -101,12 +101,18 @@ struct KeepAwakeView: View {
 
     var body: some View {
         VStack(spacing: Spacing.m) {
+            SectionTopBar {
+                SectionState(text: module.isOn ? "Keeping the Mac awake" : "Off",
+                             tone: module.isOn ? .good : nil,
+                             detail: module.endsAt.map { "until \($0.formatted(date: .omitted, time: .shortened))" })
+            } actions: {
+                SectionButton(title: module.isOn ? "Stop" : "Keep awake",
+                              systemImage: module.isOn ? "stop.fill" : "cup.and.saucer.fill",
+                              prominent: !module.isOn) { toggle() }
+            }
+            Spacer(minLength: 0)
             Button {
-                if module.isOn {
-                    module.turnOff()
-                } else {
-                    module.turnOn(for: KeepAwakeModule.durations[choice])
-                }
+                toggle()
             } label: {
                 VStack(spacing: Spacing.s) {
                     Image(systemName: module.isOn ? "cup.and.saucer.fill" : "cup.and.saucer")
@@ -140,10 +146,19 @@ struct KeepAwakeView: View {
             .disabled(module.isOn)
 
             if let error = module.lastError {
-                Text(error).font(.caption).foregroundStyle(.red)
+                SectionNote(text: error)
             }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sectionPadding()
+    }
+
+    private func toggle() {
+        if module.isOn {
+            module.turnOff()
+        } else {
+            module.turnOn(for: KeepAwakeModule.durations[choice])
+        }
     }
 
     private var subtitle: String {

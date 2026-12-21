@@ -197,9 +197,9 @@ struct MurmurView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
+            topBar
             if !module.isInstalled {
-                Text("Murmur isn't installed in Applications.")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                SectionNote(text: "Install Murmur in Applications to record from here.", isWarning: false)
                 Spacer(minLength: 0)
             } else {
                 HStack(alignment: .top, spacing: Spacing.l) {
@@ -221,12 +221,9 @@ struct MurmurView: View {
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
                 Spacer(minLength: 0)
-                toolbar
             }
         }
-        .padding(.horizontal, Spacing.l)
-        .padding(.top, Spacing.xs)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .sectionPadding()
         .onAppear { if module.isRunning { module.send("ping") } }
     }
 
@@ -420,62 +417,45 @@ struct MurmurView: View {
         }
     }
 
-    // MARK: Toolbar (same buttons as Murmur's panel)
+    // MARK: Top bar (same buttons as Murmur's panel, in the place every section has them)
 
-    @ViewBuilder
-    private var toolbar: some View {
-        if module.isRunning {
-            runningToolbar
-        } else {
-            HStack {
-                Button { module.launch() } label: {
-                    Label("Open Murmur", systemImage: "play.fill")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .frame(height: 26)
-                        .background(Capsule().fill(NibColor.lilacShade))
-                        .contentShape(Capsule())
+    private var topBar: some View {
+        let recording = module.state.isRecording
+        return SectionTopBar {
+            if !module.isInstalled {
+                SectionState(text: "Murmur isn't installed")
+            } else if !module.isRunning {
+                SectionState(text: "Murmur isn't running")
+            } else if recording {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    SectionState(text: "Recording", tone: .live,
+                                 detail: MurmurModule.clock(context.date.timeIntervalSince(module.state.startedAt ?? context.date)))
                 }
-                .buttonStyle(.plain)
-                Text("Murmur isn't running.").font(.caption).foregroundStyle(.white.opacity(0.5))
-                Spacer(minLength: 0)
+            } else {
+                SectionState(text: "Ready", tone: .good,
+                             detail: module.state.busy.isEmpty ? nil : "\(module.state.busy.count) processing")
             }
-            .padding(.bottom, Spacing.xs)
-        }
-    }
-
-    private var runningToolbar: some View {
-        HStack(spacing: 4) {
-            Button { module.openLibrary() } label: {
-                Label("Library", systemImage: "square.stack")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
+        } actions: {
+            if module.isRunning {
+                tool("waveform.badge.plus", "Upload an audio file to transcribe and summarize", "upload")
+                tool("captions.bubble", "Live transcript window", "live")
+                tool("text.magnifyingglass", "Search all meetings", "search")
+                tool("gearshape", "Murmur settings", "settings")
+                tool("power", "Quit Murmur", "quit")
+                SectionButton(title: "Library", systemImage: "square.stack") { module.openLibrary() }
+                SectionButton(title: recording ? "Stop" : "Record",
+                              systemImage: recording ? "stop.fill" : "record.circle",
+                              prominent: true) { module.toggleRecording() }
+            } else if module.isInstalled {
+                SectionButton(title: "Open Murmur", systemImage: "play.fill", prominent: true) { module.launch() }
             }
-            .buttonStyle(.plain)
-            Spacer(minLength: 0)
-            tool("waveform.badge.plus", "Upload an audio file to transcribe and summarize", "upload")
-            tool("captions.bubble", "Live transcript window", "live")
-            tool("text.magnifyingglass", "Search all meetings", "search")
-            tool("gearshape", "Murmur settings", "settings")
-            tool("power", "Quit Murmur", "quit")
         }
-        .padding(.bottom, Spacing.xs)
     }
 
     private func tool(_ symbol: String, _ help: String, _ action: String) -> some View {
-        Button {
+        SectionIconButton(systemImage: symbol, help: help) {
             if action != "quit" { NotificationCenter.default.post(name: .nibClosePanel, object: nil) }
             module.send(action)
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.6))
-                .frame(width: 26, height: 26)
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
     }
 }

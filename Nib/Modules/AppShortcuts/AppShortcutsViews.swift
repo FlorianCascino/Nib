@@ -15,19 +15,20 @@ struct AppShortcutsTabView: View {
             .filter { KeyboardShortcuts.getShortcut(for: $0.shortcutName) != nil }
 
         VStack(alignment: .leading, spacing: Spacing.s) {
-            HStack(spacing: Spacing.s) {
-                if let icon = AppIconCache.icon(for: app?.bundleIdentifier) {
-                    Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+            SectionTopBar {
+                HStack(spacing: Spacing.s) {
+                    if let icon = AppIconCache.icon(for: app?.bundleIdentifier) {
+                        Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                    }
+                    Text(app?.localizedName ?? "No app")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.9))
                 }
-                Text(app?.localizedName ?? "No app").font(.headline)
-                Spacer()
-                Button("Edit…") {
-                    model.openSettings()
-                }
-                .buttonStyle(.glass)
-                .controlSize(.small)
+            } actions: {
+                SectionButton(title: "Edit shortcuts") { model.openSettings() }
             }
-            .padding(.horizontal, Spacing.m)
+            .padding(.horizontal, Spacing.l)
+            .padding(.top, Spacing.xs)
 
             if bindings.isEmpty {
                 EmptyState(title: "No shortcuts here",
