@@ -116,3 +116,23 @@ import Testing
         #expect(CacheSpot.size(of: folder.appending(path: "missing")) == 0)
     }
 }
+
+@Suite struct MurmurOptionsTests {
+    @Test func readsThePanelChoices() {
+        let info = ["recording": "0", "mode": "room", "modeDetail": "Several people share this Mac's microphone",
+                    "accurate": "1", "template": "T1", "templates": "T1\tMeeting\nT2\tInterview",
+                    "summaryModel": "m1", "audioModel": "m2",
+                    "models": "m1\tLFM3 Q8_0\t1\t0\nm2\tOmni\t0\t1"]
+        let state = MurmurBridge.parse(info)
+        #expect(state.hasOptions)
+        #expect(state.mode == "room")
+        #expect(state.accurate)
+        #expect(state.templates.map(\.name) == ["Meeting", "Interview"])
+        #expect(state.models.first?.isLoaded == true)
+        #expect(state.models.filter(\.acceptsAudio).map(\.id) == ["m2"])
+    }
+
+    @Test func olderMurmurHasNoOptions() {
+        #expect(!MurmurBridge.parse(["recording": "0"]).hasOptions)
+    }
+}

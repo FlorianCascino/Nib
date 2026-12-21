@@ -78,6 +78,7 @@ struct SystemTabView: View {
                 meter("GPU", snapshot?.gpu.utilization)
                 figure("Swap", snapshot.map { $0.swap.used.byteString } ?? "–",
                        warn: (snapshot?.swap.used ?? 0) > 1_073_741_824)
+                    .help("Swap can't be emptied with a button. It shrinks by itself when the apps using it quit or free memory: see Apps, or unload a llama model.")
                 figure("Disk free", sampler.disk.map { $0.free.byteString } ?? "–",
                        warn: (sampler.disk?.freeFraction ?? 1) < 0.1)
                 figure("Thermal", snapshot?.thermal.title ?? "–",
@@ -125,7 +126,7 @@ struct SystemTabView: View {
                 .frame(height: 28)
                 .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.04)))
             }
-            Text("Quitting asks the app politely, like ⌘Q, so it can still ask you to save.")
+            Text("Quitting asks the app politely, like ⌘Q, so it can still ask you to save. The memory and swap it used come free once it has quit.")
                 .font(.system(size: 10)).foregroundStyle(.white.opacity(0.4))
                 .padding(.top, 4)
         }

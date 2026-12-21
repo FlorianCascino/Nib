@@ -436,6 +436,14 @@ Supersedes T29's dynamic height: Florian prefers one panel size for every sectio
 
 **T33.** System gets three pages: Overview (as before, plus free disk space), Apps (the apps using the most memory, with Quit that works like ⌘Q, after a confirm; Finder can't be quit), Clean up (known developer caches that tools rebuild themselves: Xcode DerivedData, Simulator caches, SwiftPM, Homebrew downloads, npm, pip, Electron updates; measured off the main thread, moved to the Trash after a confirm, skipped while the app that uses them is open). Nothing system-wide, no admin rights, no forced quits, no "free memory" tricks. A button opens Activity Monitor.
 
+### Milestone M: Florian's list of 21 Dec (0.7.0)
+
+**T34. Murmur like its own panel.** Murmur's bridge also sends its panel choices (mode call/room, accurate pass, template, summary and audio model, with lists) and takes `set`, `models`, `upload`, `live`, `search`, `settings`, `quit`. Nib's Murmur section mirrors Murmur's menu bar panel: record orb, mode chips, the same option rows, recent recordings, and the toolbar (Library, upload, live transcript, search, settings, quit).
+
+**T35. Llama stays out of the menu bar.** With Show in Nib on, Nib checks every round (not only at launch) whether the Llama app runs, quits it (firmly after 4 s if it refuses) and starts the service. If the app comes back more than three times in two minutes, Nib stops and explains, so it never fights a login item forever.
+
+**T36. Swap.** No "free memory" or "empty swap" button: macOS has no safe way to empty swap on request (`purge` needs admin rights and only drops file caches). The Swap figure explains this; Apps shows which apps to quit.
+
 ---
 
 ## 7. Open questions for Florian
