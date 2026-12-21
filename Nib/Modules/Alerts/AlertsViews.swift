@@ -8,14 +8,23 @@ struct AlertsView: View {
     @State private var matches: [ProcessList.Entry] = []
 
     var body: some View {
-        HStack(alignment: .top, spacing: Spacing.l) {
-            recent
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            watchColumn
-                .frame(width: 230)
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            SectionTopBar {
+                SectionState(text: module.alerts.isEmpty ? "No alerts" : "\(module.alerts.count) recent",
+                             tone: module.watched.isEmpty ? nil : .busy,
+                             detail: module.watched.isEmpty ? nil : "watching \(module.watched.count)")
+            } actions: {
+                SectionButton(title: "Clear") { module.clear() }
+                    .disabled(module.alerts.isEmpty)
+            }
+            HStack(alignment: .top, spacing: Spacing.l) {
+                recent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                watchColumn
+                    .frame(width: 230)
+            }
         }
-        .padding(.horizontal, Spacing.l)
-        .padding(.top, Spacing.s)
+        .sectionPadding()
         .onAppear { module.markAllSeen() }
         .onChange(of: module.alerts.count) { module.markAllSeen() }
     }
@@ -33,14 +42,7 @@ struct AlertsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Recent").font(.caption).foregroundStyle(.white.opacity(0.55))
-                    Spacer()
-                    Button("Clear") { module.clear() }
-                        .buttonStyle(.plain)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.55))
-                }
+                Text("Recent").font(.caption).foregroundStyle(.white.opacity(0.55))
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(module.alerts) { alert in

@@ -18,18 +18,42 @@ struct TimerTabView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Spacing.m) {
-                ring
-                controls
-                presets
+        VStack(spacing: Spacing.s) {
+            topBar
+                .padding(.horizontal, Spacing.l)
+                .padding(.top, Spacing.xs)
+            ScrollView {
+                VStack(spacing: Spacing.m) {
+                    ring
+                    presets
                 TextField("What are you working on?", text: $controller.label)
                     .textFieldStyle(.roundedBorder)
                     .disabled(controller.isRunning)
-                statsCard
+                    statsCard
+                }
+                .padding(.horizontal, Spacing.l)
+                .padding(.bottom, Spacing.m)
             }
-            .padding(.horizontal, Spacing.m)
-            .padding(.bottom, Spacing.m)
+        }
+    }
+
+    /// Same place as every section: state left, Skip and Stop, then the main action.
+    private var topBar: some View {
+        SectionTopBar {
+            SectionState(text: phaseTitle,
+                         tone: controller.isRunning ? .busy : (controller.isPaused ? .attention : nil),
+                         detail: controller.isIdle ? nil : "\(FocusTimerController.format(controller.remaining)) left")
+        } actions: {
+            SectionIconButton(systemImage: "forward.end.fill", help: "End this session and go to the next") { controller.skip() }
+            SectionIconButton(systemImage: "stop.fill", help: "Stop") { controller.stop() }
+                .disabled(controller.isIdle)
+            if controller.isRunning {
+                SectionButton(title: "Pause", systemImage: "pause.fill", prominent: true) { controller.pause() }
+            } else if controller.isPaused {
+                SectionButton(title: "Resume", systemImage: "play.fill", prominent: true) { controller.resume() }
+            } else {
+                SectionButton(title: "Start", systemImage: "play.fill", prominent: true) { controller.start() }
+            }
         }
     }
 
@@ -84,29 +108,6 @@ struct TimerTabView: View {
     }
 
     // MARK: Controls
-
-    private var controls: some View {
-        HStack(spacing: Spacing.s) {
-            if controller.isRunning {
-                Button("Pause", systemImage: "pause.fill") { controller.pause() }
-                    .buttonStyle(.glassProminent)
-            } else if controller.isPaused {
-                Button("Resume", systemImage: "play.fill") { controller.resume() }
-                    .buttonStyle(.glassProminent)
-            } else {
-                Button("Start", systemImage: "play.fill") { controller.start() }
-                    .buttonStyle(.glassProminent)
-            }
-            Button("Skip", systemImage: "forward.end.fill") { controller.skip() }
-                .buttonStyle(.glass)
-                .help("End this session and go to the next")
-            Button("Stop", systemImage: "stop.fill") { controller.stop() }
-                .buttonStyle(.glass)
-                .disabled(controller.isIdle)
-        }
-        .labelStyle(.titleAndIcon)
-        .controlSize(.large)
-    }
 
     private var presets: some View {
         let settings = controller.settings

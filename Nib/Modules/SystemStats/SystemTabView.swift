@@ -25,8 +25,7 @@ struct SystemTabView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, Spacing.l)
-        .padding(.top, Spacing.xs)
+        .sectionPadding()
         .onAppear {
             sampler.isLive = true
             sampler.sampleNow()
@@ -35,32 +34,35 @@ struct SystemTabView: View {
     }
 
     private var pagePicker: some View {
-        HStack(spacing: 2) {
-            ForEach(Page.allCases) { item in
-                Button {
-                    page = item
-                    if item == .cleanUp, !cleaner.hasScanned { Task { await cleaner.scan() } }
-                } label: {
-                    Text(item.rawValue)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(page == item ? Color.white : Color.white.opacity(0.5))
-                        .padding(.horizontal, 10)
-                        .frame(height: 22)
-                        .background(Capsule().fill(Color.white.opacity(page == item ? 0.12 : 0)))
-                        .contentShape(Capsule())
+        SectionTopBar {
+            HStack(spacing: 2) {
+                ForEach(Page.allCases) { item in
+                    Button {
+                        page = item
+                        if item == .cleanUp, !cleaner.hasScanned { Task { await cleaner.scan() } }
+                    } label: {
+                        Text(item.rawValue)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(page == item ? Color.white : Color.white.opacity(0.5))
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(Capsule().fill(Color.white.opacity(page == item ? 0.12 : 0)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(page == item ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(page == item ? .isSelected : [])
             }
-            Spacer(minLength: 0)
-            Button("Activity Monitor") {
+        } actions: {
+            if page == .cleanUp {
+                SectionButton(title: "Measure again") { Task { await cleaner.scan() } }
+                    .disabled(cleaner.isScanning)
+            }
+            SectionButton(title: "Activity Monitor") {
                 if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
                     NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
                 }
             }
-            .buttonStyle(.plain)
-            .font(.system(size: 11))
-            .foregroundStyle(.white.opacity(0.5))
         }
     }
 
@@ -142,9 +144,6 @@ struct SystemTabView: View {
                         : "\(cleaner.total.byteString) in caches that tools rebuild themselves"))
                     .font(.caption).foregroundStyle(.white.opacity(0.6))
                 Spacer(minLength: 0)
-                Button("Measure again") { Task { await cleaner.scan() } }
-                    .buttonStyle(.plain).font(.caption).foregroundStyle(.white.opacity(0.5))
-                    .disabled(cleaner.isScanning)
             }
             .padding(.bottom, 4)
             ScrollView {

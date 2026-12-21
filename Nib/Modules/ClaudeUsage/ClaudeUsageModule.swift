@@ -79,6 +79,12 @@ struct ClaudeUsageView: View {
                        systemImage: "chart.bar.xaxis",
                        message: "Use Claude Code on this Mac and your usage shows up here.")
         } else {
+            VStack(alignment: .leading, spacing: Spacing.s) {
+            SectionTopBar {
+                SectionState(text: summary.currentBlock == nil ? "No 5-hour window open" : "Claude Code window open",
+                             tone: summary.currentBlock == nil ? nil : .good,
+                             detail: "\(summary.todayMessages) replies today")
+            }
             HStack(alignment: .top, spacing: Spacing.l) {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     blockCard(summary.currentBlock)
@@ -90,9 +96,8 @@ struct ClaudeUsageView: View {
                     breakdown(summary)
                 }
             }
-            .padding(.horizontal, Spacing.l)
-            .padding(.top, Spacing.s)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .sectionPadding()
         }
     }
 
