@@ -109,4 +109,13 @@ import Testing
         #expect(NotchController.remaining([strained, recording], lead: recording).map(\.id) == [strained.id])
     }
 
+    @Test func sameColourDotsShowOnce() {
+        let awake = NotchStatus(id: "keepAwake.on", tone: .good, label: "Awake", moduleID: "keepAwake")
+        let busyA = NotchStatus(id: "a.busy", tone: .busy, label: "A", moduleID: "alerts")
+        let busyB = NotchStatus(id: "b.busy", tone: .busy, label: "B", moduleID: "alerts")
+        let usage = NotchStatus(id: "usage", tone: .busy, label: "Usage", text: "40%", moduleID: "claudeUsage")
+        let shown = NotchController.remaining([model, awake, busyA, busyB, usage], lead: model).map(\.id)
+        #expect(shown == [busyA.id, usage.id])
+    }
+
 }

@@ -12,7 +12,7 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
     /// Size of the open panel below the notch strip: the same for every section.
     static let openContentSize = CGSize(width: 640, height: 380)
     /// Room for the mascot and what it's doing, in the left wing.
-    static let leadWing: CGFloat = 40
+    static let leadWing: CGFloat = 58
     /// Width of each wing beside the closed notch when there's nothing extra to show.
     static let minimumWing: CGFloat = 30
     /// Height of the line that drops below the notch for a short message.

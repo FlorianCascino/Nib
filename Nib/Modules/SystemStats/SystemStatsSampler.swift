@@ -45,7 +45,7 @@ final class SystemStatsSampler {
     init(events: EventBus, defaults: UserDefaults = .standard) {
         self.events = events
         self.defaults = defaults
-        self.processPatterns = defaults.stringArray(forKey: Self.processPatternsKey) ?? ProcessMatcher.defaultPatterns
+        self.processPatterns = ProcessMatcher.upgraded(defaults.stringArray(forKey: Self.processPatternsKey))
     }
 
     func start() {

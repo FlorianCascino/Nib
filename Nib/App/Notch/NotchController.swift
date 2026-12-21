@@ -51,6 +51,8 @@ final class NotchController {
     static let leaveDelay: Duration = .milliseconds(380)
     static let peekDuration: Duration = .seconds(4)
     static let selectedSectionKey = "notch.selectedSection"
+    /// Not a module: the overview you get by clicking Nib.
+    static let homeSection = "home"
 
     private(set) var phase: Phase = .closed
     private(set) var geometry: NotchGeometry
@@ -178,11 +180,23 @@ final class NotchController {
     /// While recording, a healthy loaded model folds into the purple recording mark; it
     /// comes back as its own green mark when the recording stops.
     nonisolated static func remaining(_ statuses: [NotchStatus], lead: NotchStatus?) -> [NotchStatus] {
-        guard let lead else { return statuses }
-        return statuses.filter { status in
+        let others = statuses.filter { status in
+            guard let lead else { return true }
             if status.id == lead.id { return false }
             if lead.activity == .recording, status.activity == .serving, status.tone == .good { return false }
             return true
+        }
+        return deduplicated(others, lead: lead)
+    }
+
+    /// One plain dot per colour: several things in the same state read as one dot, and a
+    /// dot in the lead's colour adds nothing beside it. Marks with text always stay.
+    nonisolated static func deduplicated(_ statuses: [NotchStatus], lead: NotchStatus?) -> [NotchStatus] {
+        var seen: Set<StatusTone> = []
+        if let lead { seen.insert(lead.tone) }
+        return statuses.filter { status in
+            guard status.text == nil else { return true }
+            return seen.insert(status.tone).inserted
         }
     }
 
