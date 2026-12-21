@@ -78,7 +78,8 @@ private struct ClosedNotchContent: View {
                         LeadGlyph(status: lead)
                         SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette)
                     }
-                    .padding(.trailing, 5)
+                    .padding(.trailing, 6)
+                    .fixedSize()
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Nib: \(lead.label)")
@@ -173,13 +174,20 @@ private struct SceneNotchContent: View {
         let modules = controller.model.registry.enabledModules
         VStack(spacing: 6) {
             Color.clear.frame(height: controller.geometry.notchSize.height - 4)
-            TimelineView(.periodic(from: .now, by: 0.4)) { context in
-                let tick = reduceMotion ? 0 : Int(context.date.timeIntervalSinceReferenceDate / 0.4)
-                SpriteView(frame: SceneArt.frame(scene, mascot: controller.model.mascot.frame, tick: tick),
-                           pixelSize: NotchGeometry.scenePixel, palette: .nib)
+            Button {
+                controller.open(section: NotchController.homeSection)
+            } label: {
+                TimelineView(.periodic(from: .now, by: 0.4)) { context in
+                    let tick = reduceMotion ? 0 : Int(context.date.timeIntervalSinceReferenceDate / 0.4)
+                    SpriteView(frame: SceneArt.frame(scene, mascot: controller.model.mascot.frame, tick: tick),
+                               pixelSize: NotchGeometry.scenePixel, palette: .nib)
+                }
+                .contentShape(Rectangle())
             }
-            .accessibilityElement()
+            .buttonStyle(.plain)
+            .help("Open the Nib overview")
             .accessibilityLabel(caption)
+            .accessibilityHint("Opens the Nib overview")
             legend
             SectionBar(controller: controller, modules: modules, selected: nil, compact: true)
         }
@@ -294,7 +302,8 @@ private struct OpenNotchContent: View {
     var body: some View {
         let model = controller.model
         let modules = model.registry.enabledModules
-        let current = modules.first { $0.id == controller.selectedSection } ?? modules.first
+        let isHome = controller.selectedSection == NotchController.homeSection
+        let current = isHome ? nil : (modules.first { $0.id == controller.selectedSection } ?? modules.first)
         VStack(spacing: 0) {
             header(current: current)
             SectionBar(controller: controller, modules: modules, selected: current?.id)
@@ -302,7 +311,9 @@ private struct OpenNotchContent: View {
             statusRow
             banners
             Group {
-                if let current {
+                if isHome {
+                    NotchHomeView(controller: controller)
+                } else if let current {
                     current.panelView
                 } else {
                     EmptyState(title: "No sections on",
@@ -323,10 +334,20 @@ private struct OpenNotchContent: View {
         let side = (geometry.openSize.width - geometry.notchSize.width) / 2
         return HStack(spacing: 0) {
             HStack(spacing: Spacing.s) {
-                MascotView(controller: controller.model.mascot, pixelSize: 1.25)
-                Text(current?.title ?? "Nib")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                Button {
+                    controller.selectedSection = NotchController.homeSection
+                } label: {
+                    HStack(spacing: Spacing.s) {
+                        MascotView(controller: controller.model.mascot, pixelSize: 1.25)
+                        Text(current?.title ?? "Nib")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Nib overview")
+                .accessibilityLabel("Nib overview")
                 Spacer(minLength: 0)
             }
             .padding(.leading, Spacing.l)
@@ -334,8 +355,8 @@ private struct OpenNotchContent: View {
             Color.clear.frame(width: geometry.notchSize.width)
             HStack(spacing: Spacing.m) {
                 Spacer(minLength: 0)
-                if controller.model.registry.isEnabled("keepAwake"),
-                   let awake = controller.model.registry.module(withID: "keepAwake") as? KeepAwakeModule {
+                // Always here, also when the Awake section is hidden: it's the quickest way in.
+                if let awake = controller.model.registry.module(withID: "keepAwake") as? KeepAwakeModule {
                     Button {
                         awake.toggle()
                     } label: {
