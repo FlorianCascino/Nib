@@ -23,6 +23,9 @@ nonisolated enum MurmurBridge {
         var id: String { title + progress }
     }
 
+    /// Murmur's "summaryModel" value when recordings are only transcribed.
+    static let noSummary = "none"
+
     struct Option: Identifiable, Equatable, Sendable {
         var id: String
         var name: String
