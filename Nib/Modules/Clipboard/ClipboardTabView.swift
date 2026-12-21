@@ -8,6 +8,8 @@ struct ClipboardTabView: View {
     @Query(sort: \ClipItem.lastUsedAt, order: .reverse) private var items: [ClipItem]
     @State private var query = ""
     @State private var confirmClear = false
+    @State private var copiedID: UUID?
+    @State private var copiedTask: Task<Void, Never>?
 
     private var filtered: [ClipItem] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
@@ -84,19 +86,45 @@ struct ClipboardTabView: View {
 
     private func row(_ item: ClipItem) -> some View {
         Button {
-            paste(item, plainText: module.settings.pastePlainByDefault)
+            copy(item)
         } label: {
             ClipRowView(item: item, compact: true)
+                .overlay(alignment: .trailing) {
+                    if copiedID == item.id {
+                        Label("Copied", systemImage: "checkmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .frame(height: 20)
+                            .background(Capsule().fill(NibColor.lilacShade))
+                            .padding(.trailing, Spacing.s)
+                            .transition(.opacity)
+                    }
+                }
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button("Copy") { copy(item) }
+            Button("Copy as Plain Text") { copy(item, plainText: true) }
+            Divider()
             Button("Paste") { paste(item, plainText: false) }
             Button("Paste as Plain Text") { paste(item, plainText: true) }
             Divider()
             Button(item.isPinned ? "Unpin" : "Pin") { module.store?.togglePin(item) }
             Button("Delete", role: .destructive) { module.store?.delete(item) }
         }
-        .accessibilityHint("Pastes into the previous app")
+        .accessibilityHint("Copies it to the clipboard")
+    }
+
+    private func copy(_ item: ClipItem, plainText: Bool = false) {
+        module.copy(item, plainText: plainText || module.settings.pastePlainByDefault)
+        withAnimation(.easeOut(duration: 0.15)) { copiedID = item.id }
+        copiedTask?.cancel()
+        copiedTask = Task {
+            try? await Task.sleep(for: .seconds(1.4))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) { copiedID = nil }
+        }
     }
 
     private func paste(_ item: ClipItem, plainText: Bool) {

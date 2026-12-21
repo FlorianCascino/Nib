@@ -446,6 +446,18 @@ Supersedes T29's dynamic height: Florian prefers one panel size for every sectio
 
 ---
 
+### Milestone N: Florian's list "21-12 2" (0.8.0)
+
+**T37. Nib overview.** Clicking Nib in the scene (or Nib's name in the open panel) opens an overview with no section of its own: every section as a tile with its status colour, keep awake, Settings, check for update, version and quit. The keep-awake cup stays in the header when the Awake section is hidden.
+
+**T38. Clipboard click copies.** A click on an item in the panel puts it on the clipboard (with a "Copied" mark) instead of pasting it; Paste stays in the context menu.
+
+**T39. Murmur from Nib.** "Open Murmur" when it isn't running. "No summary" in the Summary choice (Murmur build 20+: recordings are only transcribed). Library, live transcript, search and Settings open through Murmur's own menu, so they work without Murmur's window having appeared first.
+
+**T40. Llama models.** Start button when llama.cpp isn't running. Per model: an arrow to its Hugging Face page on hover; a context-size menu (4k up to the trained length) with the memory estimate from the router's measurement; Delete with the size on disk (router `DELETE /models`). The context size is written as `c = N` in the model's section of the router's preset file (`--models-preset`, found from the running process) and the model is reloaded; without a preset file Nib says to change it in the Llama app.
+
+**T41. Fixes.** System finds the `llama` process (the binary `llama service` and the Llama app run; stored default patterns are upgraded). The left wing is wide enough for glyph and mascot. One dot per colour in the right wing. Web-app "done" ignores digits and short labels, so timers and spinners no longer keep a page "working" until reload.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?

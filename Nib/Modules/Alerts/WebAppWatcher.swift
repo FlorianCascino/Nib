@@ -117,7 +117,7 @@ nonisolated enum WebPageReader {
                 collectText(from: area ?? window, into: &hasher, count: &count, depth: 0)
                 let isFocused = target.isFrontmost && focused.map { CFEqual($0, window) } == true
                 found.append((app, Page(app: target.name, pid: target.pid, title: title, url: url,
-                                        fingerprint: hasher.finalize() ^ count, isFocused: isFocused)))
+                                        fingerprint: hasher.finalize(), isFocused: isFocused)))
             }
         }
         return found
@@ -144,14 +144,26 @@ nonisolated enum WebPageReader {
         return nil
     }
 
+    /// The part of a text that counts as content. Short labels and every digit are left
+    /// out: elapsed-time counters ("Thinking… 14s"), spinners and status words keep
+    /// changing while a page sits idle, and would keep it "working" until it's reloaded.
+    static func stableText(_ text: String) -> String? {
+        let letters = String(text.unicodeScalars.filter { !CharacterSet.decimalDigits.contains($0) })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return letters.count >= minimumTextLength ? letters : nil
+    }
+
+    static let minimumTextLength = 24
+
     /// Text on the page, not in text fields, so your own typing doesn't count.
     private static func collectText(from element: AXUIElement, into hasher: inout Hasher, count: inout Int, depth: Int) {
         guard count < 4000, depth < 40 else { return }
         count += 1
         let role: String = value(element, kAXRoleAttribute) ?? ""
         if role == "AXTextField" || role == "AXTextArea" || role == "AXComboBox" { return }
-        if role == "AXStaticText", let text: String = value(element, kAXValueAttribute) {
-            hasher.combine(text)
+        if role == "AXStaticText", let text: String = value(element, kAXValueAttribute),
+           let stable = stableText(text) {
+            hasher.combine(stable)
         }
         for child in (value(element, kAXChildrenAttribute) as [AXUIElement]?) ?? [] {
             collectText(from: child, into: &hasher, count: &count, depth: depth + 1)

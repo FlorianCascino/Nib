@@ -298,7 +298,10 @@ struct MurmurView: View {
                     }
                 } else {
                     row("Summary") {
-                        menu(selection: state.summaryModel, options: state.models, key: "summaryModel")
+                        menu(selection: state.summaryModel,
+                             options: [MurmurBridge.Option(id: MurmurBridge.noSummary, name: "No summary")] + state.models,
+                             key: "summaryModel")
+                            .help("No summary: recordings are only transcribed")
                     }
                     if state.accurate {
                         row("Audio") {
@@ -419,7 +422,30 @@ struct MurmurView: View {
 
     // MARK: Toolbar (same buttons as Murmur's panel)
 
+    @ViewBuilder
     private var toolbar: some View {
+        if module.isRunning {
+            runningToolbar
+        } else {
+            HStack {
+                Button { module.launch() } label: {
+                    Label("Open Murmur", systemImage: "play.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 26)
+                        .background(Capsule().fill(NibColor.lilacShade))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                Text("Murmur isn't running.").font(.caption).foregroundStyle(.white.opacity(0.5))
+                Spacer(minLength: 0)
+            }
+            .padding(.bottom, Spacing.xs)
+        }
+    }
+
+    private var runningToolbar: some View {
         HStack(spacing: 4) {
             Button { module.openLibrary() } label: {
                 Label("Library", systemImage: "square.stack")
@@ -434,7 +460,6 @@ struct MurmurView: View {
             tool("gearshape", "Murmur settings", "settings")
             tool("power", "Quit Murmur", "quit")
         }
-        .disabled(!module.isRunning)
         .padding(.bottom, Spacing.xs)
     }
 

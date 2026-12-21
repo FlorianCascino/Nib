@@ -86,6 +86,13 @@ final class ClipboardModule: AssistantModule {
         }
     }
 
+    /// Puts an item back on the clipboard, without pasting it anywhere.
+    func copy(_ item: ClipItem, plainText: Bool = false) {
+        guard let context, let store else { return }
+        store.markUsed(item)
+        context.paste.write(item.pasteContent, plainText: plainText)
+    }
+
     func paste(_ item: ClipItem, plainText: Bool) {
         guard let context, let store else { return }
         let content = item.pasteContent

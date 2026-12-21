@@ -132,8 +132,13 @@ enum SystemReader {
         for pid in pids.prefix(Int(filled)) where pid > 0 {
             let length = proc_name(pid, &nameBuffer, UInt32(nameBuffer.count))
             guard length > 0 else { continue }
-            let name = String(decoding: nameBuffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
-            guard ProcessMatcher.matches(name, patterns: patterns) else { continue }
+            var name = String(decoding: nameBuffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            if !ProcessMatcher.matches(name, patterns: patterns) {
+                // proc_name can differ from the executable (renamed or truncated
+                // processes): also try the file name of the executable.
+                guard let file = executableName(pid), ProcessMatcher.matches(file, patterns: patterns) else { continue }
+                name = file
+            }
 
             var usage = rusage_info_v4()
             let status = withUnsafeMutablePointer(to: &usage) { pointer in
@@ -150,6 +155,15 @@ enum SystemReader {
             ))
         }
         return results.sorted { $0.footprint > $1.footprint }
+    }
+
+    /// File name of a process's executable, if readable.
+    static func executableName(_ pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        let path = String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return (path as NSString).lastPathComponent
     }
 
     /// Memory footprint of one process (Activity Monitor's "Memory" column), if readable.
