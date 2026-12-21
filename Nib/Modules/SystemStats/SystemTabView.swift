@@ -282,7 +282,7 @@ struct SystemTabView: View {
     @ViewBuilder
     private var processes: some View {
         if sampler.processes.isEmpty {
-            Text("No llama.cpp process running.")
+            Text("No local model running (llama.cpp or NeMo-Speech).")
                 .font(.caption).foregroundStyle(.white.opacity(0.45))
                 .padding(.horizontal, 2)
         } else {

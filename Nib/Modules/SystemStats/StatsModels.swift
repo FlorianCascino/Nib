@@ -145,11 +145,14 @@ struct RingBuffer<Element>: Sequence {
 
 /// Matches process names against patterns like "llama-server" or "llama-*" (case-insensitive).
 enum ProcessMatcher {
-    /// "llama" is the single binary `llama service` and the Llama app run (router and
+    /// "nemo-speech" runs Murmur's speech model (NeMo-Speech.cpp). "llama" is the single binary `llama service` and the Llama app run (router and
     /// model instances); the others cover classic llama.cpp builds.
-    static let defaultPatterns = ["llama", "llama-server", "llama-cli", "llama-*"]
+    static let defaultPatterns = ["llama", "llama-server", "llama-cli", "llama-*", "nemo-speech"]
     /// Earlier defaults, upgraded on load so existing installs pick up "llama".
-    static let legacyDefaults: [[String]] = [["llama-server", "llama-cli", "llama-*"]]
+    static let legacyDefaults: [[String]] = [
+        ["llama-server", "llama-cli", "llama-*"],
+        ["llama", "llama-server", "llama-cli", "llama-*"],
+    ]
 
     static func upgraded(_ stored: [String]?) -> [String] {
         guard let stored else { return defaultPatterns }

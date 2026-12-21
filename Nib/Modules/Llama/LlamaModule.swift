@@ -11,8 +11,8 @@ import SwiftUI
 @Observable
 final class LlamaModule: AssistantModule {
     let id = "llama"
-    let title = "Llama"
-    let systemImage = "server.rack"
+    let title = "Local models"
+    let systemImage = "cpu"
 
     static let hostKey = "llama.showInNib"
 
@@ -21,6 +21,8 @@ final class LlamaModule: AssistantModule {
     private(set) var isReachable = false
     private(set) var busyModels: Set<String> = []
     private(set) var isStartingService = false
+    /// A speech model running outside llama.cpp (Murmur's NeMo-Speech accurate pass).
+    private(set) var speech: SpeechModelRun?
     var lastError: String?
     /// True while the section is on screen: poll faster.
     var isVisible = false {
@@ -114,6 +116,8 @@ final class LlamaModule: AssistantModule {
     // MARK: Server
 
     func refresh() async {
+        let speechNow = await SpeechServer.running()
+        if speechNow != speech { speech = speechNow }
         if let probe = await LlamaServer.probe() {
             serverURL = probe.url
             if models != probe.models { models = probe.models }
@@ -330,15 +334,19 @@ final class LlamaModule: AssistantModule {
             return [NotchStatus(id: "llama.loading", tone: .busy, label: "Loading \(loading.shortName)…",
                                 pulses: true, moduleID: id, activity: .working)]
         }
-        guard isReachable, !loadedModels.isEmpty else { return [] }
+        if let speech, !speech.isReady {
+            return [NotchStatus(id: "llama.loading", tone: .busy, label: "Loading \(speech.name)…",
+                                pulses: true, moduleID: id, activity: .working)]
+        }
+        let names = (isReachable ? loadedModels.map(\.shortName) : []) + (speech.map { [$0.name] } ?? [])
+        guard !names.isEmpty else { return [] }
         let tone: StatusTone = switch pressure {
         case .normal: .good
         case .warning: .attention
         case .critical: .critical
         }
-        let names = loadedModels.map(\.shortName).joined(separator: ", ")
         let memory = pressure == .normal ? "" : ". Memory pressure \(pressure.title.lowercased())"
-        return [NotchStatus(id: "llama.loaded", tone: tone, label: "Model loaded: \(names)\(memory)",
+        return [NotchStatus(id: "llama.loaded", tone: tone, label: "\(names.count == 1 ? "Model running" : "Models running"): \(names.joined(separator: ", "))\(memory)",
                             moduleID: id, activity: .serving)]
     }
 }
@@ -351,56 +359,29 @@ struct LlamaView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            header
+            topBar
             if let error = module.lastError {
-                Text(error).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                SectionNote(text: error)
             }
-            if module.isReachable {
-                if module.models.isEmpty {
-                    Text("The server lists no models. Add GGUF models in the Llama app.")
-                        .font(.caption).foregroundStyle(.white.opacity(0.5))
-                } else {
-                    ScrollView {
-                        VStack(spacing: 2) {
-                            ForEach(module.models.sorted { ($0.isLoaded ? 0 : 1, $0.shortName) < ($1.isLoaded ? 0 : 1, $1.shortName) }) { model in
-                                row(model)
-                            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let speech = module.speech { speechRow(speech) }
+                    if module.isReachable {
+                        if module.models.isEmpty {
+                            SectionNote(text: "llama.cpp lists no models. Add GGUF models in the Llama app.", isWarning: false)
                         }
-                    }
-                    .scrollIndicators(.never)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("llama.cpp isn't running.").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                    Text(module.isAppHeldOpen
-                         ? "The Llama app is open for its settings. Quit it and Nib takes over again."
-                         : (module.showInNib && module.hasCommandLineTool
-                            ? "Start runs it in the background, without a menu bar item."
-                            : "Start opens the Llama app."))
-                        .font(.caption).foregroundStyle(.white.opacity(0.55))
-                    if !module.isAppHeldOpen {
-                        Button {
-                            Task { await module.startService() }
-                        } label: {
-                            Label(module.isStartingService ? "Starting…" : "Start llama.cpp", systemImage: "play.fill")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 12)
-                                .frame(height: 26)
-                                .background(Capsule().fill(NibColor.lilacShade))
-                                .contentShape(Capsule())
+                        ForEach(module.models.sorted { ($0.isLoaded ? 0 : 1, $0.shortName) < ($1.isLoaded ? 0 : 1, $1.shortName) }) { model in
+                            row(model)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(module.isStartingService)
-                        .padding(.top, 6)
+                    } else {
+                        SectionNote(text: stoppedHint, isWarning: false)
+                            .padding(.top, module.speech == nil ? 0 : 6)
                     }
                 }
-                Spacer(minLength: 0)
             }
+            .scrollIndicators(.never)
         }
-        .padding(.horizontal, Spacing.l)
-        .padding(.top, 2)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .sectionPadding()
         .animation(.easeOut(duration: 0.18), value: module.expandedModel)
         .confirmationDialog("Delete \(modelToDelete?.shortName ?? "model")?",
                             isPresented: Binding(get: { modelToDelete != nil }, set: { if !$0 { modelToDelete = nil } })) {
@@ -415,41 +396,60 @@ struct LlamaView: View {
         .onDisappear { module.isVisible = false }
     }
 
-    /// The address with a copy button, then Open chat, the Llama app's settings, Start/Stop.
-    /// "Show in Nib" lives in Nib's Settings.
-    private var header: some View {
-        HStack(spacing: Spacing.s) {
-            Circle()
-                .fill(module.isReachable ? StatusTone.good.color : Color.white.opacity(0.25))
-                .frame(width: 7, height: 7)
+    private var stoppedHint: String {
+        if module.isAppHeldOpen { return "llama.cpp: the Llama app is open for its settings. Quit it and Nib takes over again." }
+        return module.showInNib && module.hasCommandLineTool
+            ? "llama.cpp isn't running. Start runs it in the background, without a menu bar item."
+            : "llama.cpp isn't running. Start opens the Llama app."
+    }
+
+    /// Left: llama.cpp's address with a copy button. Right: Open chat, the Llama app's
+    /// settings, and Start/Stop as the main action. "Show in Nib" lives in Nib's Settings.
+    private var topBar: some View {
+        SectionTopBar {
             if module.isReachable, let url = module.serverURL {
-                let address = "localhost:\(url.port.map(String.init) ?? "")"
-                Text(address)
-                    .font(.system(size: 12, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.9))
+                SectionState(text: "localhost:\(url.port.map(String.init) ?? "")", tone: .good)
                 CopyButton(help: "Copy \(url.absoluteString)") { module.copy(url.absoluteString) }
-                Button("Open chat") { module.openChat() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(NibColor.lilac)
-                    .help("Opens the llama.cpp chat in your browser")
             } else {
-                Text("Stopped").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.7))
+                SectionState(text: "llama.cpp stopped")
             }
-            Spacer(minLength: 0)
-            Button("Llama Settings") { module.openSettings() }
-                .buttonStyle(.glass)
-                .controlSize(.small)
+        } actions: {
+            if module.isReachable {
+                SectionButton(title: "Open chat") { module.openChat() }
+                    .help("Opens the llama.cpp chat in your browser")
+            }
+            SectionButton(title: "Llama Settings") { module.openSettings() }
                 .help("Opens the Llama app's settings. Nib takes over again when you quit the app.")
-            Button(module.isReachable ? "Stop" : (module.isStartingService ? "Starting…" : "Start")) {
+            SectionButton(title: module.isReachable ? "Stop" : (module.isStartingService ? "Starting…" : "Start"),
+                          systemImage: module.isReachable ? "stop.fill" : "play.fill",
+                          prominent: !module.isReachable) {
                 Task { module.isReachable ? await module.stopServer() : await module.startService() }
             }
-            .buttonStyle(.glass)
-            .controlSize(.small)
-            .disabled(module.isStartingService)
+            .disabled(module.isStartingService || module.isAppHeldOpen)
         }
+    }
+
+    /// A speech model Murmur runs outside llama.cpp (NeMo-Speech.cpp). Murmur starts and
+    /// stops it, so there's nothing to click here.
+    private func speechRow(_ speech: SpeechModelRun) -> some View {
+        HStack(spacing: Spacing.s) {
+            Circle()
+                .fill(speech.isReady ? StatusTone.good.color : StatusTone.busy.color)
+                .frame(width: 7, height: 7)
+            Text(speech.name).lineLimit(1).foregroundStyle(.white.opacity(0.9))
+            Text(["NeMo-Speech for Murmur", speech.footprint.map { ByteCountFormatter.string(fromByteCount: Int64(clamping: $0), countStyle: .memory) }]
+                    .compactMap { $0 }.joined(separator: " · "))
+                .foregroundStyle(.white.opacity(0.35)).lineLimit(1)
+            Spacer(minLength: 0)
+            Text(speech.isReady ? "Running" : "Loading…")
+                .foregroundStyle(speech.isReady ? Color.white.opacity(0.6) : StatusTone.busy.color)
+        }
+        .font(.system(size: 12))
         .frame(height: 28)
+        .padding(.horizontal, Spacing.s)
+        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.08)))
+        .help("Murmur runs this model for its accurate pass and stops it when it's done.")
+        .accessibilityElement(children: .combine)
     }
 
     private func row(_ model: LlamaModel) -> some View {

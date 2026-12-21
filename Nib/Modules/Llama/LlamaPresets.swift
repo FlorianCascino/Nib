@@ -80,6 +80,11 @@ nonisolated enum LlamaPresets {
     // MARK: Processes
 
     private static func llamaProcessIDs() -> [pid_t] {
+        processIDs(named: ["llama", "llama-server"])
+    }
+
+    /// Processes of this Mac whose name is one of `names` (lowercase).
+    static func processIDs(named names: Set<String>) -> [pid_t] {
         let capacity = Int(proc_listallpids(nil, 0)) + 64
         guard capacity > 64 else { return [] }
         var pids = [pid_t](repeating: 0, count: capacity)
@@ -91,7 +96,7 @@ nonisolated enum LlamaPresets {
             let length = proc_name(pid, &name, UInt32(name.count))
             guard length > 0 else { return false }
             let text = String(decoding: name.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self).lowercased()
-            return text == "llama" || text == "llama-server"
+            return names.contains(text)
         }
     }
 
