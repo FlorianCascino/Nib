@@ -46,6 +46,32 @@ import Testing
         #expect(model?.parameters == 8_030_000_000)
     }
 
+    @Test func readsContextAndMemory() {
+        let json = #"{"data":[{"id":"ggml-org/gemma-3-4b-it-GGUF:Q4_K_M","status":{"value":"loaded","args":["llama-server","-ctx","4096"]},"memory":{"status":"measured","min":{"n_ctx":4096,"devices":[{"kind":"device","model":4000000000,"context":500000000,"compute":300000000}]},"max":{"n_ctx":131072,"devices":[{"kind":"device","model":4000000000,"context":16500000000,"compute":300000000}]}}}]}"#
+        let model = LlamaServer.parseModels(Data(json.utf8)).first
+        #expect(model?.currentContext == 4096)
+        #expect(model?.memory?.estimate(context: 4096) == 4_800_000_000)
+        #expect(model?.memory?.estimate(context: 131_072) == 20_800_000_000)
+        #expect(model?.huggingFaceURL?.absoluteString == "https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF")
+        #expect(LlamaModel(id: "/Users/me/m.gguf").huggingFaceURL == nil)
+    }
+
+    @Test func contextChoicesStopAtTrainedLength() {
+        var model = LlamaModel(id: "m")
+        model.contextLength = 32_768
+        #expect(model.contextChoices == [4096, 8192, 16_384, 32_768])
+    }
+
+    @Test func presetFileGetsContextInModelSection() {
+        let ini = "version = 1\n\n[*]\nc = 8192\n\n[a/b:Q4]\nngl = 99\nc = 4096\n\n[x]\nc = 1\n"
+        let updated = LlamaPresets.settingContext(ini, model: "a/b:Q4", context: 32_768)
+        #expect(updated == "version = 1\n\n[*]\nc = 8192\n\n[a/b:Q4]\nngl = 99\nc = 32768\n\n[x]\nc = 1\n")
+        let added = LlamaPresets.settingContext("version = 1\n", model: "new", context: 8192)
+        #expect(added == "version = 1\n\n[new]\nc = 8192\n")
+        #expect(LlamaPresets.presetPath(arguments: ["llama", "serve", "--models-preset", "/x/p.ini"], environment: []) == "/x/p.ini")
+        #expect(LlamaPresets.presetPath(arguments: ["llama"], environment: ["LLAMA_ARG_MODELS_PRESET=/y.ini"]) == "/y.ini")
+    }
+
     @Test func connectionDetails() throws {
         let server = try #require(URL(string: "http://127.0.0.1:9931"))
         #expect(LlamaServer.apiBase(for: server) == "http://127.0.0.1:9931/v1")
@@ -67,6 +93,14 @@ import Testing
 }
 
 @Suite struct WebAppWatcherTests {
+    @Test func countersAndShortLabelsDontCount() {
+        #expect(WebPageReader.stableText("Thinking… 14s") == nil)
+        #expect(WebPageReader.stableText("Stop") == nil)
+        #expect(WebPageReader.stableText("Working for 1m 12s on your request now")
+                == WebPageReader.stableText("Working for 1m 13s on your request now"))
+        #expect(WebPageReader.stableText("Here is the summary of the three interviews you shared.") != nil)
+    }
+
     @Test func matchesAddressOrTitle() {
         let solaria = WatchedWebApp(name: "Solaria", match: "solaria.deloitte.it, Solaria")
         #expect(solaria.matches(title: "Chat", url: "https://solaria.deloitte.it/agents/1"))

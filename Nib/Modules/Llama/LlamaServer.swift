@@ -10,6 +10,13 @@ nonisolated struct LlamaModel: Identifiable, Equatable, Sendable {
     var contextLength: Int?
     var sizeBytes: Int64?
     var parameters: Int64?
+    /// The GGUF file, when the router says where it is.
+    var path: String?
+    /// The context size the model runs (or will run) with: `-c` in its arguments, or the
+    /// router's `context_length`.
+    var currentContext: Int?
+    /// The router's memory measurement, to estimate memory per context size.
+    var memory: LlamaMemoryProfile?
 
     var isLoaded: Bool { status == "loaded" || status == nil }
     var isLoading: Bool { status == "loading" }
@@ -22,6 +29,63 @@ nonisolated struct LlamaModel: Identifiable, Equatable, Sendable {
             name = String(name.dropLast(suffix.count))
         }
         return name
+    }
+
+    /// "ggml-org/gemma-3-12b-it-GGUF:Q4_K_M" → its page on Hugging Face. Nil for local files.
+    var huggingFaceURL: URL? {
+        let repo = id.split(separator: ":").first.map(String.init) ?? id
+        let parts = repo.split(separator: "/")
+        guard parts.count == 2, !repo.hasPrefix("/"), !repo.hasSuffix(".gguf") else { return nil }
+        return URL(string: "https://huggingface.co/\(repo)")
+    }
+
+    /// Context sizes worth offering: 4k up to what the model was trained for.
+    var contextChoices: [Int] {
+        let all = [4096, 8192, 16_384, 32_768, 65_536, 131_072, 262_144]
+        guard let trained = contextLength, trained > 0 else { return all }
+        let fitting = all.filter { $0 <= trained }
+        return fitting.isEmpty ? [trained] : fitting
+    }
+
+    /// Bytes on disk: the file itself when it can be read, else the size the server reports.
+    var diskBytes: Int64? {
+        if let path, let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+           let size = (attributes[.size] as? NSNumber)?.int64Value, size > 0 {
+            return size
+        }
+        return sizeBytes
+    }
+}
+
+/// What the router measured a model needs (weights, context and compute buffers summed
+/// over every device) at its smallest and largest context. Memory grows linearly with the
+/// context in between, so any size can be estimated.
+nonisolated struct LlamaMemoryProfile: Equatable, Sendable {
+    var minContext: Int
+    var minBytes: Int64
+    var maxContext: Int
+    var maxBytes: Int64
+
+    func estimate(context: Int) -> Int64 {
+        guard maxContext > minContext else { return max(minBytes, maxBytes) }
+        let perToken = Double(maxBytes - minBytes) / Double(maxContext - minContext)
+        return minBytes + Int64(perToken * Double(context - minContext))
+    }
+
+    static func parse(_ object: [String: Any]?) -> LlamaMemoryProfile? {
+        guard let object,
+              let low = point(object["min"] as? [String: Any]),
+              let high = point(object["max"] as? [String: Any]) else { return nil }
+        return LlamaMemoryProfile(minContext: low.context, minBytes: low.bytes, maxContext: high.context, maxBytes: high.bytes)
+    }
+
+    private static func point(_ object: [String: Any]?) -> (context: Int, bytes: Int64)? {
+        guard let object, let context = (object["n_ctx"] as? NSNumber)?.intValue,
+              let devices = object["devices"] as? [[String: Any]] else { return nil }
+        let bytes = devices.reduce(Int64(0)) { sum, device in
+            sum + ["model", "context", "compute"].reduce(Int64(0)) { $0 + ((device[$1] as? NSNumber)?.int64Value ?? 0) }
+        }
+        return bytes > 0 ? (context, bytes) : nil
     }
 }
 
@@ -99,9 +163,11 @@ nonisolated enum LlamaServer {
             guard let id = (entry["id"] as? String) ?? (entry["name"] as? String) ?? (entry["model"] as? String) else { return nil }
             var status: String?
             var failed = false
+            var arguments: [String] = []
             if let detail = entry["status"] as? [String: Any] {
                 status = detail["value"] as? String
                 failed = detail["failed"] as? Bool ?? false
+                arguments = detail["args"] as? [String] ?? []
             } else {
                 status = entry["status"] as? String
             }
@@ -111,8 +177,22 @@ nonisolated enum LlamaServer {
             }
             return LlamaModel(id: id, status: status, failed: failed,
                               contextLength: number("n_ctx_train").map { Int($0) },
-                              sizeBytes: number("size"), parameters: number("n_params"))
+                              sizeBytes: number("size"), parameters: number("n_params"),
+                              path: entry["path"] as? String,
+                              currentContext: contextArgument(arguments) ?? (entry["context_length"] as? NSNumber)?.intValue,
+                              memory: LlamaMemoryProfile.parse(entry["memory"] as? [String: Any]))
         }
+    }
+
+    /// The value of `-c`, `-ctx` or `--ctx-size` in a model's arguments.
+    static func contextArgument(_ arguments: [String]) -> Int? {
+        for (index, argument) in arguments.enumerated() {
+            if ["-c", "-ctx", "--ctx-size"].contains(argument), index + 1 < arguments.count {
+                return Int(arguments[index + 1])
+            }
+            if argument.hasPrefix("--ctx-size=") { return Int(argument.dropFirst("--ctx-size=".count)) }
+        }
+        return nil
     }
 
     /// What another program needs to talk to a model: the OpenAI-compatible base address,
@@ -138,15 +218,36 @@ nonisolated enum LlamaServer {
         try await post("models/unload", ["model": model], at: base)
     }
 
-    private static func post(_ path: String, _ body: [String: String], at base: URL) async throws {
-        var request = URLRequest(url: base.appending(path: path))
+    /// Unloads and waits until the model's process has ended, so a reload right after fits.
+    static func unloadAndWait(_ model: String, at base: URL) async throws {
+        try await post("models/unload", ["model": model], at: base, query: [URLQueryItem(name: "wait", value: "1")])
+    }
+
+    /// Deletes a downloaded model from the llama.cpp cache (not models from a preset file).
+    static func delete(_ model: String, at base: URL) async throws {
+        var request = URLRequest(url: base.appending(path: "models").appending(queryItems: [URLQueryItem(name: "model", value: model)]))
+        request.httpMethod = "DELETE"
+        request.timeoutInterval = 60
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status < 400 else { throw LlamaServerError(message: errorMessage(data) ?? "HTTP \(status)") }
+    }
+
+    static func errorMessage(_ data: Data) -> String? {
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return ((object?["error"] as? [String: Any])?["message"] as? String) ?? (object?["error"] as? String)
+    }
+
+    private static func post(_ path: String, _ body: [String: String], at base: URL, query: [URLQueryItem] = []) async throws {
+        let url = base.appending(path: path)
+        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        request.timeoutInterval = 30
-        let (_, response) = try await session.data(for: request)
+        request.timeoutInterval = 60
+        let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status < 400 else { throw URLError(.badServerResponse) }
+        guard status < 400 else { throw LlamaServerError(message: errorMessage(data) ?? "HTTP \(status)") }
     }
 
     /// Runs `llama service start|stop` and returns its output.
@@ -171,4 +272,9 @@ nonisolated enum LlamaServer {
         process.waitUntilExit()
         return (try? String(contentsOf: log, encoding: .utf8)) ?? ""
     }
+}
+
+nonisolated struct LlamaServerError: LocalizedError {
+    var message: String
+    var errorDescription: String? { message }
 }

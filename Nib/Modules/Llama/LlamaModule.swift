@@ -258,6 +258,54 @@ final class LlamaModule: AssistantModule {
         await refresh()
     }
 
+    /// Runs the model with another context size from now on: writes it in llama.cpp's
+    /// preset file and reloads the model when it's loaded.
+    func setContext(_ context: Int, for model: LlamaModel) async {
+        guard let serverURL else { return }
+        guard let file = await Task.detached(operation: { LlamaPresets.runningPresetFile() }).value else {
+            lastError = "This llama.cpp runs without a preset file, so the context size can only be changed in the Llama app's model settings."
+            return
+        }
+        busyModels.insert(model.id)
+        defer { busyModels.remove(model.id) }
+        do {
+            try LlamaPresets.setContext(context, for: model.id, in: file)
+            if model.status == "loaded" {
+                try await LlamaServer.unloadAndWait(model.id, at: serverURL)
+                try await LlamaServer.load(model.id, at: serverURL)
+            }
+            lastError = nil
+        } catch {
+            lastError = "Couldn't change the context size: \(error.localizedDescription)"
+        }
+        await refresh()
+        if let updated = models.first(where: { $0.id == model.id }), updated.status == "loaded",
+           let now = updated.currentContext, now != context {
+            lastError = "Saved \(context / 1024)k for \(model.shortName); llama.cpp still runs it at \(now / 1024)k. It applies after the service restarts."
+        }
+    }
+
+    /// Removes a downloaded model from disk (through llama.cpp, which knows its files).
+    func delete(_ model: LlamaModel) async {
+        guard let serverURL else { return }
+        busyModels.insert(model.id)
+        defer { busyModels.remove(model.id) }
+        do {
+            if model.status == "loaded" { try await LlamaServer.unloadAndWait(model.id, at: serverURL) }
+            try await LlamaServer.delete(model.id, at: serverURL)
+            if expandedModel == model.id { expandedModel = nil }
+            lastError = nil
+        } catch {
+            lastError = "Couldn't delete \(model.shortName): \(error.localizedDescription)"
+        }
+        await refresh()
+    }
+
+    func openHuggingFace(_ model: LlamaModel) {
+        guard let url = model.huggingFaceURL else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     // MARK: AssistantModule
 
     var panelView: AnyView { AnyView(LlamaView(module: self)) }
@@ -298,6 +346,9 @@ final class LlamaModule: AssistantModule {
 struct LlamaView: View {
     let module: LlamaModule
 
+    @State private var hoveredModel: String?
+    @State private var modelToDelete: LlamaModel?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             header
@@ -327,6 +378,22 @@ struct LlamaView: View {
                             ? "Start runs it in the background, without a menu bar item."
                             : "Start opens the Llama app."))
                         .font(.caption).foregroundStyle(.white.opacity(0.55))
+                    if !module.isAppHeldOpen {
+                        Button {
+                            Task { await module.startService() }
+                        } label: {
+                            Label(module.isStartingService ? "Starting…" : "Start llama.cpp", systemImage: "play.fill")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 26)
+                                .background(Capsule().fill(NibColor.lilacShade))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(module.isStartingService)
+                        .padding(.top, 6)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -335,6 +402,15 @@ struct LlamaView: View {
         .padding(.top, 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeOut(duration: 0.18), value: module.expandedModel)
+        .confirmationDialog("Delete \(modelToDelete?.shortName ?? "model")?",
+                            isPresented: Binding(get: { modelToDelete != nil }, set: { if !$0 { modelToDelete = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let model = modelToDelete { Task { await module.delete(model) } }
+                modelToDelete = nil
+            }
+        } message: {
+            Text("Its files are removed from this Mac\(modelToDelete?.diskBytes.map { " (\(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)))" } ?? ""). You can download it again later in the Llama app.")
+        }
         .onAppear { module.isVisible = true }
         .onDisappear { module.isVisible = false }
     }
@@ -386,6 +462,19 @@ struct LlamaView: View {
                     .frame(width: 7, height: 7)
                 Text(model.shortName).lineLimit(1).foregroundStyle(.white.opacity(0.9))
                     .help(model.id)
+                if model.huggingFaceURL != nil, hoveredModel == model.id || expanded {
+                    Button { module.openHuggingFace(model) } label: {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .frame(width: 16, height: 16)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(NibColor.lilac)
+                    .help("Open on Hugging Face")
+                    .accessibilityLabel("Open \(model.shortName) on Hugging Face")
+                    .transition(.opacity)
+                }
                 if let facts = facts(model) {
                     Text(facts).foregroundStyle(.white.opacity(0.35)).lineLimit(1)
                 }
@@ -418,6 +507,7 @@ struct LlamaView: View {
             .frame(height: 28)
             if expanded, let server = module.serverURL {
                 VStack(alignment: .leading, spacing: 3) {
+                    if model.status != nil { contextRow(model, busy: busy) }
                     detail("Model ID", model.id)
                     detail("API base", LlamaServer.apiBase(for: server))
                     detail("Chat endpoint", LlamaServer.chatEndpoint(for: server))
@@ -433,6 +523,21 @@ struct LlamaView: View {
                     }
                     .font(.system(size: 11))
                     .padding(.top, 2)
+                    if model.status != nil {
+                        HStack {
+                            Spacer(minLength: 0)
+                            Button(role: .destructive) { modelToDelete = model } label: {
+                                Label("Delete\(model.diskBytes.map { " · \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file))" } ?? "")",
+                                      systemImage: "trash")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Color.red.opacity(0.85))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                            .help("Removes the model's files from this Mac")
+                        }
+                        .padding(.top, 4)
+                    }
                 }
                 .padding(.leading, 15)
                 .padding(.bottom, 8)
@@ -442,6 +547,56 @@ struct LlamaView: View {
         .font(.system(size: 12))
         .padding(.horizontal, Spacing.s)
         .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(model.status == "loaded" || expanded ? 0.08 : 0.035)))
+        .onHover { hovering in
+            if hovering { hoveredModel = model.id } else if hoveredModel == model.id { hoveredModel = nil }
+        }
+        .animation(.easeOut(duration: 0.12), value: hoveredModel == model.id)
+    }
+
+    /// Context length with the memory it takes, like the Llama app's model menu.
+    private func contextRow(_ model: LlamaModel, busy: Bool) -> some View {
+        HStack(spacing: Spacing.s) {
+            Text("Context")
+                .foregroundStyle(.white.opacity(0.45))
+                .frame(width: 88, alignment: .leading)
+            Menu {
+                ForEach(model.contextChoices, id: \.self) { context in
+                    Button {
+                        Task { await module.setContext(context, for: model) }
+                    } label: {
+                        let title = contextTitle(context, model)
+                        if context == model.currentContext { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(model.currentContext.map { contextTitle($0, model) } ?? "Default")
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.08)))
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .disabled(busy)
+            .help(model.status == "loaded" ? "Reloads the model with this context size" : "Used the next time the model loads")
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 11))
+        .frame(height: 22)
+    }
+
+    /// "32k · 14.2 GB" (the estimate needs the router's memory measurement).
+    private func contextTitle(_ context: Int, _ model: LlamaModel) -> String {
+        let size = context >= 1024 ? "\(context / 1024)k" : "\(context)"
+        guard let memory = model.memory else { return size }
+        return "\(size) · \(ByteCountFormatter.string(fromByteCount: memory.estimate(context: context), countStyle: .memory))"
     }
 
     /// One line of connection info, copied with a click.
