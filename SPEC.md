@@ -464,6 +464,18 @@ Supersedes T29's dynamic height: Florian prefers one panel size for every sectio
 
 **T43. One layout for every section.** `SectionTopBar` (Nib/DesignSystem/SectionChrome.swift): the state on the left (dot and a few words, or the search field or page tabs), the actions on the right: icon tools, then buttons that open something, then the main action in lilac. Notes and errors on one line under it. No buttons along the bottom. Every section uses it.
 
+### Milestone P: Project Office (0.10.0)
+
+Project Office is Florian's local web app and MCP server: a library of AI agents and skills, plus workflows per project. Nib turns its background server on and off and shows what needs him; managing projects stays in the browser. Module `Nib/Modules/ProjectOffice/`, id `projectOffice`, symbol `briefcase`, after Local models.
+
+**T44. Finding and controlling the server.** Read `~/Library/Application Support/Project Office/service.json` (missing: "Open the Project Office app once, so Nib can find it."). Start, stop and status run `node <cli> <command> --json` as an argument array, off the main actor, output to a temporary file; the last output line is a JSON object, and its `error` is shown as is. `GET /api/v1/health` counts only with `app == "project-office"`. Poll every 3 s while visible or acting, otherwise every 12 s.
+
+**T45. Panel.** Top bar: Off / Starting… / Running / "Working: <project>, n of m" / Waiting for you; Start when off; Stop icon (confirm only during an active run) and Open when running. A waiting step shows project, title, two lines of note, Approve, Request changes (optional note) and a canvas link; buttons disabled while sending, never automatic. Below: library search (favorites when empty, 200 ms debounce, newest search wins; click copies the full text with "Copied", star on hover) and projects (active first, progress, click opens, context menu Copy run command / Copy MCP address). Off: one calm line. Hover highlights match their click areas.
+
+**T46. Notch and events.** Attention for a waiting approval, critical for a failed step in an active run, busy/working while a step is in progress and updated in the last 30 minutes; nothing when it merely runs. `.needsAttention` once per project + run + step + since, `.taskFinished` when a known run finishes, nothing for what existed at the first poll, `.activityChanged(source: "projectOffice")` on changes and false in stop().
+
+**T47. Settings.** "Start Project Office when Nib starts" (off by default), address with copy, version, Show Log in Finder. Turning the section off or quitting Nib leaves the server running.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?
