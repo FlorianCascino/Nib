@@ -1,8 +1,11 @@
 name: Build
 
-# Every push to main builds Nib.app and, when VERSION is new, publishes Nib-<version>.zip in a
-# GitHub Release "v<version>".
-# Pushes to claude/* branches only build and test (no release), to check a change first.
+# Every push builds Nib.app and runs the tests; a push to main also publishes
+# Nib-<version>.zip in a GitHub Release "v<version>" when VERSION is new.
+#
+# The same work runs on two kinds of Mac (Apple silicon and Intel), because GitHub sometimes
+# has no machine of one kind free and then cancels the job. One of the two is enough: both
+# make the same universal app, and whichever is first on main publishes it.
 on:
   push:
     branches: [main, "claude/**"]
@@ -17,7 +20,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,10 +38,13 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: ./build-app.sh
 
+      - name: Test
+        run: swift test
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Nib-build-${{ github.run_number }}
+          name: Nib-build-${{ github.run_number }}-${{ matrix.runner }}
           path: dist/Nib-*.zip
 
       # One release per version: bump VERSION to publish. A push to main without a bump
@@ -53,11 +63,4 @@ jobs:
           gh release create "v$V" "dist/Nib-$V.zip" "dist/Nib-build-$N.zip" \
             --title "Nib $V" \
             --notes "$(git log -1 --format='%s%n%n%b')" \
-            --target "$GITHUB_SHA"
-
-  test:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - name: Test
-        run: swift test
+            --target "$GITHUB_SHA" || gh release view "v$V" # the other Mac was first
