@@ -54,6 +54,7 @@ final class AppModel {
             SystemStatsModule(),
             MurmurModule(),
             LlamaModule(),
+            ProjectOfficeModule(),
             ClaudeUsageModule(),
             AlertsModule(),
             KeepAwakeModule(),
