@@ -53,7 +53,6 @@ final class AppModel {
             FocusTimerModule(),
             SystemStatsModule(),
             MurmurModule(),
-            LlamaModule(),
             ProjectOfficeModule(),
             ClaudeUsageModule(),
             AlertsModule(),

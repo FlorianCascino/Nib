@@ -72,6 +72,13 @@ import Testing
         #expect(LlamaPresets.presetPath(arguments: ["llama"], environment: ["LLAMA_ARG_MODELS_PRESET=/y.ini"]) == "/y.ini")
     }
 
+    @Test func readsMemoryInUseOfALoadedModel() {
+        let json = #"{"data":[{"id":"m","status":{"value":"loaded","args":["-c","8192"]},"memory":{"min":{"n_ctx":4096,"devices":[{"model":1000,"context":100,"compute":10}]},"max":{"n_ctx":8192,"devices":[{"model":1000,"context":200,"compute":10}]},"effective":{"n_ctx":8192,"devices":[{"model":1000,"context":250,"compute":10}]}}},{"id":"s","status":{"value":"sleeping"}},{"id":"u","status":{"value":"unloaded"}}]}"#
+        let models = LlamaServer.parseModels(Data(json.utf8))
+        #expect(models[0].memoryInUse == 1260)
+        #expect(models[1].isRunning && !models[2].isRunning)
+    }
+
     @Test func readsTheSpeechServerCommandLine() {
         let arguments = ["nemo-speech", "serve", "--asr-model", "/x/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-Q4_K_M.gguf", "--port", "9941"]
         #expect(SpeechServer.value(after: "--port", in: arguments) == "9941")

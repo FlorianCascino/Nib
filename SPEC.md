@@ -476,6 +476,10 @@ Project Office is Florian's local web app and MCP server: a library of AI agents
 
 **T47. Settings.** "Start Project Office when Nib starts" (off by default), address with copy, version, Show Log in Finder. Turning the section off or quitting Nib leaves the server running.
 
+### Milestone Q: Server room (0.11.0)
+
+**T48. Server room.** System and Local models become one monitoring section, "Server room" (id `systemStats`, symbol `server.rack`). Models are loaded in the Llama app again, so Nib no longer quits it, runs `llama service`, loads, unloads, deletes or changes context (the first start of 0.11 opens the Llama app once if Nib had taken it over). The system information stays as it was; the watched-process list and its setting are gone, and that space shows the running local models as cards: llama.cpp models (loaded, loading, sleeping) with memory in use, context and size, and Murmur's NeMo-Speech model. "Open Llama" in the top bar. The notch shows a running model (coloured by memory pressure), else the pressure dot.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?
