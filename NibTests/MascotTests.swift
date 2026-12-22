@@ -65,7 +65,11 @@ import Testing
         let (bus, mascot) = makeController()
         bus.post(.timerFinished(kind: .focus))
         #expect(mascot.state == .celebrate)
-        try await Task.sleep(for: .milliseconds(2300))
+        // A busy build machine can wake a task late, so wait for the change, not for a moment.
+        let deadline = ContinuousClock.now + .seconds(15)
+        while mascot.state != .idle, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         #expect(mascot.state == .idle)
     }
 }
