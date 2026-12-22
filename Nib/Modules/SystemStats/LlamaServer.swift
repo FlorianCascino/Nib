@@ -17,6 +17,17 @@ nonisolated struct LlamaModel: Identifiable, Equatable, Sendable {
     var currentContext: Int?
     /// The router's memory measurement, to estimate memory per context size.
     var memory: LlamaMemoryProfile?
+    /// What the loaded model takes now (weights, context, compute), when the router measured it.
+    var effectiveMemory: Int64?
+
+    var isSleeping: Bool { status == "sleeping" }
+    /// Loaded, loading or sleeping: it has a process.
+    var isRunning: Bool { isLoaded || isLoading || isSleeping }
+
+    /// Memory now, or the estimate for its context size.
+    var memoryInUse: Int64? {
+        effectiveMemory ?? currentContext.flatMap { context in memory?.estimate(context: context) }
+    }
 
     var isLoaded: Bool { status == "loaded" || status == nil }
     var isLoading: Bool { status == "loading" }
@@ -77,6 +88,11 @@ nonisolated struct LlamaMemoryProfile: Equatable, Sendable {
               let low = point(object["min"] as? [String: Any]),
               let high = point(object["max"] as? [String: Any]) else { return nil }
         return LlamaMemoryProfile(minContext: low.context, minBytes: low.bytes, maxContext: high.context, maxBytes: high.bytes)
+    }
+
+    /// The `effective` measurement of a loaded model, summed over devices.
+    static func effectiveBytes(_ object: [String: Any]?) -> Int64? {
+        point(object?["effective"] as? [String: Any])?.bytes
     }
 
     private static func point(_ object: [String: Any]?) -> (context: Int, bytes: Int64)? {
@@ -180,7 +196,8 @@ nonisolated enum LlamaServer {
                               sizeBytes: number("size"), parameters: number("n_params"),
                               path: entry["path"] as? String,
                               currentContext: contextArgument(arguments) ?? (entry["context_length"] as? NSNumber)?.intValue,
-                              memory: LlamaMemoryProfile.parse(entry["memory"] as? [String: Any]))
+                              memory: LlamaMemoryProfile.parse(entry["memory"] as? [String: Any]),
+                              effectiveMemory: LlamaMemoryProfile.effectiveBytes(entry["memory"] as? [String: Any]))
         }
     }
 

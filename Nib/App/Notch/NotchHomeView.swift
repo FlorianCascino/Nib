@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The overview you get by clicking Nib: no section of its own, but every section, what
-/// is on, and the things that belong to Nib himself (keep awake, settings, updates, quit).
+/// The overview you get by clicking Nib: no section of its own, but every section (also
+/// the ones you left out of the section bar), what is on, and the things that belong to Nib himself (keep awake, settings, updates, quit).
 struct NotchHomeView: View {
     let controller: NotchController
 
@@ -10,38 +10,28 @@ struct NotchHomeView: View {
 
     var body: some View {
         let model = controller.model
-        let modules = model.registry.enabledModules
+        let hidden = model.registry.hiddenModules
         VStack(alignment: .leading, spacing: Spacing.m) {
-            LazyVGrid(columns: columns, spacing: Spacing.s) {
-                ForEach(modules, id: \.id) { module in
-                    let tone = module.notchStatus.map(\.tone).max()
-                    Button {
-                        controller.selectedSection = module.id
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Image(systemName: module.systemImage)
-                                    .font(.system(size: 14, weight: .medium))
-                                Spacer(minLength: 0)
-                                if let tone {
-                                    Circle().fill(tone.color).frame(width: 6, height: 6)
-                                }
-                            }
-                            Text(module.title)
-                                .font(.system(size: 12, weight: .medium))
-                                .lineLimit(1)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    LazyVGrid(columns: columns, spacing: Spacing.s) {
+                        ForEach(model.registry.enabledModules, id: \.id) { module in
+                            SectionTile(module: module) { controller.show(section: module.id) }
                         }
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.white.opacity(0.06)))
-                        .contentShape(RoundedRectangle(cornerRadius: Radius.card))
                     }
-                    .buttonStyle(.plain)
-                    .help("Open \(module.title)")
+                    if !hidden.isEmpty {
+                        Text("Not in the bar")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.45))
+                            .padding(.top, Spacing.xs)
+                        LazyVGrid(columns: columns, spacing: Spacing.s) {
+                            ForEach(hidden, id: \.id) { module in
+                                SectionTile(module: module, compact: true) { controller.show(section: module.id) }
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(minLength: 0)
             HStack(spacing: Spacing.s) {
                 if let awake = model.registry.module(withID: "keepAwake") as? KeepAwakeModule {
                     HomeAction(title: awake.isOn ? "Keeping awake" : "Keep awake",
@@ -70,6 +60,52 @@ struct NotchHomeView: View {
             }
         }
         .padding(.horizontal, Spacing.l)
+    }
+}
+
+/// One section in the overview. Sections that aren't in the bar get a smaller tile.
+private struct SectionTile: View {
+    let module: any AssistantModule
+    var compact = false
+    let action: () -> Void
+
+    var body: some View {
+        let layout = compact ? AnyLayout(HStackLayout(spacing: Spacing.s))
+                             : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        Button(action: action) {
+            layout {
+                HStack {
+                    Image(systemName: module.systemImage)
+                        .font(.system(size: compact ? 12 : 14, weight: .medium))
+                    if !compact {
+                        Spacer(minLength: 0)
+                        dot
+                    }
+                }
+                Text(module.title)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                if compact {
+                    Spacer(minLength: 0)
+                    if module.isBusy { dot }
+                }
+            }
+            .foregroundStyle(.white.opacity(compact ? 0.65 : 0.85))
+            .padding(.horizontal, 10)
+            .padding(.vertical, compact ? 8 : 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.white.opacity(compact ? 0.04 : 0.06)))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.card))
+        }
+        .buttonStyle(.plain)
+        .help("Open \(module.title)")
+    }
+
+    @ViewBuilder
+    private var dot: some View {
+        if let tone = module.notchStatus.map(\.tone).max() {
+            Circle().fill(tone.color).frame(width: 6, height: 6)
+        }
     }
 }
 

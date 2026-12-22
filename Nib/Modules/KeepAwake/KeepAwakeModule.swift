@@ -29,6 +29,8 @@ final class KeepAwakeModule: AssistantModule {
         turnOff()
     }
 
+    var isBusy: Bool { isOn }
+
     func turnOn(for duration: Duration? = nil) {
         offTask?.cancel()
         offTask = nil

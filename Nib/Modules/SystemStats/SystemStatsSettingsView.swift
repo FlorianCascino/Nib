@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SystemStatsSettingsView: View {
     @Bindable var module: SystemStatsModule
-    @State private var patternsText = ""
 
     var body: some View {
         Form {
@@ -12,30 +11,12 @@ Text("Amber when memory pressure is elevated, red when critical; no dot while it
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Section("Processes to watch") {
-                TextField("Names", text: $patternsText, prompt: Text("llama-server, llama-cli, llama-*"))
-                    .onSubmit(savePatterns)
-                Text("Comma-separated process names. End with * to match a prefix.")
+            Section("Local models") {
+                Text("Load and unload models in the Llama app. The Server room shows what runs: llama.cpp models from the Llama app and the speech model Murmur uses.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("Reset to llama.cpp defaults") {
-                    patternsText = ProcessMatcher.defaultPatterns.joined(separator: ", ")
-                    savePatterns()
-                }
             }
         }
         .formStyle(.grouped)
-        .onAppear {
-            patternsText = (module.sampler?.processPatterns ?? ProcessMatcher.defaultPatterns).joined(separator: ", ")
-        }
-        .onDisappear(perform: savePatterns)
-    }
-
-    private func savePatterns() {
-        let patterns = patternsText
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        module.sampler?.processPatterns = patterns
     }
 }

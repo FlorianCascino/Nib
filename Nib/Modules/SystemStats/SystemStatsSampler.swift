@@ -129,20 +129,6 @@ final class SystemStatsSampler {
             )
         }
 
-        let readings = SystemReader.processes(matching: processPatterns)
-        var times: [Int32: (cpuTime: UInt64, at: Date)] = [:]
-        processes = readings.map { reading in
-            var cpuShare: Double?
-            if let previous = lastProcessTimes[reading.pid] {
-                let elapsed = now.timeIntervalSince(previous.at)
-                if elapsed > 0, reading.cpuTime >= previous.cpuTime {
-                    cpuShare = Double(reading.cpuTime - previous.cpuTime) / 1e9 / elapsed
-                }
-            }
-            times[reading.pid] = (reading.cpuTime, now)
-            return WatchedProcess(pid: reading.pid, name: reading.name, footprint: reading.footprint, cpu: cpuShare)
-        }
-        lastProcessTimes = times
         disk = SystemReader.disk()
         topApps = Self.appsByMemory(limit: 7)
     }

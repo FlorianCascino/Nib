@@ -476,6 +476,16 @@ Project Office is Florian's local web app and MCP server: a library of AI agents
 
 **T47. Settings.** "Start Project Office when Nib starts" (off by default), address with copy, version, Show Log in Finder. Turning the section off or quitting Nib leaves the server running.
 
+### Milestone Q: Server room (0.11.0)
+
+**T48. Server room.** System and Local models become one monitoring section, "Server room" (id `systemStats`, symbol `server.rack`). Models are loaded in the Llama app again, so Nib no longer quits it, runs `llama service`, loads, unloads, deletes or changes context (the first start of 0.11 opens the Llama app once if Nib had taken it over). The system information stays as it was; the watched-process list and its setting are gone, and that space shows the running local models as cards: llama.cpp models (loaded, loading, sleeping) with memory in use, context and size, and Murmur's NeMo-Speech model. "Open Llama" in the top bar. The notch shows a running model (coloured by memory pressure), else the pressure dot.
+
+**T49. Hidden sections in the overview.** The section bar shows only the sections that are on. Clicking Nib shows those as before, and under "Not in the bar" the hidden ones as smaller tiles. Clicking one opens it right away without turning it on: `ModuleRegistry.borrow` starts the module, and when the panel closes it stops again, unless something you started in it is still going (`AssistantModule.isBusy`: a timer, keep awake, a watched process). Such a busy one shows its status at the notch.
+
+**T50. Open or remove a notification.** Hovering a notification shows two buttons, "Open <app>" and "Remove": on the line under the notch (which stays while the pointer is on it), on a row in Alerts, and as actions on the macOS notification. Open goes to the app it came from (`NoticeOrigin`): the terminal or editor that Claude Code or Codex runs in, GroundUp, the browser window of a web app, the app of a watched process, Project Office's page. Without a known app only Remove shows. Scripts can name one with `--app <bundle id>`.
+
+**T51. Builds on two kinds of Mac.** The workflow builds, tests and publishes on both an Apple silicon and an Intel runner, since GitHub cancels jobs when it has no free machine of one kind. Either is enough.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?

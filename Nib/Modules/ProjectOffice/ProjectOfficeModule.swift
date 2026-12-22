@@ -99,10 +99,11 @@ final class ProjectOfficeModule: AssistantModule {
         do {
             let fresh = try await ProjectOfficeClient.overview(service.url)
             if fresh != overview { overview = fresh }
+            let origin = NoticeOrigin(name: "Project Office", place: .page(service.url))
             for notice in tracker.update(with: fresh) {
                 switch notice {
-                case .waiting(let title, let detail): events?.post(.needsAttention(title: title, detail: detail))
-                case .finished(let title, let detail): events?.post(.taskFinished(title: title, detail: detail))
+                case .waiting(let title, let detail): events?.post(.needsAttention(title: title, detail: detail, notice: Notice(origin: origin)))
+                case .finished(let title, let detail): events?.post(.taskFinished(title: title, detail: detail, notice: Notice(origin: origin)))
                 }
             }
         } catch {

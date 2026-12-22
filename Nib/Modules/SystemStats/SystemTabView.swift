@@ -1,11 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// The System section, compact enough to read at a glance. Sampling runs only while it's
-/// on screen.
+/// The Server room, compact enough to read at a glance: how the Mac holds up and which
+/// local models run on it. Sampling runs only while it's on screen.
 struct SystemTabView: View {
     let sampler: SystemStatsSampler
     let cleaner: CacheCleaner
+    let models: LocalModelsMonitor
 
     enum Page: String, CaseIterable, Identifiable {
         case overview = "Overview", apps = "Apps", cleanUp = "Clean up"
@@ -29,8 +30,12 @@ struct SystemTabView: View {
         .onAppear {
             sampler.isLive = true
             sampler.sampleNow()
+            models.isVisible = true
         }
-        .onDisappear { sampler.isLive = false }
+        .onDisappear {
+            sampler.isLive = false
+            models.isVisible = false
+        }
     }
 
     private var pagePicker: some View {
@@ -54,6 +59,10 @@ struct SystemTabView: View {
                 }
             }
         } actions: {
+            if page == .overview, models.isLlamaAppInstalled {
+                SectionButton(title: "Open Llama") { models.openLlamaApp() }
+                    .help("Load and unload models in the Llama app")
+            }
             if page == .cleanUp {
                 SectionButton(title: "Measure again") { Task { await cleaner.scan() } }
                     .disabled(cleaner.isScanning)
@@ -86,7 +95,7 @@ struct SystemTabView: View {
                 figure("Thermal", snapshot?.thermal.title ?? "–",
                        warn: !(snapshot.map { $0.thermal == .nominal || $0.thermal == .fair } ?? true))
             }
-            processes
+            LocalModelsOverview(models: models)
         }
     }
 
@@ -277,35 +286,6 @@ struct SystemTabView: View {
         .tile()
         .accessibilityElement(children: .combine)
     }
-
-    @ViewBuilder
-    private var processes: some View {
-        if sampler.processes.isEmpty {
-            Text("No local model running (llama.cpp or NeMo-Speech).")
-                .font(.caption).foregroundStyle(.white.opacity(0.45))
-                .padding(.horizontal, 2)
-        } else {
-            VStack(spacing: 2) {
-                ForEach(sampler.processes) { process in
-                    HStack(spacing: Spacing.s) {
-                        Circle().fill(StatusTone.good.color).frame(width: 6, height: 6)
-                        Text(process.name).lineLimit(1).foregroundStyle(.white.opacity(0.85))
-                        Text("pid \(process.pid)").foregroundStyle(.white.opacity(0.35))
-                        Spacer(minLength: 0)
-                        Text(process.cpu.map { "CPU \(Int(($0 * 100).rounded()))%" } ?? "")
-                            .foregroundStyle(.white.opacity(0.55))
-                        Text(process.footprint.byteString).foregroundStyle(.white)
-                    }
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .padding(.horizontal, Spacing.s)
-                    .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.05)))
-                    .accessibilityElement(children: .combine)
-                }
-            }
-        }
-    }
 }
 
 private extension View {
@@ -368,5 +348,108 @@ private struct PressureHistoryView: View {
     private var summary: String {
         guard let worst = samples.map(\.level).max() else { return "No data yet" }
         return "Highest level in the last 30 minutes: \(worst.title)"
+    }
+}
+
+/// The local models running now, as cards: llama.cpp models from the Llama app, and the
+/// speech model Murmur runs with NeMo-Speech. Nothing to click: loading happens in the
+/// Llama app.
+private struct LocalModelsOverview: View {
+    let models: LocalModelsMonitor
+
+    private let columns = [GridItem(.flexible(), spacing: Spacing.s), GridItem(.flexible(), spacing: Spacing.s)]
+
+    var body: some View {
+        let running = models.runningModels
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: Spacing.s) {
+                Text("Local models").font(.caption).foregroundStyle(.white.opacity(0.55))
+                Spacer(minLength: 0)
+                Text(summary).font(.caption).foregroundStyle(.white.opacity(0.4)).lineLimit(1)
+            }
+            if running.isEmpty && models.speech == nil {
+                Text(models.isReachable
+                     ? "No model loaded. Load one in the Llama app."
+                     : "llama.cpp isn't running. Open the Llama app to load a model.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.45))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .tile()
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s) {
+                        if let speech = models.speech { speechCard(speech) }
+                        ForEach(running) { card($0) }
+                    }
+                }
+                .scrollIndicators(.never)
+            }
+        }
+    }
+
+    /// "localhost:9931 · 12 models" or "llama.cpp off".
+    private var summary: String {
+        guard models.isReachable, let url = models.serverURL else { return "llama.cpp off" }
+        let count = models.models.count
+        return "localhost:\(url.port.map(String.init) ?? "") · \(count) \(count == 1 ? "model" : "models") in the Llama app"
+    }
+
+    private func card(_ model: LlamaModel) -> some View {
+        let (label, tone): (String, StatusTone?) = model.isLoading ? ("Loading…", .busy)
+            : model.isSleeping ? ("Sleeping", nil) : ("Running", .good)
+        return ModelCard(
+            name: model.shortName,
+            tone: tone, state: label,
+            memory: model.memoryInUse.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .memory) },
+            facts: [
+                "Llama app",
+                model.currentContext.map { "\($0 / 1024)k context" },
+                model.parameters.flatMap { $0 > 0 ? String(format: $0 >= 1_000_000_000 ? "%.0fB" : "%.0fM", Double($0) / ($0 >= 1_000_000_000 ? 1e9 : 1e6)) : nil },
+            ].compactMap { $0 }.joined(separator: " · "),
+            help: model.id)
+    }
+
+    private func speechCard(_ speech: SpeechModelRun) -> some View {
+        ModelCard(
+            name: speech.name,
+            tone: speech.isReady ? .good : .busy, state: speech.isReady ? "Running" : "Loading…",
+            memory: speech.footprint.map { ByteCountFormatter.string(fromByteCount: Int64(clamping: $0), countStyle: .memory) },
+            facts: "NeMo-Speech for Murmur",
+            help: "Murmur runs this model for its accurate pass and stops it when it's done.")
+    }
+}
+
+private struct ModelCard: View {
+    let name: String
+    let tone: StatusTone?
+    let state: String
+    let memory: String?
+    let facts: String
+    let help: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Circle().fill(tone?.color ?? Color.white.opacity(0.3)).frame(width: 7, height: 7)
+                Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if let memory {
+                    Text(memory).font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(.white)
+                }
+            }
+            HStack(spacing: 6) {
+                Text(facts).lineLimit(1).foregroundStyle(.white.opacity(0.45))
+                Spacer(minLength: 0)
+                Text(state).foregroundStyle(tone == .busy ? StatusTone.busy.color : Color.white.opacity(0.55))
+            }
+            .font(.system(size: 11))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.white.opacity(0.06)))
+        .help(help)
+        .accessibilityElement(children: .combine)
     }
 }

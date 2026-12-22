@@ -46,7 +46,9 @@ struct AlertsView: View {
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(module.alerts) { alert in
-                            AlertRow(alert: alert)
+                            AlertRow(alert: alert,
+                                     open: { module.open(alert.id) },
+                                     remove: { module.remove(alert.id) })
                         }
                     }
                 }
@@ -119,9 +121,14 @@ struct AlertsView: View {
 
 private struct AlertRow: View {
     let alert: NibAlert
+    let open: () -> Void
+    let remove: () -> Void
 
+    @State private var isHovered = false
+
+    /// On hover the time makes room for the two things you can do with an alert.
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+        HStack(spacing: Spacing.s) {
             Circle()
                 .fill(alert.kind == .attention ? StatusTone.attention.color : StatusTone.good.color)
                 .frame(width: 7, height: 7)
@@ -132,14 +139,23 @@ private struct AlertRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Text(alert.date, style: .relative)
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.4))
+            if isHovered {
+                NoticeButtons(origin: alert.origin, open: open, remove: remove)
+            } else {
+                Text(alert.date, style: .relative)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
         }
+        .frame(minHeight: 22)
         .padding(.vertical, 5)
         .padding(.horizontal, Spacing.s)
         .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(alert.seen ? 0.03 : 0.08)))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
         .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Remove", remove)
+        .accessibilityAction(named: "Open app") { if alert.origin != nil { open() } }
     }
 }
 
@@ -198,7 +214,7 @@ struct AlertsSettingsView: View {
                 Text("/Applications/Nib.app/Contents/MacOS/Nib --notify \"Export finished\"")
                     .font(.system(.body, design: .monospaced))
                     .textSelection(.enabled)
-                Text("Add --event attention for something that needs you.")
+                Text("Add --event attention for something that needs you. Open goes to the app that ran the command; add --app with a bundle identifier for another one.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

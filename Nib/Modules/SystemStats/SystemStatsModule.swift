@@ -1,18 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// System stats for running local models (llama.cpp): display only, no alerts.
+/// The Server room: how the Mac holds up and which local models run on it (the Llama
+/// app's llama.cpp, Murmur's NeMo-Speech). Display only: models are loaded in the Llama app.
 @MainActor
 @Observable
 final class SystemStatsModule: AssistantModule {
     static let showDotKey = "stats.showDot"
 
     let id = "systemStats"
-    let title = "System"
-    let systemImage = "memorychip"
+    let title = "Server room"
+    let systemImage = "server.rack"
 
     private(set) var sampler: SystemStatsSampler?
     let cleaner = CacheCleaner()
+    let models = LocalModelsMonitor()
     var showDot: Bool {
         didSet { UserDefaults.standard.set(showDot, forKey: Self.showDotKey) }
     }
@@ -25,16 +27,18 @@ final class SystemStatsModule: AssistantModule {
         let sampler = SystemStatsSampler(events: context.events)
         sampler.start()
         self.sampler = sampler
+        models.start()
     }
 
     func stop() {
+        models.stop()
         sampler?.stop()
         sampler = nil
     }
 
     var panelView: AnyView {
         AnyView(Group {
-            if let sampler { SystemTabView(sampler: sampler, cleaner: cleaner) }
+            if let sampler { SystemTabView(sampler: sampler, cleaner: cleaner, models: models) }
         })
     }
 
@@ -42,13 +46,34 @@ final class SystemStatsModule: AssistantModule {
         AnyView(SystemStatsSettingsView(module: self))
     }
 
-    /// A dot only when memory gets tight. (The Llama section shows a loaded model.)
+    /// A running model (green, or amber/red under memory pressure), else a dot only when
+    /// memory gets tight.
     var notchStatus: [NotchStatus] {
-        guard showDot, let sampler, sampler.pressure > .normal else { return [] }
-        let level = sampler.pressure
+        let pressure = sampler?.pressure ?? .normal
+        if let loading = models.runningModels.first(where: \.isLoading) {
+            return [NotchStatus(id: "systemStats.models", tone: .busy, label: "Loading \(loading.shortName)…",
+                                pulses: true, moduleID: id, activity: .working)]
+        }
+        if let speech = models.speech, !speech.isReady {
+            return [NotchStatus(id: "systemStats.models", tone: .busy, label: "Loading \(speech.name)…",
+                                pulses: true, moduleID: id, activity: .working)]
+        }
+        let names = models.runningModels.filter(\.isLoaded).map(\.shortName) + (models.speech.map { [$0.name] } ?? [])
+        if !names.isEmpty {
+            let tone: StatusTone = switch pressure {
+            case .normal: .good
+            case .warning: .attention
+            case .critical: .critical
+            }
+            let memory = pressure == .normal ? "" : ". Memory pressure \(pressure.title.lowercased())"
+            return [NotchStatus(id: "systemStats.models", tone: tone,
+                                label: "\(names.count == 1 ? "Model running" : "Models running"): \(names.joined(separator: ", "))\(memory)",
+                                moduleID: id, activity: .serving)]
+        }
+        guard showDot, pressure > .normal else { return [] }
         let percent = SystemReader.pressurePercent().map { " (\($0)%)" } ?? ""
-        return [NotchStatus(id: "systemStats.pressure", tone: level == .critical ? .critical : .attention,
-                            label: "Memory pressure \(level.title.lowercased())\(percent)", moduleID: id)]
+        return [NotchStatus(id: "systemStats.pressure", tone: pressure == .critical ? .critical : .attention,
+                            label: "Memory pressure \(pressure.title.lowercased())\(percent)", moduleID: id)]
     }
 }
 

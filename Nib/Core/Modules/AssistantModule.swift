@@ -26,9 +26,13 @@ protocol AssistantModule: AnyObject {
     var settingsView: AnyView { get }
     /// Status dots or short text beside the closed notch (e.g. the timer's mm:ss).
     var notchStatus: [NotchStatus] { get }
+    /// Something you started is still going (a timer, keep awake). A hidden module that you
+    /// opened from the overview keeps running for as long as this is true.
+    var isBusy: Bool { get }
 }
 
 extension AssistantModule {
     var isEnabledByDefault: Bool { true }
     var notchStatus: [NotchStatus] { [] }
+    var isBusy: Bool { false }
 }

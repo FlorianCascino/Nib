@@ -44,6 +44,8 @@ final class FocusTimerModule: AssistantModule {
         AnyView(TimerSettingsView(settings: settings, controller: controller))
     }
 
+    var isBusy: Bool { controller.map { !$0.isIdle } ?? false }
+
     /// mm:ss beside the notch while a session runs or is paused.
     var notchStatus: [NotchStatus] {
         guard settings.showInMenuBar, let controller, !controller.isIdle else { return [] }
