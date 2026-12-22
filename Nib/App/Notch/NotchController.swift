@@ -45,11 +45,14 @@ final class NotchController {
         var title: String
         var detail: String?
         var tone: StatusTone
+        var notice: Notice?
     }
 
     static let openDelay: Duration = .milliseconds(35)
     static let leaveDelay: Duration = .milliseconds(380)
     static let peekDuration: Duration = .seconds(4)
+    /// How long the message stays after the pointer left it.
+    static let peekLeaveDelay: Duration = .milliseconds(1200)
     static let selectedSectionKey = "notch.selectedSection"
     /// Not a module: the overview you get by clicking Nib.
     static let homeSection = "home"
@@ -57,6 +60,8 @@ final class NotchController {
     private(set) var phase: Phase = .closed
     private(set) var geometry: NotchGeometry
     private(set) var peek: Peek?
+    /// The pointer is on the message: it stays, and shows Open and Remove.
+    private(set) var isPeekHovered = false
     /// The module whose section is showing in the open panel.
     var selectedSection: String {
         didSet { UserDefaults.standard.set(selectedSection, forKey: Self.selectedSectionKey) }
@@ -110,11 +115,11 @@ final class NotchController {
         }
         subscription = model.events.subscribe { [weak self] event in
             switch event {
-            case .needsAttention(let title, let detail):
+            case .needsAttention(let title, let detail, let notice):
                 self?.selectedSection = "alerts"
-                self?.showPeek(Peek(title: title, detail: detail, tone: .attention))
-            case .taskFinished(let title, let detail):
-                self?.showPeek(Peek(title: title, detail: detail, tone: .good))
+                self?.showPeek(Peek(title: title, detail: detail, tone: .attention, notice: notice))
+            case .taskFinished(let title, let detail, let notice):
+                self?.showPeek(Peek(title: title, detail: detail, tone: .good, notice: notice))
             default:
                 break
             }
@@ -134,7 +139,7 @@ final class NotchController {
     // MARK: Open and close
 
     var statuses: [NotchStatus] {
-        model.registry.enabledModules.flatMap(\.notchStatus)
+        (model.registry.enabledModules + model.registry.busyHiddenModules).flatMap(\.notchStatus)
     }
 
     /// Size of the black shape right now.
@@ -142,7 +147,7 @@ final class NotchController {
         let wing = closedWing
         switch phase {
         case .closed: return geometry.closedSize(wing: wing)
-        case .peeking: return geometry.peekSize(wing: wing)
+        case .peeking: return geometry.peekSize(wing: wing, hovered: isPeekHovered)
         case .scene: return geometry.sceneSize
         case .open: return geometry.openSize
         }
@@ -222,6 +227,7 @@ final class NotchController {
         guard phase == .closed || phase == .peeking else { return }
         peekTask?.cancel()
         peek = nil
+        isPeekHovered = false
         phase = .scene
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
@@ -230,10 +236,11 @@ final class NotchController {
     func open(section: String? = nil) {
         openTask?.cancel()
         closeTask?.cancel()
-        if let section { selectedSection = section }
+        if let section { show(section: section) }
         guard phase != .open else { return }
         peekTask?.cancel()
         peek = nil
+        isPeekHovered = false
         phase = .open
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
@@ -244,6 +251,13 @@ final class NotchController {
         }
     }
 
+    /// Goes to a section. A hidden one works too: it runs until the panel closes, or
+    /// longer when you started something in it.
+    func show(section: String) {
+        model.registry.borrow(section)
+        selectedSection = section
+    }
+
     func close() {
         openTask?.cancel()
         closeTask?.cancel()
@@ -251,6 +265,7 @@ final class NotchController {
         phase = .closed
         isPinned = false
         model.mascot.isPanelVisible = false
+        model.registry.returnBorrowed()
         guard let panel else { return }
         panel.ignoresMouseEvents = true
         if panel.isKeyWindow {
@@ -269,13 +284,51 @@ final class NotchController {
         guard !isExpanded else { return }
         self.peek = peek
         phase = .peeking
+        if !isPeekHovered { endPeek(after: Self.peekDuration) }
+    }
+
+    /// Opens the app the message came from.
+    func openPeek() {
+        guard let notice = peek?.notice else { return }
+        endPeek()
+        notice.origin?.open()
+        model.events.post(.noticeOpened(id: notice.id))
+    }
+
+    /// Removes the message, also from the Alerts section.
+    func removePeek() {
+        let notice = peek?.notice
+        endPeek()
+        if let notice { model.events.post(.noticeRemoved(id: notice.id)) }
+    }
+
+    private func endPeek(after delay: Duration) {
         peekTask?.cancel()
         peekTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.peekDuration)
-            guard !Task.isCancelled, let self, self.phase == .peeking else { return }
-            self.phase = .closed
-            self.peek = nil
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.endPeek()
         }
+    }
+
+    private func endPeek() {
+        peekTask?.cancel()
+        guard phase == .peeking else { return }
+        phase = .closed
+        peek = nil
+        isPeekHovered = false
+        panel?.ignoresMouseEvents = true
+    }
+
+    /// The message line itself, below the notch strip.
+    private func updatePeekHover(at point: CGPoint) {
+        guard phase == .peeking else { return }
+        let hovered = geometry.screenRect(for: shapeSize).contains(point)
+            && point.y < geometry.screenFrame.maxY - geometry.notchSize.height
+        guard hovered != isPeekHovered else { return }
+        isPeekHovered = hovered
+        panel?.ignoresMouseEvents = !hovered
+        if hovered { peekTask?.cancel() } else { endPeek(after: Self.peekLeaveDelay) }
     }
 
     // MARK: Pointer
@@ -312,6 +365,7 @@ final class NotchController {
         let point = NSEvent.mouseLocation
         switch phase {
         case .closed, .peeking:
+            updatePeekHover(at: point)
             // The notch, its wings, and the very top edge above them.
             let hot = geometry.screenRect(for: geometry.closedSize(wing: closedWing)).insetBy(dx: -4, dy: -2)
             if hot.contains(point) {

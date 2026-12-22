@@ -32,4 +32,38 @@ nonisolated enum ProcessList {
         }
         return entries
     }
+
+    /// The app a process belongs to: the outermost app above it. For a command in a
+    /// terminal that's the terminal, for a helper the app it's part of.
+    static func hostApp(of pid: Int32) -> URL? {
+        var current = pid
+        var found: String?
+        for _ in 0..<32 where current > 1 {
+            if let app = path(of: current).flatMap(outermostApp(in:)) { found = app }
+            guard let parent = parent(of: current), parent != current else { break }
+            current = parent
+        }
+        return found.map { URL(fileURLWithPath: $0) }
+    }
+
+    /// "/Applications/Figma.app/Contents/…/Helper.app/…" → "/Applications/Figma.app".
+    static func outermostApp(in path: String) -> String? {
+        guard let range = path.range(of: ".app/") else { return nil }
+        return String(path[..<path.index(before: range.upperBound)])
+    }
+
+    private static func path(of pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    /// The short form also works for processes of other users, such as Terminal's `login`.
+    private static func parent(of pid: Int32) -> Int32? {
+        var info = proc_bsdshortinfo()
+        let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info, size) == size else { return nil }
+        return Int32(info.pbsi_ppid)
+    }
 }

@@ -42,6 +42,18 @@ import Testing
         #expect(info["detail"] == nil)
     }
 
+    @Test func namesTheAppToOpen() {
+        let info = NibCommandLine.message(from: ["Nib", "--notify", "Done", "--app", "com.example.app"], stdinJSON: nil)
+        #expect(info["app"] == "com.example.app")
+        #expect(info["title"] == "Done")
+    }
+
+    @Test func helpersBelongToTheOutermostApp() {
+        #expect(ProcessList.outermostApp(in: "/Applications/Figma.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper")
+            == "/Applications/Figma.app")
+        #expect(ProcessList.outermostApp(in: "/usr/bin/login") == nil)
+    }
+
     @Test func claudeNotificationNeedsAttention() {
         let payload: [String: Any] = ["hook_event_name": "Notification",
                                       "message": "Claude needs your permission to use Bash",
@@ -118,4 +130,33 @@ import Testing
         #expect(shown == [busyA.id, usage.id])
     }
 
+}
+
+@MainActor
+@Suite struct AlertActionTests {
+    @Test func removesOneAlertAndKeepsTheRest() {
+        let module = AlertsModule()
+        module.post(NibAlert(source: "script", kind: .done, title: "First"))
+        module.post(NibAlert(source: "script", kind: .done, title: "Second"))
+        module.remove(module.alerts[0].id)
+        #expect(module.alerts.map(\.title) == ["First"])
+    }
+
+    @Test func openingWithoutAnAppOnlyMarksItSeen() {
+        let module = AlertsModule()
+        module.post(NibAlert(source: "script", kind: .attention, title: "Question"))
+        module.open(module.alerts[0].id)
+        #expect(module.unseenCount == 0)
+        #expect(module.alerts.count == 1)
+    }
+
+    @Test func removingAtTheNotchReachesTheList() throws {
+        let module = AlertsModule()
+        let context = try ModuleContext.testing()
+        module.start(context: context)
+        defer { module.stop() }
+        module.post(NibAlert(source: "script", kind: .done, title: "Done"))
+        context.events.post(.noticeRemoved(id: module.alerts[0].id))
+        #expect(module.alerts.isEmpty)
+    }
 }

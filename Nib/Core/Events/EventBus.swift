@@ -51,9 +51,12 @@ enum AppEvent: Equatable, Sendable {
     /// Something is working in the background (Claude Code writing, a watched process).
     case activityChanged(source: String, active: Bool)
     /// Something needs the user: a permission prompt, a question, an approval.
-    case needsAttention(title: String, detail: String?)
+    case needsAttention(title: String, detail: String?, notice: Notice? = nil)
     /// Something the user waits for has finished.
-    case taskFinished(title: String, detail: String?)
+    case taskFinished(title: String, detail: String?, notice: Notice? = nil)
+    /// You removed a notification, or opened the app it came from, at the notch.
+    case noticeRemoved(id: UUID)
+    case noticeOpened(id: UUID)
 }
 
 /// Returned by `EventBus.subscribe`. Call `cancel()` to stop receiving events.

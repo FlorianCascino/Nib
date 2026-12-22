@@ -124,6 +124,38 @@ struct SectionIconButton: View {
     }
 }
 
+/// The two things you can do with a notification, shown while the pointer is on it.
+/// The same in the Alerts section and in the line under the notch.
+struct NoticeButtons: View {
+    let origin: NoticeOrigin?
+    let open: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let origin {
+                pill("Open \(origin.name)", action: open)
+            }
+            pill("Remove", action: remove)
+        }
+        .fixedSize()
+    }
+
+    private func pill(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .frame(height: 22)
+                .background(Capsule().fill(Color.white.opacity(0.14)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// One line under the top bar: an error (orange) or a hint.
 struct SectionNote: View {
     let text: String

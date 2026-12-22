@@ -9,6 +9,7 @@ final class RecordingModule: AssistantModule {
     let title: String
     let systemImage = "circle"
     let isEnabledByDefault: Bool
+    var isBusy = false
     private let log: Log
 
     final class Log { var entries: [String] = [] }
@@ -84,6 +85,40 @@ final class RecordingModule: AssistantModule {
         let registry = ModuleRegistry(modules: [RecordingModule(id: "a", log: log)], defaults: defaults)
         registry.startAll(context: try .testing())
         registry.setEnabled(true, for: "a")
+        #expect(log.entries == ["start a"])
+    }
+
+    @Test func borrowedModuleRunsUntilReturned() throws {
+        let log = RecordingModule.Log()
+        let module = RecordingModule(id: "a", enabledByDefault: false, log: log)
+        let registry = ModuleRegistry(modules: [module], defaults: defaults)
+        registry.startAll(context: try .testing())
+        #expect(registry.hiddenModules.map(\.id) == ["a"])
+
+        registry.borrow("a")
+        #expect(registry.isUsable("a"))
+        #expect(!registry.isEnabled("a"))
+        #expect(registry.enabledModules.isEmpty)
+
+        module.isBusy = true
+        registry.returnBorrowed()
+        #expect(registry.busyHiddenModules.map(\.id) == ["a"])
+        #expect(log.entries == ["start a"])
+
+        module.isBusy = false
+        registry.returnBorrowed()
+        #expect(!registry.isUsable("a"))
+        #expect(log.entries == ["start a", "stop a"])
+    }
+
+    @Test func turningOnABorrowedModuleKeepsItRunning() throws {
+        let log = RecordingModule.Log()
+        let registry = ModuleRegistry(modules: [RecordingModule(id: "a", enabledByDefault: false, log: log)],
+                                      defaults: defaults)
+        registry.startAll(context: try .testing())
+        registry.borrow("a")
+        registry.setEnabled(true, for: "a")
+        registry.returnBorrowed()
         #expect(log.entries == ["start a"])
     }
 }

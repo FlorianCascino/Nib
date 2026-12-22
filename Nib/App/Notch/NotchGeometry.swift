@@ -48,9 +48,10 @@ nonisolated struct NotchGeometry: Equatable, Sendable {
                height: notchSize.height + Self.sceneContentSize.height)
     }
 
-    func peekSize(wing: CGFloat) -> CGSize {
+    /// Wider while the pointer is on the message, for its two buttons.
+    func peekSize(wing: CGFloat, hovered: Bool = false) -> CGSize {
         let closed = closedSize(wing: wing)
-        return CGSize(width: max(closed.width, notchSize.width + 2 * 110),
+        return CGSize(width: max(closed.width, notchSize.width + 2 * (hovered ? 170 : 110)),
                       height: notchSize.height + Self.peekLineHeight)
     }
 

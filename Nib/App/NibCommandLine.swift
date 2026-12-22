@@ -10,6 +10,8 @@ nonisolated enum NibMessage {
         static let event = "event"
         static let title = "title"
         static let detail = "detail"
+        /// Bundle identifier of the app the message came from.
+        static let app = "app"
     }
 }
 
@@ -22,7 +24,7 @@ nonisolated enum NibCommandLine {
     static func runIfRequested(_ arguments: [String]) -> Int32? {
         guard arguments.contains("--notify") else { return nil }
         if arguments.contains("--help") {
-            print("usage: Nib --notify [\"text\"] [--source name] [--event done|attention] [--title t] [--message m] [--stdin] [--codex-json JSON]")
+            print("usage: Nib --notify [\"text\"] [--source name] [--event done|attention] [--title t] [--message m] [--app bundle.id] [--stdin] [--codex-json JSON]")
             return 0
         }
         var stdinJSON: [String: Any]?
@@ -30,7 +32,11 @@ nonisolated enum NibCommandLine {
             let data = FileHandle.standardInput.readDataToEndOfFile()
             stdinJSON = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         }
-        let info = message(from: arguments, stdinJSON: stdinJSON)
+        var info = message(from: arguments, stdinJSON: stdinJSON)
+        // Whoever ran this command sits inside an app: Terminal, an editor, Codex.
+        if info[NibMessage.Key.app] == nil, let host = ProcessList.hostApp(of: getppid()) {
+            info[NibMessage.Key.app] = Bundle(url: host)?.bundleIdentifier
+        }
         DistributedNotificationCenter.default().postNotificationName(
             NibMessage.notificationName, object: nil, userInfo: info, deliverImmediately: true)
         // Give distnoted a moment before the process goes away.
@@ -43,7 +49,7 @@ nonisolated enum NibCommandLine {
         var options: [String: String] = [:]
         var positional: [String] = []
         var index = 1
-        let valued: Set<String> = ["--source", "--event", "--title", "--message", "--codex-json"]
+        let valued: Set<String> = ["--source", "--event", "--title", "--message", "--codex-json", "--app"]
         while index < arguments.count {
             let argument = arguments[index]
             if valued.contains(argument), index + 1 < arguments.count {
@@ -100,6 +106,7 @@ nonisolated enum NibCommandLine {
         var info = [NibMessage.Key.source: source, NibMessage.Key.event: event,
                     NibMessage.Key.title: title ?? "Done"]
         if let detail, !detail.isEmpty { info[NibMessage.Key.detail] = detail }
+        if let app = options["--app"] { info[NibMessage.Key.app] = app }
         return info
     }
 

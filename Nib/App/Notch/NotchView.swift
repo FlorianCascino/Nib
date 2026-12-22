@@ -44,7 +44,7 @@ struct NotchView: View {
             VStack(spacing: 0) {
                 ClosedNotchContent(controller: controller)
                 if let peek = controller.peek {
-                    PeekLine(peek: peek)
+                    PeekLine(controller: controller, peek: peek)
                 }
             }
             .transition(.opacity)
@@ -273,6 +273,7 @@ struct StatusMark: View {
 
 /// A message under the notch for a few seconds.
 private struct PeekLine: View {
+    let controller: NotchController
     let peek: NotchController.Peek
 
     var body: some View {
@@ -281,7 +282,12 @@ private struct PeekLine: View {
             Text(peek.title)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
-            if let detail = peek.detail {
+            if controller.isPeekHovered {
+                Spacer(minLength: 0)
+                NoticeButtons(origin: peek.notice?.origin,
+                              open: { controller.openPeek() },
+                              remove: { controller.removePeek() })
+            } else if let detail = peek.detail {
                 Text(detail)
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.6))
@@ -290,7 +296,7 @@ private struct PeekLine: View {
         .lineLimit(1)
         .padding(.horizontal, Spacing.m)
         .frame(height: NotchGeometry.peekLineHeight)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: controller.isPeekHovered ? .contain : .combine)
     }
 }
 
@@ -303,7 +309,7 @@ private struct OpenNotchContent: View {
         let model = controller.model
         let modules = model.registry.enabledModules
         let isHome = controller.selectedSection == NotchController.homeSection
-        let current = isHome ? nil : (modules.first { $0.id == controller.selectedSection } ?? modules.first)
+        let current = isHome ? nil : (selectedModule ?? modules.first)
         VStack(spacing: 0) {
             header(current: current)
             SectionBar(controller: controller, modules: modules, selected: current?.id)
@@ -326,6 +332,13 @@ private struct OpenNotchContent: View {
             .padding(.bottom, Spacing.m)
         }
         .toastOverlay(model.toasts)
+    }
+
+    /// The chosen section, also when it's a hidden one opened from the overview.
+    private var selectedModule: (any AssistantModule)? {
+        let registry = controller.model.registry
+        guard registry.isUsable(controller.selectedSection) else { return nil }
+        return registry.module(withID: controller.selectedSection)
     }
 
     /// The strip beside the notch: mascot and section name on the left, settings on the right.
