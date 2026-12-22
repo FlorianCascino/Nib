@@ -16,7 +16,8 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer push to a branch replaces the older run; main always finishes.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -37,9 +38,6 @@ jobs:
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: ./build-app.sh
-
-      - name: Test
-        run: swift test
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -64,3 +62,14 @@ jobs:
             --title "Nib $V" \
             --notes "$(git log -1 --format='%s%n%n%b')" \
             --target "$GITHUB_SHA" || gh release view "v$V" # the other Mac was first
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test

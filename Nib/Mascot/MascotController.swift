@@ -149,6 +149,8 @@ final class MascotController {
             react(.attention)
         case .taskFinished:
             react(.celebrate)
+        case .noticeRemoved, .noticeOpened:
+            break
         }
     }
 
