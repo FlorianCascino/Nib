@@ -31,7 +31,8 @@ cp Packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Sign with the same self-signed certificate every build. macOS ties the Accessibility
 # grant to the signing identity, so a stable certificate keeps that permission across
-# updates (an ad-hoc signature changes every build and resets it).
+# updates (an ad-hoc signature changes every build and resets it). The certificate is not in
+# the repository: CI writes it here from the NIB_SIGNING_P12 secret (see build.yml).
 P12="Packaging/signing/nib-signing.p12"
 P12_PASSWORD="${NIB_SIGNING_PASSWORD:-nib-local-signing}"
 if [ -f "$P12" ] && [ "$(uname)" = "Darwin" ]; then

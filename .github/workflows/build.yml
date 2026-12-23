@@ -34,6 +34,19 @@ jobs:
           xcodebuild -version
           swift --version
 
+      # The certificate is a repository secret (base64 of the .p12), never a file in git.
+      # Without it the app is signed ad hoc, which is fine for a check but not for a release.
+      - name: Signing certificate
+        env:
+          NIB_SIGNING_P12: ${{ secrets.NIB_SIGNING_P12 }}
+        run: |
+          if [ -z "$NIB_SIGNING_P12" ]; then
+            echo "::warning::No NIB_SIGNING_P12 secret: this build is signed ad hoc and can't be released."
+            exit 0
+          fi
+          mkdir -p Packaging/signing
+          printf '%s' "$NIB_SIGNING_P12" | base64 -D > Packaging/signing/nib-signing.p12
+
       - name: Build app
         env:
           BUILD_NUMBER: ${{ github.run_number }}
@@ -57,6 +70,10 @@ jobs:
           if gh release view "v$V" >/dev/null 2>&1; then
             echo "v$V is already released; bump VERSION to publish a new one."
             exit 0
+          fi
+          if [ ! -f Packaging/signing/nib-signing.p12 ]; then
+            echo "::error::Add the NIB_SIGNING_P12 secret first. An ad-hoc signed Nib would lose its Accessibility permission on every update."
+            exit 1
           fi
           gh release create "v$V" "dist/Nib-$V.zip" "dist/Nib-build-$N.zip" \
             --title "Nib $V" \

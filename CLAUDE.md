@@ -16,9 +16,10 @@ Read SPEC.md first. It is the source of truth for scope and the task list (secti
 
 A Linux container cannot build this app. GitHub Actions is the compiler:
 
-- Every push runs `.github/workflows/build.yml` on a macOS runner: `./build-app.sh` (swift build → Nib.app → ad-hoc codesign, CFBundleVersion = run number) and `swift test`.
+- Every push runs `.github/workflows/build.yml` on a macOS runner: `./build-app.sh` (swift build → Nib.app → codesign with the certificate in the `NIB_SIGNING_P12` repository secret, CFBundleVersion = run number) and `swift test`.
 - On `main` it also publishes `Nib-build-N.zip` in a GitHub Release `build-N`.
 - Delivery: put that zip in `~/Office projects/2612 Assistant/Updates/` on Florian's Mac. Nib shows "Install build N" in its panel, swaps `/Applications/Nib.app`, relaunches and deletes the zip and loose copies (`Nib/App/Updater.swift`). Nib never downloads anything itself.
+- The signing certificate must never be committed (the repository is public). A release without the secret fails on purpose.
 - Never ask Florian to build. Iterate on CI failures yourself.
 
 ## Layout

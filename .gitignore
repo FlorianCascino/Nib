@@ -12,5 +12,13 @@ dist/
 # Local signing overrides
 Config/Local.xcconfig
 
+# Signing certificates and keys: never in the repository
+Packaging/signing/
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+
 # macOS
 .DS_Store
