@@ -396,7 +396,7 @@ Goal: keep an eye on the Mac while running local models with **llama.cpp**. Disp
 
 Florian's feedback on build 6. Murmur and the llama app move into Nib **later**, after this milestone.
 
-**T19. Stable signing.** Sign every build with one self-signed certificate (`Packaging/signing/nib-signing.p12`, designated requirement pinned to its hash) instead of ad hoc, so the Accessibility grant survives updates.
+**T19. Stable signing.** Sign every build with one self-signed certificate (the `NIB_SIGNING_P12` repository secret since T52, designated requirement pinned to its hash) instead of ad hoc, so the Accessibility grant survives updates.
 
 **T20. Notch home.** Nib leaves the menu bar and lives at the notch (pretend notch on screens without one). Closed: black notch with a small mascot silhouette on the left wing and status dots on the right wing. Pointer on the notch opens the panel (~70 ms), sections switch by resting on their icon, a click outside or `esc` closes it; if you never clicked inside, moving away closes it too. Short messages drop a line under the notch for 4 s. Settings open in their own window. Only one mascot is ever on screen.
 
@@ -485,6 +485,8 @@ Project Office is Florian's local web app and MCP server: a library of AI agents
 **T50. Open or remove a notification.** Hovering a notification shows two buttons, "Open <app>" and "Remove": on the line under the notch (which stays while the pointer is on it), on a row in Alerts, and as actions on the macOS notification. Open goes to the app it came from (`NoticeOrigin`): the terminal or editor that Claude Code or Codex runs in, GroundUp, the browser window of a web app, the app of a watched process, Project Office's page. Without a known app only Remove shows. Scripts can name one with `--app <bundle id>`.
 
 **T51. Builds on two kinds of Mac.** The workflow builds, tests and publishes on both an Apple silicon and an Intel runner, since GitHub cancels jobs when it has no free machine of one kind. Either is enough.
+
+**T52. Certificate out of the repository.** The signing certificate is no longer in git and is ignored there. CI reads it from the `NIB_SIGNING_P12` secret; without it a build is signed ad hoc and can't be released. The old certificate stays readable in the git history, so a new one replaces it, which asks for the Accessibility permission once more.
 
 ## 7. Open questions for Florian
 
