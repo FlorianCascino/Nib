@@ -107,7 +107,7 @@ nonisolated struct CommandParser: Sendable {
     /// "druk op approve" stays a click.
     private static func keys(_ words: [String]) -> VoiceCommand? {
         guard let first = words.first, pressVerbs.contains(first) else { return nil }
-        var rest = words.dropFirst().filter { !["op", "de", "on", "the", "plus", "en", "and", "toets", "key", "pijl", "pijltje", "arrow"].contains($0) }
+        var rest = words.dropFirst().filter { !["op", "de", "on", "the", "en", "and", "toets", "key", "pijl", "pijltje", "arrow"].contains($0) }
         var times = 1
         if let index = rest.firstIndex(where: { ["keer", "times", "maal"].contains($0) }), index > 0,
            let count = SpokenText.number(at: index - 1, in: rest) {
@@ -123,7 +123,9 @@ nonisolated struct CommandParser: Sendable {
         while index < rest.count {
             let word = rest[index]
             guard key == nil else { return nil }
-            if let modifier = modifierNames[word] {
+            if word == "plus", index + 1 < rest.count {
+                // "command plus s": only a key of its own at the end ("command plus").
+            } else if let modifier = modifierNames[word] {
                 modifiers.insert(modifier)
             } else if word == "page", index + 1 < rest.count, ["up", "down"].contains(rest[index + 1]) {
                 key = rest[index + 1] == "up" ? "pageUp" : "pageDown"

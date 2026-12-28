@@ -106,6 +106,11 @@ import Testing
         }
     }
 
+    @Test func plusIsAKeyOnlyAtTheEnd() {
+        #expect(CommandParser().parse("toets command plus s") == [.press(KeyPress(key: "s", modifiers: [.command]), times: 1)])
+        #expect(CommandParser().parse("toets command plus") == [.press(KeyPress(key: "=", modifiers: [.command]), times: 1)])
+    }
+
     @Test func gridCountsLikeAPhone() {
         let grid = CGRect(x: 0, y: 0, width: 900, height: 600)
         #expect(VoiceOverlay.cell(1, of: grid) == CGRect(x: 0, y: 0, width: 300, height: 200))
