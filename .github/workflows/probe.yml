@@ -33,7 +33,7 @@ jobs:
           U=$(curl -s -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/ggml-org/llama.cpp/releases/latest | grep -o "https://[^\"]*bin-macos-$A[^\"]*" | head -1); echo "$U"
           mkdir -p ~/m && cd ~/m && curl -sSL -o l.arc "$U" && tar xf l.arc && export PATH="$(dirname "$(find ~/m -name llama-server | head -1)"):$PATH" && which llama-server
           curl -sSL -o m.gguf "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf" && ls -la
-          nohup llama-server -m m.gguf --alias "unsloth/Qwen3.5-4B-GGUF:Q4_K_M" --port 9931 -c 12288 --jinja -ngl 99 > /tmp/llama.log 2>&1 &
+          nohup llama-server -m m.gguf --alias "unsloth/Qwen3.5-4B-GGUF:Q4_K_M" --port 9931 -c 12288 --jinja -ngl $([ "$A" = arm64 ] && echo 99 || echo 0) > /tmp/llama.log 2>&1 &
           for i in $(seq 60); do curl -s http://127.0.0.1:9931/health | grep -q ok && break; sleep 2; done; tail -3 /tmp/llama.log
       - name: Probe
         run: |
