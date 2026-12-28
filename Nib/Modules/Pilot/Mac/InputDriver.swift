@@ -56,6 +56,23 @@ final class InputDriver {
         }
     }
 
+    /// Presses, moves in small steps so the app notices the drag, and lets go.
+    func drag(from start: CGPoint, to end: CGPoint) async {
+        await move(to: start)
+        let first = Self.clamped(start), last = Self.clamped(end)
+        post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: first, mouseButton: .left))
+        try? await Task.sleep(for: .milliseconds(120))
+        for step in 1...20 {
+            let part = Double(step) / 20
+            let point = CGPoint(x: first.x + (last.x - first.x) * part, y: first.y + (last.y - first.y) * part)
+            post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
+            try? await Task.sleep(for: .milliseconds(14))
+        }
+        try? await Task.sleep(for: .milliseconds(120))
+        // Always let go, also when the task was stopped halfway.
+        post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: last, mouseButton: .left))
+    }
+
     /// Positive `lines` go down or right.
     func scroll(lines: Int, sideways: Bool = false) async {
         let step = lines < 0 ? -3 : 3

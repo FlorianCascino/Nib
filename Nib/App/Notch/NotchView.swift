@@ -76,7 +76,7 @@ private struct ClosedNotchContent: View {
                 if let lead = controller.leadStatus {
                     HStack(spacing: 4) {
                         LeadGlyph(status: lead)
-                        SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette)
+                        if !controller.isMascotAway { SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette) }
                     }
                     .padding(.trailing, 6)
                     .fixedSize()

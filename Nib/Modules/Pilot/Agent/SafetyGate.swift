@@ -52,17 +52,29 @@ nonisolated struct SafetyGate: Sendable {
         Action(labels: ["overwrite", "overschrijven", "replace", "vervang", "reset", "herstel", "format", "uninstall", "force"],
                names: ["overschrijf", "overwrit", "replac", "vervang", "reset", "herstel", "format", "uninstal", "force", "forceer"], verb: "do this"),
         Action(labels: ["approve", "goedkeuren", "allow", "toestaan", "grant", "authorize", "accept", "accepteren", "akkoord"],
-               names: ["approv", "goedkeur", "keur", "allow", "toesta", "toestem", "accept", "akkoord", "authori", "sta", "cookie"], verb: "approve this"),
+               names: ["approv", "goedkeur", "keur", "allow", "toesta", "toestem", "accept", "akkoord", "authori", "cookie"], verb: "approve this"),
     ]
 
     private func isAskedFor(_ action: Action) -> Bool {
         let words = SpokenText.words(request.text)
-        return action.names.contains { name in words.contains { $0.hasPrefix(name) && ($0 == name || name.count > 2) } }
+        return action.names.contains { name in words.contains { $0 == name || (name.count > 3 && $0.hasPrefix(name)) } }
     }
 
     private func verdict(_ action: Action, _ what: String) -> Verdict {
+        // Finding something out never takes sending, paying or deleting.
+        if request.isQuestion, !isAskedFor(action) { return .refuse("the person only asked a question, and this would \(action.verb)") }
+        // "Merge it if all checks pass": whether they do is for the person to see.
+        if isAskedFor(action), let condition { return .ask("\(what)? You said “\(condition)”.") }
         if action.alwaysAsks || !isAskedFor(action) { return .ask("\(what)? This would \(action.verb).") }
         return countsDown ? .countdown(what) : .go
+    }
+
+    /// The part of the task that makes it depend on something: "als alle checks groen zijn".
+    private var condition: String? {
+        guard let match = request.text.firstMatch(of: /(?i)\b(?:als|mits|tenzij|zodra|zolang|if|unless|provided|as long as|only when)\b.{4,}/) else { return nil }
+        let words = SpokenText.words(String(match.output))
+        // "Exporteer dit als PDF" names a format, not a condition.
+        return words.count >= 3 ? String(match.output.prefix(60)) : nil
     }
 
     private static let backsOut: Set<String> = ["cancel", "annuleer", "annuleren", "dont", "niet", "keep", "behoud", "bewaar", "back", "terug", "close", "sluit", "undo", "herstel"]
@@ -147,7 +159,7 @@ nonisolated struct SafetyGate: Sendable {
                 if Self.isDangerous(text) { return .refuse("that command can destroy data") }
                 if text.contains("\n") { return verdict(Self.run, "Run “\(text.prefix(80))”") }
             }
-            if text.contains("\n"), Self.sendsWithReturn(field, app) { return verdict(Self.send, "Send in \(app.appName)") }
+            if text.contains("\n"), Self.sendsWithReturn(field, app) { return verdict(Self.send, Self.sending(field, app)) }
             return .go
         case .press(let key, _):
             return pressing(key, in: view)
@@ -206,9 +218,9 @@ nonisolated struct SafetyGate: Sendable {
         case ("return", let modifiers):
             if Self.isTerminal(app.bundleID) { return verdict(Self.run, "Run what is in \(app.appName)") }
             let field = app.elements.first(where: \.isFocused)
-            if modifiers.contains(.command) || Self.sendsWithReturn(field, app) { return verdict(Self.send, "Send in \(app.appName)") }
+            if modifiers.contains(.command) || Self.sendsWithReturn(field, app) { return verdict(Self.send, Self.sending(field, app)) }
             return .go
-        case ("d", [.command, .shift]) where Self.isOne(app.bundleID, of: Self.mail): return verdict(Self.send, "Send in \(app.appName)")
+        case ("d", [.command, .shift]) where Self.isOne(app.bundleID, of: Self.mail): return verdict(Self.send, Self.sending(app.elements.first(where: \.isFocused), app))
         default: return .go
         }
     }
@@ -246,6 +258,12 @@ nonisolated struct SafetyGate: Sendable {
         if isOne(app.bundleID, of: chats) { return SpokenText.words(field?.label ?? "").contains(where: { $0.hasPrefix("search") || $0.hasPrefix("zoek") }) == false }
         guard let field else { return false }
         return SpokenText.words(field.label).contains { word in ["message", "bericht", "reply", "comment", "reactie", "chat", "prompt", "antwoord"].contains { word.hasPrefix($0) } }
+    }
+
+    /// "Send in Slack, “Message design”": where it goes, so a wrong chat gets noticed.
+    private static func sending(_ field: ScreenElement?, _ app: ScreenSnapshot) -> String {
+        let place = [field?.label, app.windowTitle].compactMap { $0 }.first { !$0.isEmpty }
+        return "Send in \(app.appName)" + (place.map { ", “\($0.prefix(40))”" } ?? "")
     }
 
     /// Something is written in a field that isn't for searching or an address.

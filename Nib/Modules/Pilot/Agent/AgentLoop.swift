@@ -112,6 +112,8 @@ final class AgentLoop {
     /// Things that can't be undone and are done: once is enough.
     private var settled: Set<String> = []
     private var lastTyped = ""
+    /// The last of those, for when the model doesn't see that it is finished.
+    private var lastDeed: String?
     private var planning: Task<Void, Never>?
 
     init(request: TaskRequest, mind: any AgentMind, hands: any AgentHands, gate: SafetyGate) {
@@ -343,6 +345,7 @@ final class AgentLoop {
         }
         if !mind.isReplay { tried[key, default: 0] += 1 }
         if tried[key, default: 0] == patience + 1 { return .lookAgain("You did “\(summary)” before on this same screen and it changed nothing. Try something else.") }
+        if tried[key, default: 0] > patience + 1, let deed = lastDeed { return .end(.done(inTheirLanguage("Gedaan: \(deed)", "Done: \(deed)"))) }
         if tried[key, default: 0] > patience + 1 { return .end(.failed(inTheirLanguage("Ik kom niet verder: “\(summary)” doet niets", "I'm stuck: “\(summary)” does nothing"))) }
 
         await hands.waitForPerson()
@@ -355,7 +358,7 @@ final class AgentLoop {
             line.duration = Self.seconds(since: start)
             onStep?(line)
         }
-        let verdict = gate.check(step, in: view)
+        var verdict = gate.check(step, in: view)
         // A second message is another message, a second "Send" of the same one isn't.
         let deed = "\(summary) \(view.snapshot.windowTitle) \(lastTyped)"
         if verdict != .go, settled.contains(deed), !mind.isReplay {
@@ -363,6 +366,9 @@ final class AgentLoop {
             if tried["again", default: 0] > 1 { return .end(.done(inTheirLanguage("Gedaan: \(summary)", "Done: \(summary)"))) }
             return .lookAgain("You already did “\(summary)”, and that worked. Don't do it twice. Is anything else left? Otherwise write done.")
         }
+        // A task that sends or deletes a second time needs a yes: small models forget that
+        // they already did.
+        if case .countdown(let what) = verdict, lastDeed != nil, !mind.isReplay { verdict = .ask("\(what), once more?") }
         switch verdict {
         case .go: break
         case .refuse(let reason):
@@ -400,7 +406,10 @@ final class AgentLoop {
         case .did, .didAndMoved:
             close(.done)
             if case .type(let text, _) = step { lastTyped = text }
-            if verdict != .go { settled.insert(deed) }
+            if verdict != .go {
+                settled.insert(deed)
+                lastDeed = summary
+            }
             // The model needs to know what it typed; the history doesn't.
             record.append(step.summary(name: { view.element($0)?.label.nonEmpty }, hidesText: false).prefix(200) + ": done")
             return outcome == .didAndMoved || step.needsNewLook ? .lookAgain(nil) : .carryOn

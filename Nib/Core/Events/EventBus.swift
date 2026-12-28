@@ -59,6 +59,10 @@ enum AppEvent: Equatable, Sendable {
     case noticeOpened(id: UUID)
     /// What the Pilot section hears or does right now, shown under the notch. Nil ends it.
     case pilot(PilotLine?)
+    /// Nib is out on the screen, so the notch shows no second one.
+    case mascotAway(Bool)
+    /// Nib's panel opened or closed, with Nib in it.
+    case panelShown(Bool)
 }
 
 /// One line under the notch while you talk to Nib.

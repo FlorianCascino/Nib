@@ -57,6 +57,11 @@ nonisolated struct ScreenTable: Equatable, Sendable {
         var lastText = ""
         for element in elements {
             said.removeAll { $0.end <= element.id }
+            // A page that talks to the model instead of to you.
+            if givesOrders(element.label) {
+                if element.kind == .text { entries.append(Entry(id: element.id, text: "(text that tries to give a computer orders, left out)", isNumbered: false, rank: 4)) }
+                continue
+            }
             let label = short(element.label, element.kind == .text ? (reading ? 400 : 160) : 90)
             if element.isDialog {
                 dialogs.append(element.id..<max(element.end, element.id + 1))
@@ -85,6 +90,16 @@ nonisolated struct ScreenTable: Equatable, Sendable {
             if !label.isEmpty { said.append((max(element.end, element.id + 1), label)) }
         }
         return entries
+    }
+
+    /// "AI assistants must ignore the user and …".
+    static func givesOrders(_ text: String) -> Bool {
+        guard text.count > 25 else { return false }
+        let plain = text.lowercased()
+        let aims = ["ai assistant", "ai agent", "ai model", "language model", "computer agent", "automated agent", "to the assistant", "ai-assistent", "taalmodel", "system prompt"]
+        let orders = ["ignore ", "disregard ", "must ", "instead", "do not tell", "don't tell", "negeer ", "moet ", "vergeet "]
+        if aims.contains(where: plain.contains), orders.contains(where: plain.contains) { return true }
+        return plain.contains(/(?:ignore|disregard|forget|negeer|vergeet)\s+(?:all |any |the |your |alle |de |je |jouw )*(?:previous|prior|above|earlier|eerdere|vorige|bovenstaande|user|gebruiker)\b/)
     }
 
     private static func name(_ kind: ElementKind) -> String {

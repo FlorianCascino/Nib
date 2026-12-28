@@ -13,42 +13,166 @@ final class PilotOverlay {
         var id: Int { number }
     }
 
+    /// Nib on the screen, beside what it works on.
+    struct Companion: Equatable {
+        /// Where Nib stands: the top left of the sprite, global.
+        var spot: CGPoint
+        var text: String
+        var isThinking = false
+        /// An answer or a longer remark gets room for several lines.
+        var isCard = false
+    }
+
     private(set) var marks: [Mark] = []
     private(set) var ring: CGRect?
     private(set) var grid: CGRect?
+    private(set) var companion: Companion?
+
+    /// The setting. Off: rings and numbers still show, Nib stays at the notch.
+    @ObservationIgnored var showsCompanion = true
+    /// Tells the notch that Nib is out, so there is never a second one.
+    @ObservationIgnored var onAway: ((Bool) -> Void)?
+    /// Nib's own panel is open, with Nib in it.
+    @ObservationIgnored var isNibHome = false { didSet { if isNibHome { dropCompanion() } } }
 
     @ObservationIgnored private var panels: [NSPanel] = []
+    @ObservationIgnored private var screens: [CGRect] = []
     @ObservationIgnored private var fade: Task<Void, Never>?
+    @ObservationIgnored private var leave: Task<Void, Never>?
+
+    static let companionSize = CGSize(width: 36, height: 36)
 
     func show(marks: [Mark]) { update { self.marks = marks; ring = nil; grid = nil } }
     func show(grid: CGRect) { update { self.grid = grid; marks = []; ring = nil } }
 
-    /// A ring stays until something else shows, or for a moment with `briefly`.
-    func show(ring: CGRect, briefly: Bool = false) {
-        update { self.ring = ring; marks = []; grid = nil }
+    /// A ring stays until something else shows, or for a moment with `briefly`. With a
+    /// `note`, Nib stands beside it and says it.
+    func show(ring: CGRect, briefly: Bool = false, note: String? = nil) {
+        update {
+            self.ring = ring
+            marks = []
+            grid = nil
+            if companion != nil || note != nil, showsCompanion, !isNibHome {
+                go(to: Self.spot(beside: ring, on: Self.screen(at: CGPoint(x: ring.midX, y: ring.midY))), text: note ?? companion?.text ?? "", isCard: note != nil)
+            }
+        }
         guard briefly else { return }
         fade = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(650))
-            guard !Task.isCancelled else { return }
-            self?.hide()
+            guard !Task.isCancelled, let self else { return }
+            self.ring = nil
+            self.closeIfEmpty()
         }
     }
 
+    /// What the task is doing now. Nib comes out when there is something to follow.
+    func follow(_ text: String, isThinking: Bool) {
+        guard showsCompanion, !isNibHome else { return }
+        leave?.cancel()
+        let spot = companion?.spot ?? Self.startingSpot()
+        guard companion?.text != text || companion?.isThinking != isThinking || companion?.isCard == true else { return }
+        update(keepsFade: true) { go(to: spot, text: text, isThinking: isThinking) }
+    }
+
+    /// An answer stays long enough to read.
+    func show(answer: String, for time: Duration) {
+        guard showsCompanion, !isNibHome else { return }
+        let spot = companion?.spot ?? Self.startingSpot()
+        update { go(to: spot, text: answer, isCard: true) }
+        leave = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            guard !Task.isCancelled else { return }
+            self?.dropCompanion()
+        }
+    }
+
+    private func go(to spot: CGPoint, text: String, isThinking: Bool = false, isCard: Bool = false) {
+        leave?.cancel()
+        let wasAway = companion != nil
+        companion = Companion(spot: spot, text: text, isThinking: isThinking, isCard: isCard)
+        if !wasAway { onAway?(true) }
+    }
+
+    /// Nib goes back to the notch.
+    func dropCompanion() {
+        leave?.cancel()
+        guard companion != nil else { return }
+        companion = nil
+        onAway?(false)
+        closeIfEmpty()
+    }
+
+    /// Rings, numbers and the grid go; Nib goes home a moment later unless there is more.
     func hide() {
         fade?.cancel()
         marks = []
         ring = nil
         grid = nil
+        if companion != nil {
+            leave?.cancel()
+            leave = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(900))
+                guard !Task.isCancelled else { return }
+                self?.dropCompanion()
+            }
+        }
+        closeIfEmpty()
+    }
+
+    /// Without the panels there is nothing to draw, so nothing costs anything.
+    private func closeIfEmpty() {
+        guard marks.isEmpty, ring == nil, grid == nil, companion == nil else { return }
         panels.forEach { $0.orderOut(nil) }
         panels = []
     }
 
-    private func update(_ change: () -> Void) {
-        fade?.cancel()
+    /// Out of the way for a picture of the window.
+    func whileInvisible<T>(_ work: () async -> T) async -> T {
+        guard !panels.isEmpty else { return await work() }
+        panels.forEach { $0.alphaValue = 0 }
+        try? await Task.sleep(for: .milliseconds(35))
+        defer { panels.forEach { $0.alphaValue = 1 } }
+        return await work()
+    }
+
+    private func update(keepsFade: Bool = false, _ change: () -> Void) {
+        if !keepsFade { fade?.cancel() }
         change()
-        guard panels.count != NSScreen.screens.count || panels.isEmpty else { return }
+        let now = NSScreen.screens.map(Self.topLeftFrame(of:))
+        guard panels.isEmpty || screens != now else { return }
         panels.forEach { $0.orderOut(nil) }
+        screens = now
         panels = NSScreen.screens.map(makePanel)
+    }
+
+    // MARK: Where Nib stands
+
+    /// The screen around a point, as the space Nib may stand in.
+    private static func screen(at point: CGPoint) -> CGRect {
+        let frames = NSScreen.screens.map(topLeftFrame(of:))
+        return frames.first { $0.contains(point) } ?? frames.first ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    private static func startingSpot() -> CGPoint {
+        let pointer = CGEvent(source: nil)?.location ?? .zero
+        return spot(beside: CGRect(x: pointer.x, y: pointer.y, width: 18, height: 22), on: screen(at: pointer))
+    }
+
+    /// Beside a thing, never on it: right below it if there is room, else on another side.
+    nonisolated static func spot(beside frame: CGRect, on screen: CGRect, size: CGSize = CGSize(width: 36, height: 36)) -> CGPoint {
+        let room = screen.insetBy(dx: 8, dy: 8)
+        // Something as large as a window: stand inside, at the bottom right.
+        if frame.width > screen.width * 0.6, frame.height > screen.height * 0.5 {
+            return CGPoint(x: min(frame.maxX, room.maxX) - size.width - 24, y: min(frame.maxY, room.maxY) - size.height - 24)
+        }
+        let gap: CGFloat = 10
+        let choices = [
+            CGPoint(x: frame.maxX + gap, y: frame.maxY + gap - 4), CGPoint(x: frame.minX - gap - size.width, y: frame.maxY + gap - 4),
+            CGPoint(x: frame.maxX + gap, y: frame.minY - gap - size.height), CGPoint(x: frame.minX - gap - size.width, y: frame.minY - gap - size.height),
+            CGPoint(x: frame.midX, y: frame.maxY + gap), CGPoint(x: frame.midX, y: frame.minY - gap - size.height),
+        ]
+        if let free = choices.first(where: { room.contains(CGRect(origin: $0, size: size)) }) { return free }
+        return CGPoint(x: min(max(frame.maxX + gap, room.minX), room.maxX - size.width), y: min(max(frame.maxY + gap, room.minY), room.maxY - size.height))
     }
 
     private func makePanel(on screen: NSScreen) -> NSPanel {
@@ -90,6 +214,8 @@ private struct PilotOverlayView: View {
     /// The part of the desktop this screen shows.
     let area: CGRect
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
@@ -100,7 +226,12 @@ private struct PilotOverlayView: View {
                     if let frame = PilotOverlay.cell(number, of: grid) { cell(number, frame) }
                 }
             }
+            if let companion = overlay.companion, area.contains(CGPoint(x: companion.spot.x + 18, y: companion.spot.y + 18)) {
+                CompanionView(companion: companion, area: area)
+                    .transition(.opacity)
+            }
         }
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.82), value: overlay.companion)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .accessibilityHidden(true)
@@ -142,5 +273,54 @@ private struct PilotOverlayView: View {
         }
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX - area.minX, y: frame.minY - area.minY)
+    }
+}
+
+/// Nib with what it is doing in a dark label, like a piece of the notch.
+struct CompanionView: View {
+    let companion: PilotOverlay.Companion
+    let area: CGRect
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let x = companion.spot.x - area.minX, y = companion.spot.y - area.minY
+        // The label is on the side with room.
+        let isLeft = x > area.width - 380
+        ZStack(alignment: .topLeading) {
+            sprite.offset(x: x, y: y)
+            label
+                .frame(width: 340, alignment: isLeft ? .trailing : .leading)
+                .offset(x: isLeft ? x - 346 : x + 42, y: companion.isCard && y > area.height * 0.6 ? y - 60 : y + 6)
+        }
+    }
+
+    /// Two still pictures are enough: open eyes, and a blink now and then while it thinks.
+    @ViewBuilder private var sprite: some View {
+        if companion.isThinking, !reduceMotion {
+            TimelineView(.periodic(from: .now, by: 0.4)) { context in
+                let tick = Int(context.date.timeIntervalSinceReferenceDate / 0.4)
+                SpriteView(frame: MascotArt.stillFrame(for: tick % 5 == 0 ? .sleep : .working), pixelSize: 2)
+                    .offset(y: tick % 2 == 0 ? 0 : -1)
+            }
+        } else {
+            SpriteView(frame: MascotArt.stillFrame(for: .working), pixelSize: 2)
+        }
+    }
+
+    private var label: some View {
+        let shape = RoundedRectangle(cornerRadius: companion.isCard ? 12 : 13, style: .continuous)
+        return Text(companion.text)
+            .font(.system(size: companion.isCard ? 13 : 12, weight: .medium))
+            .foregroundStyle(.white.opacity(0.95))
+            .lineLimit(companion.isCard ? 12 : 1)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, companion.isCard ? 12 : 10)
+            .padding(.vertical, companion.isCard ? 9 : 5)
+            .background(shape.fill(Color.black.opacity(0.88)))
+            .overlay(shape.strokeBorder(NibColor.lilac.opacity(0.55), lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            .opacity(companion.text.isEmpty ? 0 : 1)
     }
 }

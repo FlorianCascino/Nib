@@ -1,8 +1,14 @@
 import SwiftUI
 
-/// The Pilot section: what the keys do, what is waiting to happen, and what was done.
+/// The Pilot section. Now: say or type a task, and follow it. History: what was asked, with
+/// the steps. Routines: tasks and notes you keep.
 struct PilotPanelView: View {
     let module: PilotModule
+
+    enum Page: String, CaseIterable { case now = "Now", history = "History", routines = "Routines" }
+    @State private var page = Page.now
+    @AppStorage("pilot.draft") private var draft = ""
+    @State private var mode = PilotMode.act
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
@@ -15,9 +21,12 @@ struct PilotPanelView: View {
             } else if module.claudeUsesSameKeys {
                 SectionNote(text: "Claude is open and its Quick write may use the same keys. If both answer, turn one off or choose other keys in Settings.", isWarning: false)
             }
-            HStack(alignment: .top, spacing: Spacing.m) {
-                examples.frame(width: 262, alignment: .leading)
-                ScrollView { activity }.scrollIndicators(.never)
+            Group {
+                switch page {
+                case .now: PilotNowPage(module: module, draft: $draft, mode: $mode)
+                case .history: PilotHistoryPage(module: module)
+                case .routines: PilotRoutinesPage(module: module)
+                }
             }
             .padding(.top, Spacing.xs)
         }
@@ -25,6 +34,7 @@ struct PilotPanelView: View {
         .onAppear {
             module.permissions?.refresh()
             module.refreshLanguage()
+            mode = module.settings.mode
         }
     }
 
@@ -32,20 +42,46 @@ struct PilotPanelView: View {
 
     private var topBar: some View {
         SectionTopBar {
+            HStack(spacing: 2) {
+                ForEach(Page.allCases, id: \.self) { item in
+                    Button { page = item } label: {
+                        Text(item.rawValue)
+                            .font(.system(size: 12, weight: page == item ? .semibold : .medium))
+                            .foregroundStyle(.white.opacity(page == item ? 0.95 : 0.5))
+                            .padding(.horizontal, 9)
+                            .frame(height: 24)
+                            .background(Capsule().fill(Color.white.opacity(page == item ? 0.12 : 0)))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(page == item ? .isSelected : [])
+                }
+            }
+            state.padding(.leading, Spacing.s)
+        } actions: {
+            if module.live.isRunning {
+                SectionButton(title: "Stop", systemImage: "stop.fill", prominent: true) { module.stopTasks() }
+            } else {
+                SectionButton(title: module.mode == .handsFree ? "Stop listening" : "Listen hands-free",
+                              systemImage: module.mode == .handsFree ? "stop.fill" : "ear", prominent: true) {
+                    NotificationCenter.default.post(name: .nibClosePanel, object: nil)
+                    module.toggleHandsFree()
+                }
+                .disabled(problem != nil)
+            }
+        }
+    }
+
+    @ViewBuilder private var state: some View {
+        if module.live.question != nil { SectionState(text: "Waiting for you", tone: .attention) }
+        else if module.live.isRunning { SectionState(text: "Working", tone: .busy, detail: module.live.engine) }
+        else {
             switch module.mode {
-            case .idle:
-                SectionState(text: problem == nil ? "Ready" : "Not ready yet", tone: problem == nil ? .good : .attention, detail: module.settings.languageName)
+            case .idle: SectionState(text: problem == nil ? "Ready" : "Not ready yet", tone: problem == nil ? .good : .attention)
             case .dictating: SectionState(text: "Dictating", tone: .live)
             case .commanding: SectionState(text: "Listening", tone: .live)
-            case .handsFree: SectionState(text: "Listening hands-free", tone: .live, detail: "stops after 3 quiet minutes")
+            case .handsFree: SectionState(text: "Listening hands-free", tone: .live)
             }
-        } actions: {
-            SectionButton(title: module.mode == .handsFree ? "Stop listening" : "Listen hands-free",
-                          systemImage: module.mode == .handsFree ? "stop.fill" : "ear", prominent: true) {
-                NotificationCenter.default.post(name: .nibClosePanel, object: nil)
-                module.toggleHandsFree()
-            }
-            .disabled(problem != nil)
         }
     }
 
@@ -81,17 +117,42 @@ struct PilotPanelView: View {
         case .ready, .unknown: return nil
         }
     }
+}
 
-    // MARK: Examples
+// MARK: - Now
+
+private struct PilotNowPage: View {
+    let module: PilotModule
+    @Binding var draft: String
+    @Binding var mode: PilotMode
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            PilotAskField(module: module, draft: $draft, mode: $mode)
+            if module.live.isRunning {
+                PilotRunningView(module: module)
+            } else {
+                HStack(alignment: .top, spacing: Spacing.m) {
+                    examples.frame(width: 262, alignment: .leading)
+                    ScrollView { aside }.scrollIndicators(.never)
+                }
+                .padding(.top, Spacing.xs)
+            }
+        }
+    }
 
     private var examples: some View {
         VStack(alignment: .leading, spacing: 5) {
+            keyRow(module.settings.commandKey, "Hold and say what you want")
             keyRow(module.settings.dictateKey, "Hold to dictate")
-            keyRow(module.settings.commandKey, "Hold to give a command")
             keyRow(module.settings.commandKey, "Tap twice: hands-free")
-            Text("You can say").font(.caption).foregroundStyle(.white.opacity(0.55)).padding(.top, 6)
+            Text("For example").font(.caption).foregroundStyle(.white.opacity(0.55)).padding(.top, 5)
             ForEach(Self.phrases(dutch: module.settings.speaksDutch), id: \.self) { phrase in
-                Text("“\(phrase)”").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.85)
+                Button { draft = phrase } label: {
+                    Text("“\(phrase)”").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.8).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Put it in the field")
             }
         }
     }
@@ -110,80 +171,370 @@ struct PilotPanelView: View {
     }
 
     static func phrases(dutch: Bool) -> [String] {
-        dutch ? ["Druk op approve", "Klik op het vinkje bij rapport", "Klik om half vier op opslaan", "Geef toestemming om te mergen als dit gevraagd wordt",
-                 "Muis naar links", "Scroll omlaag", "Toon nummers", "Vertaal dit naar het Engels"]
-            : ["Press approve", "Click the checkbox beside report", "Click save at half past three", "Approve it when it asks to merge",
-               "Mouse left", "Scroll down", "Show numbers", "Translate this to Dutch"]
+        dutch ? ["Vat deze pagina samen", "Zet de afspraak uit deze mail in mijn agenda", "Laat zien waar ik de donkere modus aanzet",
+                 "Druk op approve", "Klik om half vier op opslaan", "Geef toestemming om te mergen als dit gevraagd wordt", "Vertaal dit naar het Engels"]
+            : ["Summarise this page", "Put the appointment in this mail in my calendar", "Show me where to turn on dark mode",
+               "Press approve", "Click save at half past three", "Approve it when it asks to merge", "Translate this to Dutch"]
     }
 
-    // MARK: Waiting and done
-
-    private var activity: some View {
+    private var aside: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !module.waiting.isEmpty {
-                heading("Waiting")
+                PilotHeading("Waiting")
                 ForEach(module.waiting.orders) { order in
-                    WaitingRow(symbol: "checkmark.seal", title: "Approve “\(order.order.topic)” in \(order.appName)",
-                               detail: "\(order.usesLeft == 1 ? "Once" : "Up to \(order.usesLeft) times"), until \(order.until.formatted(date: .omitted, time: .shortened))") {
-                        module.waiting.remove(order.id)
+                    PilotCard(symbol: "checkmark.seal", title: "Approve “\(order.order.topic)” in \(order.appName)",
+                              detail: "\(order.usesLeft == 1 ? "Once" : "Up to \(order.usesLeft) times"), until \(order.until.formatted(date: .omitted, time: .shortened))") {
+                        SectionIconButton(systemImage: "xmark", help: "Don't do this") { module.waiting.remove(order.id) }
                     }
                 }
                 ForEach(module.waiting.scheduled) { command in
-                    WaitingRow(symbol: "clock", title: command.spoken,
-                               detail: "\(command.date.formatted(date: Calendar.current.isDateInToday(command.date) ? .omitted : .abbreviated, time: .shortened)) in \(command.appName). The Mac must be awake and unlocked.") {
-                        module.waiting.remove(command.id)
+                    PilotCard(symbol: "clock", title: command.spoken,
+                              detail: "\(command.date.formatted(date: Calendar.current.isDateInToday(command.date) ? .omitted : .abbreviated, time: .shortened)) in \(command.appName). The Mac must be awake and unlocked.") {
+                        SectionIconButton(systemImage: "xmark", help: "Don't do this") { module.waiting.remove(command.id) }
                     }
                 }
             }
-            if module.log.isEmpty {
-                if module.waiting.isEmpty {
-                    Text("What you say and what Nib does with it shows here. It's gone when Nib quits, and nothing leaves this Mac.")
-                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                HStack {
-                    heading("Done")
-                    Spacer(minLength: 0)
-                    Button("Clear") { module.clearLog() }.buttonStyle(.plain).font(.caption).foregroundStyle(.white.opacity(0.55))
-                }
-                ForEach(module.log) { entry in
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-                        Circle().fill(entry.tone.color).frame(width: 6, height: 6)
-                        VStack(alignment: .leading, spacing: 1) {
-                            if !entry.spoken.isEmpty { Text(entry.spoken).foregroundStyle(.white.opacity(0.9)).lineLimit(2) }
-                            Text(entry.result).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
-                        }
-                        Spacer(minLength: 0)
-                        Text(entry.date.formatted(date: .omitted, time: .shortened)).monospacedDigit().foregroundStyle(.white.opacity(0.4))
-                    }
-                    .font(.system(size: 12))
-                    .textSelection(.enabled)
-                }
+            if let last = module.store.entries.first {
+                PilotHeading("Last")
+                PilotEntryRow(module: module, entry: last, isOpen: true)
+            } else if module.waiting.isEmpty {
+                Text("Say it or type it. Nib does simple things at once, and works through the rest step by step with a model on this Mac. Nothing leaves it.")
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    private func heading(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.white.opacity(0.55))
+/// Type what you want. Return starts it, ⌥Return makes a new line: one task per line.
+private struct PilotAskField: View {
+    let module: PilotModule
+    @Binding var draft: String
+    @Binding var mode: PilotMode
+    @FocusState private var isFocused: Bool
+
+    private var isOpenQuestion: Bool { module.live.question?.kind == .open }
+    private var count: Int { TaskRequest.list(draft, mode: mode).count }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Spacing.s) {
+            TextField(isOpenQuestion ? "Your answer" : (module.live.isRunning ? "What should Nib do after this?" : "What should Nib do?"), text: $draft, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(1...3)
+                .focused($isFocused)
+                .onSubmit(send)
+            if !isOpenQuestion {
+                Menu {
+                    Picker("", selection: $mode) { ForEach(PilotMode.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.inline).labelsHidden()
+                } label: {
+                    Text(mode.title).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(mode.explanation)
+            }
+            Button(action: send) {
+                Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 22, height: 22).background(Circle().fill(NibColor.lilacShade)).contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .opacity(count == 0 ? 0.4 : 1)
+            .disabled(count == 0)
+            .help(count > 1 ? "Start these \(count) tasks" : "Start")
+            .accessibilityLabel("Start")
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: Radius.card).fill(Color.white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(isFocused ? NibColor.lilac.opacity(0.6) : Color.white.opacity(0.08), lineWidth: 1))
+        .onAppear { isFocused = true }
+    }
+
+    private func send() {
+        guard count > 0 else { return }
+        let text = draft
+        draft = ""
+        module.submit(text, mode: mode)
     }
 }
 
-private struct WaitingRow: View {
+/// The task that runs: its steps, a question when there is one, and what comes after it.
+private struct PilotRunningView: View {
+    let module: PilotModule
+
+    var body: some View {
+        let live = module.live
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(live.request?.text ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.95)).lineLimit(2)
+                Spacer(minLength: Spacing.s)
+                if let started = live.started {
+                    Text(started, style: .timer).font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.45))
+                }
+            }
+            if let question = live.question {
+                HStack(spacing: Spacing.s) {
+                    Text(question.text).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.95)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if question.kind == .yesNo {
+                        SectionButton(title: "No") { module.answer(false) }
+                        SectionButton(title: "Yes", prominent: true) { module.answer(true) }
+                    }
+                }
+                .padding(Spacing.s)
+                .background(RoundedRectangle(cornerRadius: Radius.row).fill(StatusTone.attention.color.opacity(0.16)))
+            }
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(live.steps) { PilotStepRow(step: $0).id($0.id) }
+                        if live.question == nil, live.phase != .working { PilotStepRow(step: StepRecord(text: live.line)).opacity(0.7) }
+                        if !live.queue.isEmpty {
+                            PilotHeading("After this").padding(.top, 4)
+                            ForEach(live.queue) { request in
+                                PilotCard(symbol: "text.line.first.and.arrowtriangle.forward", title: request.text, detail: nil) {
+                                    SectionIconButton(systemImage: "xmark", help: "Take it out") { module.removeFromQueue(request.id) }
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollIndicators(.never)
+                .onChange(of: live.steps.last?.id) { _, last in if let last { reader.scrollTo(last, anchor: .bottom) } }
+            }
+        }
+        .padding(.top, Spacing.xs)
+    }
+}
+
+private struct PilotStepRow: View {
+    let step: StepRecord
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(color).frame(width: 12)
+            Text(step.text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8)).lineLimit(2)
+            Spacer(minLength: 0)
+            if step.duration >= 0.1 {
+                Text("\(step.duration.formatted(.number.precision(.fractionLength(1)))) s").font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.35))
+            }
+        }
+    }
+
+    private var symbol: String {
+        switch step.state {
+        case .done: "checkmark"
+        case .running: "circle.dotted"
+        case .skipped: "minus"
+        case .failed: "exclamationmark"
+        }
+    }
+
+    private var color: Color {
+        switch step.state {
+        case .done: StatusTone.good.color
+        case .running: StatusTone.busy.color
+        case .skipped: .white.opacity(0.4)
+        case .failed: StatusTone.attention.color
+        }
+    }
+}
+
+// MARK: - History
+
+private struct PilotHistoryPage: View {
+    let module: PilotModule
+    @State private var opened: UUID?
+    @State private var isSure = false
+
+    var body: some View {
+        let days = Self.days(module.store.entries)
+        if days.isEmpty {
+            Text("What you ask and what Nib does with it shows here for 30 days. What you dictate or have typed isn't kept.")
+                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(days, id: \.day) { day in
+                        HStack {
+                            PilotHeading(Self.title(day.day))
+                            Spacer()
+                            if day.day == days.first?.day {
+                                Button(isSure ? "Really clear everything?" : "Clear") {
+                                    if isSure { module.store.clearEntries() }
+                                    isSure.toggle()
+                                }
+                                .buttonStyle(.plain).font(.caption).foregroundStyle(isSure ? StatusTone.attention.color : .white.opacity(0.55))
+                            }
+                        }
+                        ForEach(day.entries) { entry in
+                            PilotEntryRow(module: module, entry: entry, isOpen: opened == entry.id)
+                                .contentShape(Rectangle())
+                                .onTapGesture { opened = opened == entry.id ? nil : entry.id }
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+    }
+
+    static func days(_ entries: [PilotEntry]) -> [(day: Date, entries: [PilotEntry])] {
+        let calendar = Calendar.current
+        return Dictionary(grouping: entries) { calendar.startOfDay(for: $0.date) }.sorted { $0.key > $1.key }.map { ($0.key, $0.value.sorted { $0.date > $1.date }) }
+    }
+
+    private static func title(_ day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+}
+
+/// One thing you asked. Opened: the steps, and what you can do with it.
+private struct PilotEntryRow: View {
+    let module: PilotModule
+    let entry: PilotEntry
+    let isOpen: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                Circle().fill(entry.tone.color).frame(width: 6, height: 6)
+                VStack(alignment: .leading, spacing: 1) {
+                    if !entry.spoken.isEmpty { Text(entry.spoken).foregroundStyle(.white.opacity(0.9)).lineLimit(isOpen ? 4 : 1) }
+                    Text(entry.result).foregroundStyle(.white.opacity(isOpen ? 0.75 : 0.5)).lineLimit(isOpen ? 12 : 1).textSelection(.enabled)
+                }
+                Spacer(minLength: 0)
+                Text(entry.date.formatted(date: .omitted, time: .shortened)).monospacedDigit().foregroundStyle(.white.opacity(0.4))
+            }
+            .font(.system(size: 12))
+            if isOpen {
+                if let steps = entry.steps {
+                    VStack(alignment: .leading, spacing: 3) { ForEach(steps.suffix(12)) { PilotStepRow(step: $0) } }.padding(.leading, 14)
+                }
+                HStack(spacing: 6) {
+                    SectionButton(title: "Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(entry.result, forType: .string)
+                    }
+                    if !entry.spoken.isEmpty, !entry.spoken.hasSuffix("…") { SectionButton(title: "Again") { module.runAgain(entry) } }
+                    SectionButton(title: "Remove") { module.store.remove(entry: entry.id) }
+                    if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).lineLimit(1) }
+                }
+                .padding(.leading, 14)
+            }
+        }
+        .padding(.horizontal, Spacing.s)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(isOpen ? 0.06 : 0)))
+    }
+
+    private var detail: String? {
+        guard let duration = entry.duration else { return nil }
+        return "\(Int(duration.rounded())) s" + (entry.engine.map { " with \($0)" } ?? "")
+    }
+}
+
+// MARK: - Routines and notes
+
+private struct PilotRoutinesPage: View {
+    let module: PilotModule
+    @State private var name = ""
+    @State private var note = ""
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.m) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    PilotHeading("Routines")
+                    if module.canKeepLast {
+                        field("Keep the last task as…", $name) {
+                            module.keepLast(as: name)
+                            name = ""
+                        }
+                    }
+                    if module.store.routines.isEmpty {
+                        hint(module.settings.speaksDutch ? "Klaar met een taak die je vaker doet? Zeg “bewaar dit als weekrapport”. Daarna is “doe weekrapport” genoeg."
+                            : "Done with a task you do more often? Say “keep this as weekly report”. After that, “do weekly report” is enough.")
+                    }
+                    ForEach(module.store.routines) { routine in
+                        PilotCard(symbol: "arrow.trianglehead.2.clockwise", title: routine.name, detail: "\(routine.steps.count) steps" + (routine.lastRun.map { ", last on \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")) {
+                            SectionButton(title: "Run") { module.run(routine) }.disabled(module.live.isRunning)
+                            SectionIconButton(systemImage: "trash", help: "Remove this routine") { module.store.remove(routine: routine.id) }
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    PilotHeading("To remember")
+                    field("Something Nib should know", $note) {
+                        if case .remember(let text, let app)? = PilotPhrase("remember " + note) { module.store.remember(text, app: app) } else { module.store.remember(note, app: nil) }
+                        note = ""
+                    }
+                    if module.store.notes.isEmpty {
+                        hint(module.settings.speaksDutch ? "Zeg “onthoud dat mijn weekrapport in Numbers staat”, of voor één app: “onthoud voor Slack: schrijf kort”."
+                            : "Say “remember that my weekly report is in Numbers”, or for one app: “remember for Slack: keep it short”.")
+                    }
+                    ForEach(module.store.notes) { note in
+                        PilotCard(symbol: note.app == nil ? "brain" : "app", title: note.text, detail: note.app) {
+                            SectionIconButton(systemImage: "xmark", help: "Forget this") { module.store.remove(note: note.id) }
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func field(_ title: String, _ text: Binding<String>, save: @escaping () -> Void) -> some View {
+        TextField(title, text: text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 12))
+            .foregroundStyle(.white.opacity(0.95))
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.07)))
+            .onSubmit { if !text.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty { save() } }
+    }
+}
+
+// MARK: - Parts
+
+private struct PilotHeading: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.caption).foregroundStyle(.white.opacity(0.55)) }
+}
+
+private struct PilotCard<Buttons: View>: View {
     let symbol: String
     let title: String
-    let detail: String
-    let remove: () -> Void
+    let detail: String?
+    @ViewBuilder let buttons: () -> Buttons
 
     var body: some View {
         HStack(spacing: Spacing.s) {
             Image(systemName: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(NibColor.lilac).frame(width: 16)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.9)).lineLimit(2)
-                Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).lineLimit(2)
+                if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)).lineLimit(2) }
             }
             Spacer(minLength: 0)
-            SectionIconButton(systemImage: "xmark", help: "Don't do this", action: remove)
+            buttons()
         }
         .padding(.horizontal, Spacing.s)
         .padding(.vertical, 5)
@@ -198,12 +549,22 @@ struct PilotSettingsView: View {
     @Bindable var settings: PilotSettings
     @State private var models: [LlamaModel] = []
     @State private var appleProblem: String?
+    @State private var microphones: [(id: String, name: String)] = []
 
-    /// Small models known to point well, for people who look for one.
-    static let suggestions: [(name: String, repo: String, note: String)] = [
-        ("Deixis 0.8B", "eschatialabs/Deixis-0.8B-GGUF", "about 1 GB in memory, says so when it doesn't see the thing"),
-        ("Holo 3.1 4B", "Hcompany/Holo-3.1-4B-GGUF", "about 3.5 GB in memory, points better and can also write"),
-    ]
+    /// The two best that fit for tasks, and the best for pointing.
+    private var advice: [ModelAdvice.Pick] {
+        let memory = ModelAdvice.memoryOfThisMac + 0.5
+        return Array(ModelAdvice.tasks.filter { $0.memory <= memory }.prefix(2)) + ModelAdvice.pointing.filter { $0.memory <= memory }.prefix(1)
+    }
+
+    private var hasModel: Bool { ModelAdvice.best(of: models, for: .tasks) != nil || appleProblem == nil }
+
+    /// What "Automatic" comes down to now.
+    private var automatic: String {
+        if let best = ModelAdvice.best(of: models, for: .tasks) { return "Now \(best.shortName) for tasks" + (appleProblem == nil ? ", and Apple's built-in model for small jobs." : ".") }
+        guard let appleProblem else { return "Now Apple's built-in model, which manages one or two steps. For real tasks, get one of the models below." }
+        return "No model yet: \(appleProblem). Get one of the models below."
+    }
 
     var body: some View {
         Form {
@@ -220,6 +581,11 @@ struct PilotSettingsView: View {
                     case .unknown: Text("Checking…").foregroundStyle(.secondary)
                     }
                 }
+                Picker("Microphone", selection: $settings.microphone) {
+                    Text("The one macOS uses").tag("")
+                    ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
+                    if !settings.microphone.isEmpty, !microphones.contains(where: { $0.id == settings.microphone }) { Text("Not connected").tag(settings.microphone) }
+                }
                 if let error = module.lastError { Text(error).font(.caption).foregroundStyle(.orange) }
                 Text("Nib uses the dictation model that is part of macOS. It runs on this Mac and takes no memory while you're silent. Commands work in Dutch and English in every language.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -232,42 +598,51 @@ struct PilotSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
 
-            Section("Care") {
-                Toggle("Count down before sending, deleting, paying or merging", isOn: $settings.askFirst)
-                Text("When Nib had to guess which button you meant, it always shows it first and waits for your yes.")
+            Section("Tasks") {
+                Picker("Unless you say otherwise", selection: $settings.mode) {
+                    ForEach(PilotMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Text(settings.mode.explanation).font(.caption).foregroundStyle(.secondary)
+                Toggle("Count down before sending, deleting or merging", isOn: $settings.askFirst)
+                Text("Paying, ordering and signing always wait for your yes, and so does anything hard to undo that you didn't ask for. Passwords and privacy settings Nib leaves to you.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Nib flies along over the screen", isOn: $settings.showsCompanion)
+                Toggle("Read answers aloud", isOn: $settings.speaks)
             }
 
-            Section("Models on demand") {
-                Picker("Loose wording and writing", selection: thinker) {
-                    Text("Apple's built-in model").tag("automatic")
+            Section("Models on this Mac") {
+                Picker("Tasks, questions and writing", selection: thinker) {
+                    Text("Automatic").tag("automatic")
                     Text("Off").tag("off")
                     ForEach(models) { Text($0.shortName).tag($0.id) }
                     if case .llama(let id) = settings.thinker, !models.contains(where: { $0.id == id }) { Text(LlamaModel(id: id).shortName).tag(id) }
                 }
-                if let appleProblem, settings.thinker == .automatic {
-                    Text(appleProblem).font(.caption).foregroundStyle(.orange)
-                }
-                Toggle("Tidy up dictated text with this model", isOn: $settings.tidy).disabled(settings.thinker == .off)
+                if settings.thinker == .automatic { Text(automatic).font(.caption).foregroundStyle(hasModel ? Color.secondary : Color.orange) }
                 Picker("Finding icons without a name", selection: pointer) {
+                    Text("Automatic").tag("automatic")
                     Text("Off").tag("off")
                     ForEach(models) { Text($0.shortName).tag($0.id) }
                     if case .llama(let id) = settings.pointer, !models.contains(where: { $0.id == id }) { Text(LlamaModel(id: id).shortName).tag(id) }
                 }
-                Text("Ordinary commands need no model at all. One of these is only loaded when a sentence calls for it, and leaves memory again after 5 minutes. The list shows the models in your Llama app; finding icons needs one that can see pictures:")
+                Toggle("Tidy up dictated text with a model", isOn: $settings.tidy).disabled(settings.thinker == .off)
+                Text("Simple commands need no model. Otherwise one is loaded when a sentence calls for it, and it leaves memory again after 5 minutes. Get models in the Llama app; for this Mac with \(Int(ModelAdvice.memoryOfThisMac.rounded())) GB:")
                     .font(.caption).foregroundStyle(.secondary)
-                ForEach(Self.suggestions, id: \.repo) { suggestion in
+                ForEach(advice) { pick in
                     HStack {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(suggestion.name)
-                            Text(suggestion.note).font(.caption).foregroundStyle(.secondary)
+                            Text(pick.name)
+                            Text("\(pick.size.formatted()) GB. \(pick.note)").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Copy name") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(suggestion.repo, forType: .string)
+                        if models.contains(where: { ModelAdvice.pick(for: $0.id, job: .tasks) == pick || ModelAdvice.pick(for: $0.id, job: .pointing) == pick }) {
+                            Text("You have it").foregroundStyle(.secondary)
+                        } else {
+                            Button("Copy name") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(pick.repo, forType: .string)
+                            }
+                            .help("Copies “\(pick.repo)”, to look it up in the Llama app")
                         }
-                        .help("Copies “\(suggestion.repo)”, to look it up in the Llama app")
                     }
                 }
             }
@@ -291,11 +666,13 @@ struct PilotSettingsView: View {
             module.permissions?.refresh()
             module.refreshLanguage()
             appleProblem = LocalReasoner.appleModelProblem
+            microphones = MicrophoneFeed.devices()
         }
         .task {
             if let probe = await LlamaServer.probe(), LocalReasoner.isLocal(probe.url) { models = probe.models }
         }
         .onChange(of: settings.language) { module.refreshLanguage() }
+        .onChange(of: settings.showsCompanion) { module.applyCompanion() }
         .onChange(of: settings.dictateKey) { module.applyKeys() }
         .onChange(of: settings.commandKey) { module.applyKeys() }
     }

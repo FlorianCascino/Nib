@@ -6,7 +6,7 @@ extension Notification.Name {
 }
 
 /// What a status dot's colour means. The same colours mean the same thing everywhere.
-nonisolated enum StatusTone: Int, Sendable, Comparable {
+nonisolated enum StatusTone: Int, Codable, Sendable, Comparable {
     /// Running fine: a model loaded, the Mac kept awake.
     case good
     /// Busy: Claude Code writing, a watched process running.

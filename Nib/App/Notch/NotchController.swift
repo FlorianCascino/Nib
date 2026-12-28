@@ -129,6 +129,8 @@ final class NotchController {
                 self?.showPeek(Peek(title: title, detail: detail, tone: .good, notice: notice))
             case .pilot(let line):
                 self?.showPilot(line)
+            case .mascotAway(let isAway):
+                self?.isMascotAway = isAway
             case .actionFailed(let reason):
                 // The open panel shows this as a toast; closed, it would go unseen.
                 self?.showPeek(Peek(title: reason, detail: nil, tone: .attention, notice: nil))
@@ -186,6 +188,8 @@ final class NotchController {
     /// The mascot comes out beside the closed notch only when something worth seeing
     /// happens: a recording, a loaded model, something that needs you.
     var showsMascotWhenClosed: Bool { leadStatus != nil }
+    /// Out on the screen with Pilot: beside the notch only the sign stays.
+    private(set) var isMascotAway = false
 
     nonisolated static func lead(of statuses: [NotchStatus]) -> NotchStatus? {
         statuses.first { $0.activity == .recording }
@@ -246,6 +250,7 @@ final class NotchController {
         panel?.acceptsKeyboard = true
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
+        model.events.post(.panelShown(true))
     }
 
     func open(section: String? = nil) {
@@ -260,6 +265,7 @@ final class NotchController {
         panel?.acceptsKeyboard = true
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
+        model.events.post(.panelShown(true))
         // After the first frame of the animation, so opening never waits on the disk.
         Task { [weak self] in
             self?.model.permissions.refresh()
@@ -281,6 +287,7 @@ final class NotchController {
         phase = .closed
         isPinned = false
         model.mascot.isPanelVisible = false
+        model.events.post(.panelShown(false))
         model.registry.returnBorrowed()
         guard let panel else { return }
         panel.ignoresMouseEvents = true

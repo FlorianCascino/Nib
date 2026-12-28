@@ -25,7 +25,13 @@ nonisolated struct CommandParser: Sendable {
                 if found.range.lowerBound == 0, let literal = Self.dropping(found.range.count, wordsFrom: text) {
                     rest = [literal]
                 }
-                guard let commands = sequence(rest.joined(separator: " ")), commands.allSatisfy(Self.canWait) else { return nil }
+                guard let commands = sequence(rest.joined(separator: " ")) else {
+                    // "Om vier uur, vat mijn mail samen": a task for later. A time further on
+                    // in the sentence may belong to the task itself.
+                    guard found.range.lowerBound == 0, let task = rest.first, SpokenText.words(task).count > 1 else { return nil }
+                    return [.schedule(SpokenMoment(found.time), [.task(task)])]
+                }
+                guard commands.allSatisfy(Self.canWait) else { return nil }
                 return [.schedule(SpokenMoment(found.time), commands)]
             }
         }

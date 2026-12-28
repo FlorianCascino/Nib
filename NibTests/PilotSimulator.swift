@@ -159,8 +159,10 @@ final class SimMac: AgentHands {
                 state["url"] = name.replacingOccurrences(of: "https://", with: "").replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "www.", with: "")
             } else { return .failed("there is no app called “\(name)”") }
         case .menu(let path):
-            let name = path.joined(separator: " > ")
-            guard let action = apps[front]?.menus.first(where: { MenuTitle.same($0.key, name) })?.value else { return .failed("no menu item “\(name)”") }
+            let menus = apps[front]?.menus ?? [:]
+            let paths = menus.keys.sorted().map { $0.components(separatedBy: " > ") }
+            let (found, close) = MenuSearch.find(path, in: paths)
+            guard let name = found?.joined(separator: " > "), let action = menus[name] else { return .failed(MenuSearch.explained(path, close)) }
             events.append("menu \(name)")
             action(self)
         case .scroll(let direction, _):
@@ -192,13 +194,6 @@ final class SimMac: AgentHands {
         return true
     }
     func waitForPerson() async {}
-}
-
-enum MenuTitle {
-    nonisolated static func same(_ a: String, _ b: String) -> Bool {
-        func plain(_ text: String) -> String { SpokenText.normalize(text.replacingOccurrences(of: "›", with: " ")) }
-        return plain(a) == plain(b)
-    }
 }
 
 // MARK: - Apps

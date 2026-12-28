@@ -89,6 +89,8 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case hide
     case schedule(SpokenMoment, [PilotCommand])
     case standingOrder(StandingOrder)
+    /// Something the rules don't cover, in the person's words: a model works it out.
+    case task(String)
     case yes
     case no
     case stopListening

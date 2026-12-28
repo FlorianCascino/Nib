@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Tell the Mac what to do. Hold one key to dictate into any app, hold another to say what to do:
-/// press a button, move the pointer, type, scroll, open something, now, at a time, or
-/// when an app asks for it. Speech and understanding stay on this Mac.
+/// Say or type what you want and Nib does it on this Mac: a click or a key at once, by
+/// rules; something with more to it step by step, with a model that runs here. Or it shows
+/// you where to click. Hold one key to dictate, another to say what you want.
 @MainActor
 @Observable
 final class PilotModule: AssistantModule {
@@ -15,16 +15,23 @@ final class PilotModule: AssistantModule {
 
     private(set) var mode: Mode = .idle
     private(set) var isWorking = false
-    private(set) var log: [PilotEntry] = []
     private(set) var languageState: SpeechListener.LanguageState = .unknown
     private(set) var lastError: String?
 
     let settings = PilotSettings()
     let waiting = PilotWaiting()
     let reasoner = LocalReasoner()
+    let live = PilotLive()
+    let store: PilotStore
 
     @ObservationIgnored private var context: ModuleContext?
     @ObservationIgnored private var runner: PilotRunner?
+    @ObservationIgnored private var tasks: PilotTasks?
+    /// A model is being made ready for the sentence that is being said.
+    @ObservationIgnored private var hasWarmed = false
+    /// For "do that again".
+    @ObservationIgnored private var lastSaid: String?
+    @ObservationIgnored private var quitObserver: NSObjectProtocol?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private let keys = HoldKeyMonitor()
     @ObservationIgnored private var subscription: EventSubscription?
@@ -40,16 +47,25 @@ final class PilotModule: AssistantModule {
 
     /// Hands-free listening ends by itself after this long without a command.
     static let handsFreeLimit: Duration = .seconds(180)
-    static let maximumLog = 30
     static let claudeBundleID = "com.anthropic.claudefordesktop"
+
+    init(store: PilotStore = PilotStore()) { self.store = store }
 
     // MARK: Lifecycle
 
     func start(context: ModuleContext) {
         self.context = context
-        let runner = PilotRunner(context: context, settings: settings, reasoner: reasoner)
+        let runner = PilotRunner(context: context, settings: settings, reasoner: reasoner, live: live)
         runner.onProgress = { [weak self] text, tone in self?.show(text, tone: tone) }
+        runner.overlay.onAway = { [events = context.events] isAway in events.post(.mascotAway(isAway)) }
         self.runner = runner
+        applyCompanion()
+        let tasks = PilotTasks(context: context, settings: settings, runner: runner, reasoner: reasoner, store: store, live: live)
+        tasks.onLine = { [weak self] text, tone, time in self?.show(text, tone: tone, for: time) }
+        self.tasks = tasks
+        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [store] _ in
+            MainActor.assumeIsolated { store.saveNow() }
+        }
         keys.onOutput = { [weak self] output in self?.keyChanged(output) }
         keys.onEscape = { [weak self] in self?.escape() }
         applyKeys()
@@ -59,7 +75,11 @@ final class PilotModule: AssistantModule {
         waiting.onCheck = { [weak self] order in await self?.check(order) }
         waiting.start()
         subscription = context.events.subscribe { [weak self] event in
-            if case .needsAttention = event { self?.waiting.checkNow() }
+            switch event {
+            case .needsAttention: self?.waiting.checkNow()
+            case .panelShown(let isShown): self?.runner?.overlay.isNibHome = isShown
+            default: break
+            }
         }
         refreshLanguage()
     }
@@ -72,7 +92,12 @@ final class PilotModule: AssistantModule {
         talk?.cancel()
         work?.cancel()
         silence?.cancel()
+        tasks?.stop()
         runner?.stop()
+        runner?.overlay.dropCompanion()
+        if let quitObserver { NotificationCenter.default.removeObserver(quitObserver) }
+        quitObserver = nil
+        store.saveNow()
         mode = .idle
         Task { [listener, reasoner] in
             await listener.cancel()
@@ -80,10 +105,16 @@ final class PilotModule: AssistantModule {
         }
         show(nil)
         runner = nil
+        tasks = nil
         context = nil
     }
 
-    var isBusy: Bool { mode != .idle || !waiting.isEmpty }
+    var isBusy: Bool { mode != .idle || !waiting.isEmpty || live.isRunning }
+
+    func applyCompanion() {
+        runner?.overlay.showsCompanion = settings.showsCompanion
+        if !settings.showsCompanion { runner?.overlay.dropCompanion() }
+    }
 
     func applyKeys() { keys.keys = [settings.dictateKey, settings.commandKey] }
 
@@ -102,9 +133,11 @@ final class PilotModule: AssistantModule {
             cancelListening()
         case .tapped(let key):
             guard key == settings.commandKey, let runner else { return }
-            if runner.isCountingDown { runner.hurry() } else if runner.hasPending { execute([.yes], spoken: "✓") }
+            if runner.isCountingDown { runner.hurry() }
+            else if live.isRunning { runner.answer(.yes) }
+            else if runner.hasPending { execute([.yes], spoken: "✓") }
         case .doubleTapped(let key):
-            guard key == settings.commandKey, runner?.isCountingDown != true, !isWorking else { return }
+            guard key == settings.commandKey, runner?.isCountingDown != true, !isWorking, !live.isRunning else { return }
             toggleHandsFree()
         case .wait:
             break
@@ -113,13 +146,17 @@ final class PilotModule: AssistantModule {
 
     /// Esc stops whatever Nib is doing; it still reaches the app you are in.
     private func escape() {
-        guard mode != .idle || isWorking || runner?.hasPending == true || runner?.isCountingDown == true else { return }
+        guard mode != .idle || isWorking || live.isRunning || runner?.hasPending == true || runner?.isCountingDown == true else { return }
         stopWork()
         if mode == .handsFree { stopHandsFree() } else { cancelListening() }
     }
 
+    /// The Stop button: the task, and what stands in line.
+    func stopTasks() { stopWork() }
+
     private func stopWork() {
         stops += 1
+        tasks?.stop()
         runner?.stop()
     }
 
@@ -133,6 +170,7 @@ final class PilotModule: AssistantModule {
         }
         self.mode = mode
         lastError = nil
+        hasWarmed = false
         show("Listening…", tone: .live)
         prepareReading()
         talk = Task { [weak self] in
@@ -166,7 +204,7 @@ final class PilotModule: AssistantModule {
         guard mode != .idle else { return }
         let handsFree = mode == .handsFree
         do {
-            try await listener.start(locale: settings.locale, hints: mode == .dictating ? [] : Self.commandWords, handsFree: handsFree) { [weak self] update in
+            try await listener.start(locale: settings.locale, hints: mode == .dictating ? [] : Self.commandWords, handsFree: handsFree, microphone: settings.microphone) { [weak self] update in
                 self?.heard(update)
             }
         } catch is CancellationError {
@@ -181,8 +219,18 @@ final class PilotModule: AssistantModule {
         guard mode != .idle else { return }
         if update.isPhraseDone {
             phrase(update.text)
-        } else if !update.text.isEmpty, !isWorking {
-            show(update.text, tone: .live)
+        } else if !update.text.isEmpty {
+            if !isWorking, !live.isRunning { show(update.text, tone: .live) }
+            if mode == .commanding { warmUp(for: update.text) }
+        }
+    }
+
+    /// A sentence that the rules won't manage: get the model ready while you finish it.
+    private func warmUp(for text: String) {
+        guard !hasWarmed, !live.isRunning, SpokenText.words(text).count >= 4, parser.parse(text) == nil else { return }
+        hasWarmed = true
+        Task { [reasoner, settings] in
+            if let engine = try? await reasoner.engine(for: settings.thinker, .heavy) { reasoner.warm(engine) }
         }
     }
 
@@ -215,7 +263,6 @@ final class PilotModule: AssistantModule {
     private func fail(_ message: String, spoken: String?) {
         mode = .idle
         lastError = message
-        add(PilotEntry(spoken: spoken ?? "", result: message, tone: .attention))
         show(message, tone: .attention, for: .seconds(4))
         Task { [listener] in await listener.cancel() }
     }
@@ -249,6 +296,12 @@ final class PilotModule: AssistantModule {
     /// One sentence while listening hands-free. Ordinary talk is left alone: only what the
     /// rules recognise does something, and no model is woken for the rest.
     private func phrase(_ text: String) {
+        // Calling Nib by name makes anything a task; a running task may be waiting for words.
+        if TaskRequest.isAddressed(text) || live.question != nil {
+            restartSilence()
+            understand(text, reading: nil)
+            return
+        }
         guard let commands = parser.parse(text) else {
             if !isWorking { show("Listening…", detail: "“\(text)” isn't a command", tone: .live) }
             return
@@ -285,18 +338,126 @@ final class PilotModule: AssistantModule {
         }
     }
 
-    private func understand(_ text: String, reading: ScreenReading?) {
-        if let commands = parser.parse(text) {
-            execute(commands, spoken: text, reading: reading)
+    /// What to do with a sentence, said or typed.
+    private func understand(_ sentence: String, reading: ScreenReading?) {
+        let text = TaskRequest.withoutName(sentence)
+        let commands = parser.parse(text)
+        if live.isRunning {
+            duringTask(text, commands)
             return
         }
-        guard let runner else { return }
-        isWorking = true
-        work = Task { [weak self] in
-            let outcome = await runner.guess(text, known: reading)
-            self?.finished(outcome, spoken: text)
+        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
+        if let phrase = PilotPhrase(text, routines: store.routines, apps: apps) {
+            handle(phrase, spoken: text, reading: reading)
+            return
+        }
+        lastSaid = text
+        if let commands { execute(commands, spoken: text, reading: reading) } else { startTask(TaskRequest(sentence: text, mode: settings.mode), reading: reading) }
+    }
+
+    private func duringTask(_ text: String, _ commands: [PilotCommand]?) {
+        guard let runner, let tasks else { return }
+        if commands == [.no], live.question == nil {
+            stopWork()
+            return
+        }
+        if let question = live.question {
+            let first = SpokenText.words(text).first ?? ""
+            if commands == [.yes] || (question.kind == .yesNo && ["ja", "yes", "yep", "oke", "ok", "doe", "graag", "sure"].contains(first)) { runner.answer(.yes) }
+            else if commands == [.no] || question.kind == .yesNo { runner.answer(.no) }
+            else { runner.answer(.text(text)) }
+            return
+        }
+        // Showing the way: "next" goes on without having clicked.
+        if commands == [.yes] || ["verder", "volgende", "next", "go on", "gedaan", "done"].contains(SpokenText.normalize(text)) {
+            runner.answer(.yes)
+            return
+        }
+        if let later = text.prefixMatch(of: /(?i)(?:en\s+)?(?:daarna|hierna|straks|afterwards|after that|then|next)[,:]?\s+/) {
+            startTask(TaskRequest(sentence: String(text[later.range.upperBound...]), mode: settings.mode), reading: nil)
+            show("In line: \(text[later.range.upperBound...])", tone: .busy)
+            return
+        }
+        tasks.add(remark: text)
+        show("Nib takes that along: \(text)", tone: .busy)
+    }
+
+    private func handle(_ phrase: PilotPhrase, spoken: String, reading: ScreenReading?) {
+        switch phrase {
+        case .keepRoutine(let name):
+            guard let last = tasks?.last else {
+                finished(.failed("There is no finished task to keep yet"), spoken: spoken)
+                return
+            }
+            store.keep(Routine(name: name, request: last.request, steps: last.steps))
+            finished(.done("Kept as “\(name)”. Say “\(settings.speaksDutch ? "doe" : "do") \(name)” to run it."), spoken: spoken)
+        case .runRoutine(let id):
+            guard let routine = store.routines.first(where: { $0.id == id }) else { return }
+            run(routine)
+        case .remember(let text, let app):
+            store.remember(text, app: app)
+            finished(.done(app.map { "Remembered for \($0)" } ?? "Remembered"), spoken: spoken)
+        case .again:
+            guard let lastSaid else {
+                finished(.failed("There is nothing to repeat yet"), spoken: spoken)
+                return
+            }
+            understand(lastSaid, reading: reading)
+        case .showNotes:
+            let notes = store.notes.prefix(6).map { ($0.app.map { "\($0): " } ?? "") + $0.text }.joined(separator: "\n")
+            show(notes.isEmpty ? "Nothing yet. Say “onthoud dat …” or “remember that …”." : notes, tone: .good, for: .seconds(8))
         }
     }
+
+    // MARK: Tasks
+
+    private func startTask(_ request: TaskRequest, reading: ScreenReading?, routine: Routine? = nil) {
+        guard let context else { return }
+        guard context.permissions.checkAccessibility() else {
+            fail("Nib needs Accessibility to press and type for you", spoken: nil)
+            return
+        }
+        lineTask?.cancel()
+        tasks?.add([request], reading: reading, routine: routine)
+    }
+
+    /// From the field in the section: one task per line.
+    func submit(_ text: String, mode: PilotMode) {
+        let lines = TaskRequest.list(text, mode: mode)
+        guard let first = lines.first else { return }
+        lastError = nil
+        if live.question != nil {
+            runner?.answer(.text(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+            return
+        }
+        // Give the keyboard back to the app the task is about.
+        NotificationCenter.default.post(name: .nibClosePanel, object: nil)
+        if lines.count == 1, mode == .act, !live.isRunning {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                self?.understand(first.text, reading: nil)
+            }
+            return
+        }
+        for line in lines { startTask(line, reading: nil) }
+    }
+
+    func answer(_ isYes: Bool) { runner?.answer(isYes ? .yes : .no) }
+
+    func run(_ routine: Routine) {
+        NotificationCenter.default.post(name: .nibClosePanel, object: nil)
+        var request = routine.request
+        request.id = UUID()
+        request.mode = .act
+        startTask(request, reading: nil, routine: routine)
+    }
+
+    /// From the history.
+    func runAgain(_ entry: PilotEntry) { submit(entry.spoken, mode: entry.mode ?? .act) }
+
+    var canKeepLast: Bool { tasks?.last != nil }
+    func keepLast(as name: String) { handle(.keepRoutine(name), spoken: name, reading: nil) }
+    func removeFromQueue(_ id: UUID) { tasks?.removeFromQueue(id) }
 
     private func execute(_ commands: [PilotCommand], spoken: String, reading: ScreenReading? = nil) {
         guard let runner else { return }
@@ -323,7 +484,26 @@ final class PilotModule: AssistantModule {
                 return
             }
             let outcome = await runner.run(commands, reading: reading)
-            self?.finished(outcome, spoken: spoken)
+            guard let self else { return }
+            // Nothing with that name: a model may still know what is meant.
+            if case .failed(let reason) = outcome, self.mode != .handsFree, self.stops == mine, commands.count == 1, Self.canBecomeTask(commands[0], spoken, reason) {
+                self.isWorking = false
+                if (try? await self.reasoner.engine(for: self.settings.thinker, .heavy)) != nil {
+                    self.startTask(TaskRequest(sentence: spoken, mode: self.settings.mode), reading: nil)
+                    return
+                }
+            }
+            self.finished(outcome, spoken: spoken)
+        }
+    }
+
+    private static func canBecomeTask(_ command: PilotCommand, _ spoken: String, _ reason: String) -> Bool {
+        guard reason != "Stopped" else { return false }
+        switch command {
+        case .click(let target, _): return !target.phrase.isEmpty
+        case .open, .menu: return SpokenText.words(spoken).count >= 3
+        case .write: return reason == PilotRunner.nothingSelected
+        default: return false
         }
     }
 
@@ -331,7 +511,8 @@ final class PilotModule: AssistantModule {
         isWorking = false
         switch outcome {
         case .done(let text):
-            add(PilotEntry(spoken: spoken, result: text, tone: .good))
+            // What you dictate is yours: it isn't kept.
+            if !isDictation { add(PilotEntry(spoken: Self.withoutTypedText(spoken), result: Self.withoutTypedText(text), tone: .good)) }
             if isDictation { show(nil) } else { show(text, tone: .good, for: .seconds(1.8)) }
         case .question(let text):
             show(text, tone: .attention)
@@ -343,17 +524,18 @@ final class PilotModule: AssistantModule {
                 self.show(nil)
             }
         case .failed(let text):
-            add(PilotEntry(spoken: spoken, result: text, tone: .attention))
+            if !isDictation { add(PilotEntry(spoken: Self.withoutTypedText(spoken), result: text, tone: .attention)) }
             show(text, tone: .attention, for: .seconds(4))
         }
     }
 
-    private func add(_ entry: PilotEntry) {
-        log.insert(entry, at: 0)
-        if log.count > Self.maximumLog { log.removeLast(log.count - Self.maximumLog) }
+    /// "Typ mijn code is 1234" is kept as "Typ …".
+    private static func withoutTypedText(_ text: String) -> String {
+        guard let match = text.prefixMatch(of: /(?i)(?:typ|type|typed|schrijf|write|dicteer|dictate|tik)\b/) else { return text }
+        return "\(match.output) …"
     }
 
-    func clearLog() { log.removeAll() }
+    private func add(_ entry: PilotEntry) { store.add(entry) }
 
     // MARK: Later
 
@@ -370,6 +552,7 @@ final class PilotModule: AssistantModule {
         // Let you finish your sentence first.
         for _ in 0..<60 where mode == .commanding || mode == .dictating { try? await Task.sleep(for: .milliseconds(500)) }
         await work?.value
+        await tasks?.finishAll()
         let app = command.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
         if command.bundleID != nil, app == nil {
             missed(command, "\(command.appName) isn't open")
@@ -378,6 +561,11 @@ final class PilotModule: AssistantModule {
         runner.prepareCountdown(ring: nil)
         guard await runner.countDown("“\(command.spoken)”") else {
             missed(command, "You stopped it", quietly: true)
+            return
+        }
+        if case .task(let text)? = command.commands.first {
+            if let app { await context?.paste.activate(app) }
+            startTask(TaskRequest(sentence: text), reading: nil)
             return
         }
         isWorking = true
@@ -437,7 +625,7 @@ final class PilotModule: AssistantModule {
     }
 
     /// Nothing of yours is going on.
-    private var isFree: Bool { (mode == .idle || mode == .handsFree) && !isWorking }
+    private var isFree: Bool { (mode == .idle || mode == .handsFree) && !isWorking && !live.isRunning }
 
     /// Counts down in sight, looks again, and presses only when it is still the same question.
     private func approve(_ active: ActiveOrder, _ id: Int, _ question: String, in reading: ScreenReading, runner: PilotRunner) async {
@@ -532,8 +720,11 @@ final class PilotModule: AssistantModule {
         if mode != .idle {
             items.append(NotchStatus(id: "pilot.listening", tone: .live, label: mode == .dictating ? "Dictating" : "Listening to you",
                                      pulses: true, moduleID: id, activity: .piloting))
+        } else if let request = live.request {
+            items.append(NotchStatus(id: "pilot.task", tone: live.question == nil ? .busy : .attention, label: live.question?.text ?? request.text,
+                                     pulses: true, moduleID: id, activity: .piloting))
         }
-        if let model = reasoner.busyWith {
+        if live.request == nil, let model = reasoner.busyWith {
             items.append(NotchStatus(id: "pilot.model", tone: .busy, label: "\(model) is thinking", pulses: true, moduleID: id))
         }
         if !waiting.orders.isEmpty {

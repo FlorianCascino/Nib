@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import CoreAudio
 import Speech
 
 /// Turns speech into text with the dictation model that is part of macOS. It runs on this
@@ -43,14 +44,14 @@ final class SpeechListener {
     /// - Parameters:
     ///   - hints: names on screen and command words, so the model prefers them.
     ///   - handsFree: report a finished phrase at every pause.
-    func start(locale: Locale, hints: [String], handsFree: Bool, onUpdate: @escaping (Update) -> Void) async throws {
+    func start(locale: Locale, hints: [String], handsFree: Bool, microphone device: String = "", onUpdate: @escaping (Update) -> Void) async throws {
         generation += 1
         let mine = generation
         if isRunning { await tearDown() }
         guard mine == generation else { return } // released already
 
         // The microphone opens first: what you say while the model wakes up waits in line.
-        let microphone = MicrophoneFeed()
+        let microphone = MicrophoneFeed(device: device)
         try microphone.start()
         self.microphone = microphone
         isRunning = true
@@ -213,13 +214,36 @@ nonisolated final class MicrophoneFeed: @unchecked Sendable {
     private let raw: AsyncStream<AVAudioPCMBuffer>
     private let continuation: AsyncStream<AVAudioPCMBuffer>.Continuation
     private var isStopped = false
+    /// Empty: the one macOS uses.
+    private let device: String
 
-    init() {
+    /// Microphones that are connected now.
+    static func devices() -> [(id: String, name: String)] {
+        AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices.map { ($0.uniqueID, $0.localizedName) }
+    }
+
+    /// The chosen microphone, when it is there; otherwise macOS's own choice stands.
+    private func choose(for input: AVAudioInputNode) {
+        guard !device.isEmpty, let unit = input.audioUnit else { return }
+        var uid = device as CFString
+        var id = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let status = withUnsafeMutablePointer(to: &uid) { pointer in
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size), pointer, &size, &id)
+        }
+        guard status == noErr, id != kAudioObjectUnknown else { return }
+        AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+    }
+
+    init(device: String = "") {
+        self.device = device
         (raw, continuation) = AsyncStream.makeStream(of: AVAudioPCMBuffer.self, bufferingPolicy: .unbounded)
     }
 
     func start() throws {
         let input = engine.inputNode
+        choose(for: input)
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw SpeechListener.Failure.noMicrophone }
         let continuation = continuation
