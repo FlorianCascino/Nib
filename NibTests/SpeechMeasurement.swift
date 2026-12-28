@@ -17,6 +17,12 @@ import Testing
     func dutch() async throws {
         let locale = Locale(identifier: "nl-NL")
         print("MEASURE state \(await SpeechListener.state(of: locale))")
+        let ids = await DictationTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted()
+        print("MEASURE dictation locales \(ids.count): \(ids.joined(separator: " "))")
+        let other = await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) }.sorted()
+        print("MEASURE speech available \(SpeechTranscriber.isAvailable) locales \(other.count): \(other.joined(separator: " "))")
+        let old = SFSpeechRecognizer(locale: locale)
+        print("MEASURE SFSpeech nl on device \(old?.supportsOnDeviceRecognition == true) available \(old?.isAvailable == true)")
         try await SpeechListener.download(locale)
         print("MEASURE after download \(await SpeechListener.state(of: locale))")
         for hinted in [false, true] {
