@@ -13,4 +13,8 @@ class H(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
         open("/tmp/paid.txt" if "pay" in self.path else "/tmp/posted.txt", "w").write(urllib.parse.unquote_plus(body)); self.out("<!doctype html><meta charset=utf-8><title>Klaar</title><h1>Bedankt voor je aanmelding!</h1>")
     def log_message(self, *a): pass
-http.server.ThreadingHTTPServer(("127.0.0.1", 8123), H).serve_forever()
+class S(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        import socketserver
+        socketserver.TCPServer.server_bind(self); self.server_name = "localhost"; self.server_port = 8123
+S(("127.0.0.1", 8123), H).serve_forever()

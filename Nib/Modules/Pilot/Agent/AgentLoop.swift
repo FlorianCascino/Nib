@@ -30,6 +30,8 @@ protocol AgentHands: AnyObject {
     func perform(_ step: AgentStep, in view: AgentView) async -> StepOutcome
     /// Waits until the screen has stopped changing, `atMost` seconds.
     func settle(atMost: Double) async
+    /// Whether the numbers of `view` still mean the same, so a plan can go on without a new look.
+    func stillFits(_ view: AgentView) async -> Bool
     /// Shows what is about to happen; true when it may.
     func confirm(_ question: String, step: AgentStep, in view: AgentView) async -> Bool
     func countDown(_ what: String, step: AgentStep, in view: AgentView) async -> Bool
@@ -435,7 +437,11 @@ final class AgentLoop {
             }
             // The model needs to know what it typed; the history doesn't.
             record.append(step.summary(name: { view.element($0)?.label.nonEmpty }, hidesText: false).prefix(200) + ": done" + Self.newState(step, in: view))
-            return outcome == .didAndMoved || step.needsNewLook ? .lookAgain(nil) : .carryOn
+            if step.needsNewLook || verdict != .go { return .lookAgain(nil) }
+            if outcome == .did { return .carryOn }
+            // Something changed. Still the same things to press (a calculator, a form)? Then
+            // the rest of the plan holds, and that saves asking the model again.
+            return await hands.stillFits(view) ? .carryOn : .lookAgain(nil)
         case .gone:
             close(.failed)
             return .lookAgain("“\(summary)” wasn't possible: that thing has gone or changed. This is the new screen.")

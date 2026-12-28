@@ -48,6 +48,7 @@ final class MacHands: AgentHands {
     }
 
     func look(limit: Int, reading isReading: Bool, withPicture: Bool) async -> AgentView {
+        await waitForSystemQuestion()
         if let front = runner.frontApp() { app = front }
         guard let app else { return AgentView() }
         var now: ScreenReading
@@ -84,14 +85,17 @@ final class MacHands: AgentHands {
     func settle(atMost: Double) async {
         guard let app = runner.frontApp() else { return }
         let target = ScreenReader.Target(app)
-        let end = ContinuousClock.now + .seconds(atMost)
+        let start = ContinuousClock.now
+        let end = start + .seconds(atMost)
         try? await Task.sleep(for: .milliseconds(90))
         var last = await ScreenReader.pulse(target)
         var isSecondTime = false
         while ContinuousClock.now < end, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(110))
-            let now = await ScreenReader.pulse(target)
-            if now != nil, now == last {
+            let impression = await ScreenReader.impression(target)
+            let now = impression?.pulse
+            // An app without a window is probably about to show one.
+            if let impression, now == last, impression.hasWindow || ContinuousClock.now - start > .seconds(2) {
                 // A page that is still empty often sits still for a moment too.
                 if isSecondTime || atMost < 3 { return }
                 isSecondTime = true
@@ -100,6 +104,24 @@ final class MacHands: AgentHands {
             }
             last = now
         }
+    }
+
+    func stillFits(_ view: AgentView) async -> Bool {
+        guard let app = runner.frontApp(), app.processIdentifier == view.snapshot.pid else { return false }
+        return view.snapshot.hasSameControls(as: await ScreenReader.read(ScreenReader.Target(app), budget: 0.6, limit: 4000).snapshot)
+    }
+
+    /// macOS's own questions ("… would like to access …") lie on top of everything. Those
+    /// are for the person; the task waits.
+    private func waitForSystemQuestion() async {
+        let asks: Set<String> = ["com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent", "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent"]
+        func isAsking() -> Bool { asks.contains(runner.frontApp()?.bundleIdentifier ?? "") }
+        guard isAsking() else { return }
+        onSay?("macOS is asking you something. Answer that first.")
+        onPause?(true)
+        let end = ContinuousClock.now + .seconds(90)
+        while isAsking(), ContinuousClock.now < end, !Task.isCancelled, !runner.isStopped { try? await Task.sleep(for: .milliseconds(250)) }
+        onPause?(false)
     }
 
     // MARK: Doing
@@ -249,8 +271,7 @@ final class MacHands: AgentHands {
             let installed = InstalledApps.all()
             guard let match = AppName.match(app, in: Array(installed.keys)), let url = installed[match] else { return .failed("there is no app called “\(app)” on this Mac") }
             guard (try? await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())) != nil else { return .failed("\(match) couldn't be opened") }
-            _ = await waitUntilFront(atMost: 6) { $0.bundleURL?.lastPathComponent == url.lastPathComponent }
-            return .didAndMoved
+            return await waitUntilFront(atMost: 8) { $0.bundleURL?.lastPathComponent == url.lastPathComponent } ? .didAndMoved : .failed("\(match) was opened but didn't come to the front")
         case .site(let url):
             guard NSWorkspace.shared.open(url) else { return .failed("that page couldn't be opened") }
             try? await Task.sleep(for: .milliseconds(500))
@@ -275,7 +296,13 @@ final class MacHands: AgentHands {
     }
 
     private func menu(_ path: [String], app: NSRunningApplication) async -> StepOutcome {
-        let (found, close) = MenuSearch.find(path, in: await MenuPathExecutor.readPaths(pid: app.processIdentifier))
+        var paths = await MenuPathExecutor.readPaths(pid: app.processIdentifier)
+        // An app that has only just started hands over its menus a moment later.
+        for _ in 0..<5 where paths.isEmpty && !runner.isStopped {
+            try? await Task.sleep(for: .milliseconds(500))
+            paths = await MenuPathExecutor.readPaths(pid: app.processIdentifier)
+        }
+        let (found, close) = MenuSearch.find(path, in: paths)
         guard let found else { return .failed(MenuSearch.explained(path, close)) }
         // What was found may be something else than what the gate judged.
         if ElementMatcher.score(path.last ?? "", found.last ?? "") < 0.95, Risk.word(in: found.last ?? "") != nil {

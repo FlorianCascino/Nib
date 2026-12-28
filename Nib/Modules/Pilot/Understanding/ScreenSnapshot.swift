@@ -42,8 +42,22 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
     var isComplete = true
     /// False when the app gave no answer: it is still starting, or busy.
     var isAnswering = true
+    /// False for an app that only has its menus.
+    var hasWindow = true
 
     var actionable: [ScreenElement] { elements.filter { $0.kind.isActionable && !$0.frame.isEmpty } }
+
+    /// Whether a list made of this screen still holds for `now`: the same things to press in
+    /// the same order, whatever they contain. A key of a calculator that turns from "AC"
+    /// into "C" doesn't matter; a question on top does.
+    func hasSameControls(as now: ScreenSnapshot) -> Bool {
+        guard pid == now.pid, appName == now.appName, windowTitle == now.windowTitle, address == now.address, now.isAnswering, isComplete, now.isComplete,
+              elements.count(where: \.isDialog) == now.elements.count(where: \.isDialog) else { return false }
+        let old = actionable, new = now.actionable
+        guard !old.isEmpty, old.count == new.count else { return false }
+        let renamed = zip(old, new).count { $0.label != $1.label }
+        return zip(old, new).allSatisfy { $0.kind == $1.kind } && renamed <= min(2, old.count / 8)
+    }
 
     /// Names worth telling the speech recogniser about, so it hears "Approve" and not "a proof".
     func vocabulary(limit: Int = 100) -> [String] {

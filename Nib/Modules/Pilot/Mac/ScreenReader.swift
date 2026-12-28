@@ -110,6 +110,7 @@ nonisolated enum ScreenReader {
             if (attribute(window, kAXMinimizedAttribute) as? NSNumber)?.boolValue == true { continue }
             roots.append(window)
         }
+        walker.reading.snapshot.hasWindow = !roots.isEmpty
         if roots.isEmpty { roots = (attribute(app, kAXChildrenAttribute) as? [AXUIElement]) ?? [] }
         for root in roots { walker.walk(root, parent: nil, clip: nil, depth: 0) }
         // An open menu isn't in any window.
@@ -242,7 +243,11 @@ nonisolated enum ScreenReader {
     /// has settled. Reads only the first few hundred elements and leaves numbers out, so a
     /// running clock doesn't count. Nil when the app gives no answer.
     @concurrent
-    static func pulse(_ target: Target) async -> Int? {
+    static func pulse(_ target: Target) async -> Int? { await impression(target)?.pulse }
+
+    /// The same, and whether there is a window yet.
+    @concurrent
+    static func impression(_ target: Target) async -> (pulse: Int, hasWindow: Bool)? {
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
         guard answers(app) else { return nil }
@@ -257,7 +262,7 @@ nonisolated enum ScreenReader {
             hasher.combine(element.isOn)
             hasher.combine(element.isEnabled)
         }
-        return hasher.finalize()
+        return (hasher.finalize(), reading.snapshot.hasWindow)
     }
 
     // MARK: Fields

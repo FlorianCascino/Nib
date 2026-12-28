@@ -115,6 +115,7 @@ enum PilotProbe {
         let settings = PilotSettings(), live = PilotLive(), reasoner = LocalReasoner()
         let runner = PilotRunner(context: model.context, settings: settings, reasoner: reasoner, live: live)
         runner.onProgress = { text, _ in print("   line: \(text)") }
+        var current: AgentLoop?
         func task(_ sentence: String, mode: PilotMode = .act, say: PilotRunner.Reply? = .yes, during: (() async -> Void)? = nil, _ moves: [(String) -> String]) async -> AgentResult {
             print("TASK \(sentence)")
             let request = TaskRequest(sentence: sentence, mode: mode)
@@ -122,6 +123,7 @@ enum PilotProbe {
             let loop = AgentLoop(request: request, mind: RobotMind(moves), hands: hands, gate: SafetyGate(request: request))
             loop.onStep = { step in if step.state != .running { print("   step \(step.state) \(step.text) \(String(format: "%.2f", step.duration)) s") }; runner.overlay.follow(step.text, isThinking: false) }
             let watcher = Task { while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(300)); if runner.isAsking, let say { runner.answer(say) } } }
+            current = loop
             if let during { Task { await during() } }
             runner.prepare()
             hands.begin(in: nil, known: nil)
@@ -135,7 +137,7 @@ enum PilotProbe {
         let n = number
 
         _ = await task("Schrijf een notitie in TextEdit", [{ _ in "open \"TextEdit\"" }, { s in s.contains("New Document") ? "click \(n("New Document", s))" : "menu \"File > New\"" }, { _ in "type \"Hallo wereld, één regel.\\nEn een tweede.\"" }, { _ in "done \"ok\"" }])
-        let text = shell("osascript -e 'tell application \"TextEdit\" to get text of document 1'")
+        let text = await ScreenReader.read(ScreenReader.Target(NSWorkspace.shared.frontmostApplication ?? .current)).snapshot.elements.first { $0.kind == .field }?.value ?? "-"
         check("typing", text.contains("Hallo wereld, één regel.") && text.contains("En een tweede"), text)
         picture("typed")
 
@@ -158,7 +160,7 @@ enum PilotProbe {
         _ = await task("Reken 7 keer 6 uit", [{ s in "click \(n("\"7\"", s))\nclick \(n("Multiply", s))\nclick \(n("\"6\"", s))\nclick \(n("Equals", s))" }, { s in print(s.prefix(700)); return "done \"ok\"" }])
         picture("calculator")
 
-        let stopped = await task("Doe iets langs", during: { try? await Task.sleep(for: .seconds(2)); print("   stop!"); runner.stop() }, [{ _ in "wait 8" }, { _ in "open \"TextEdit\"" }])
+        let stopped = await task("Doe iets langs", during: { try? await Task.sleep(for: .seconds(2)); print("   stop!"); current?.stop(); runner.stop() }, [{ _ in "wait 8" }, { _ in "open \"TextEdit\"" }])
         check("stop", stopped == .stopped || !stopped.isGood, "\(stopped)")
 
         runner.prepare()

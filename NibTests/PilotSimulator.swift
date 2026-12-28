@@ -112,6 +112,8 @@ final class SimMac: AgentHands {
         return [now.appName, now.windowTitle, now.address ?? ""] + now.elements.map { "\($0.kind.rawValue) \($0.label)" }
     }
 
+    func stillFits(_ view: AgentView) async -> Bool { view.snapshot.hasSameControls(as: snapshot()) }
+
     func perform(_ step: AgentStep, in view: AgentView) async -> StepOutcome {
         beforeStep?(self, step)
         let before = shape
