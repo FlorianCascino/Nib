@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: macos-26-intel, probe: speed}
+          - {runner: macos-26-intel, probe: "speed views"}
           - {runner: macos-26-intel, probe: robot}
           - {runner: macos-26, probe: "speed robot"}
           - {runner: macos-26, probe: model}
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: BUILD_NUMBER=1 swift build -c release 2>&1 | grep -vE "^\[" | tail -40
+        run: BUILD_NUMBER=1 swift build 2>&1 | grep -vE "^\[" | tail -40
       - name: Model
         if: matrix.probe == 'model'
         run: |
@@ -36,7 +36,7 @@ jobs:
         run: |
           sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access" 2>/dev/null | head -20
           python3 scripts/probe-server.py & sleep 1
-          APP=$(swift build -c release --show-bin-path)/Nib
+          APP=$(swift build --show-bin-path)/Nib
           defaults write Nib onboarding.completed -bool true
           perl -e 'alarm 900; exec @ARGV' "$APP" --pilot-probe 2>&1 | grep -v "^20[0-9][0-9]-" | head -400
           tail -5 /tmp/llama.log 2>/dev/null || true

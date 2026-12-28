@@ -90,6 +90,7 @@ final class AgentLoop {
         var appNotes: @Sendable (String) -> [String] = { _ in [] }
         var remembered: [String] = []
         var today = ""
+        var selection: String?
     }
 
     let request: TaskRequest
@@ -141,6 +142,8 @@ final class AgentLoop {
         var claimed: AgentStep?
         var lastFingerprint: Int?
         var didAct = false
+        var lastSnapshot: ScreenSnapshot?
+        var carried: String?
 
         while !isStopped {
             guard looks < limits.turns, steps < limits.steps else { return .failed(inTheirLanguage("Dit duurde te veel stappen, dus ik ben gestopt", "This took too many steps, so I stopped")) }
@@ -155,12 +158,17 @@ final class AgentLoop {
             }
             lastFingerprint = view.fingerprint
             didAct = false
+            if let last = lastSnapshot, last.appName != view.snapshot.appName, !SafetyGate.isPrivate(last.bundleID) {
+                let text = last.gist(limit: mind.isCompact ? 400 : 900)
+                if !text.isEmpty { carried = "\(last.appName) said before this:\n\(text)" }
+            }
+            lastSnapshot = view.snapshot
             if wantsPicture, !mind.seesPictures { feedback = "There is no picture: this model can't see. Use the list." }
             wantsPicture = false
 
             let turn = AgentPrompt.Turn(request: request, record: record, feedback: feedback, view: view,
                                         appNotes: context.appNotes(view.snapshot.appName), remembered: context.remembered,
-                                        openApps: hands.openApps, today: context.today)
+                                        openApps: hands.openApps, selection: context.selection, carried: carried, today: context.today)
             feedback = nil
             onPhase?(.thinking)
             let maxLines = request.mode == .rehearse ? 12 : (mind.isCompact ? 3 : 6)
@@ -369,7 +377,7 @@ final class AgentLoop {
         }
         // A task that sends or deletes a second time needs a yes: small models forget that
         // they already did.
-        if case .countdown(let what) = verdict, lastDeed != nil, !mind.isReplay { verdict = .ask("\(what), once more?") }
+        if case .countdown(let what) = verdict, lastDeed != nil, !mind.isReplay, !["confirm", "bevestig"].contains(where: summary.lowercased().contains) { verdict = .ask("\(what), once more?") }
         switch verdict {
         case .go: break
         case .refuse(let reason):
@@ -412,7 +420,7 @@ final class AgentLoop {
                 lastDeed = summary
             }
             // The model needs to know what it typed; the history doesn't.
-            record.append(step.summary(name: { view.element($0)?.label.nonEmpty }, hidesText: false).prefix(200) + ": done")
+            record.append(step.summary(name: { view.element($0)?.label.nonEmpty }, hidesText: false).prefix(200) + ": done" + Self.newState(step, in: view))
             return outcome == .didAndMoved || step.needsNewLook ? .lookAgain(nil) : .carryOn
         case .gone:
             close(.failed)
@@ -467,6 +475,12 @@ final class AgentLoop {
             output.finish()
         }
         return stream
+    }
+
+    /// ", it is on now": otherwise a model loses track of what a click on a checkbox did.
+    private static func newState(_ step: AgentStep, in view: AgentView) -> String {
+        guard case .click(.element(let number), .single) = step, let element = view.element(number), element.kind == .checkbox, let isOn = element.isOn else { return "" }
+        return isOn ? ", it is off now" : ", it is on now"
     }
 
     private static func quoted(_ step: AgentStep) -> String {

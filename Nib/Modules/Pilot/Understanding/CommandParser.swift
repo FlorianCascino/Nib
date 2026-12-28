@@ -64,6 +64,27 @@ nonisolated struct CommandParser: Sendable {
         }
     }
 
+    /// Work on the selected text, or a text to write at the cursor. "Maak een map" and "vat
+    /// deze pagina samen" are something else: a task.
+    private func writes(_ words: [String]) -> Bool {
+        guard let first = words.first, Self.writeVerbs.contains(first), words.count > 1 else { return false }
+        let pointing: Set<String> = ["dit", "dat", "deze", "die", "het", "this", "that", "it", "these"]
+        switch first {
+        case "maak", "make":
+            // "Maak dit korter", "make this text friendlier"
+            return pointing.contains(words[1]) && words.count <= 9 && !words.contains { ["map", "folder", "tabel", "table", "grafiek", "chart", "bestand", "file"].contains($0) }
+        case "vat", "beantwoord", "antwoord", "reply", "answer", "summarize", "summarise":
+            return false
+        case "schrijf", "write":
+            // "Schrijf in Notities dat …" happens somewhere else.
+            let plain = words.joined(separator: " ")
+            return !["notitie", "notities", "note", "notes", "agenda", "calendar", "bestand", "file"].contains { plain.contains(" " + $0) }
+                && !apps.contains { plain.contains(" in " + SpokenText.normalize($0)) }
+        default:
+            return true
+        }
+    }
+
     // MARK: One command
 
     private func single(_ spoken: String) -> PilotCommand? {
@@ -78,7 +99,7 @@ nonisolated struct CommandParser: Sendable {
             return .type(literal)
         }
         if let keys = Self.editing[joined] { return .press(keys, times: 1) }
-        if Self.writeVerbs.contains(first), words.count > 1 { return .write(text) }
+        if writes(words) { return .write(text) }
         if let number = SpokenText.number(words) { return .pick(number) }
         if ["nummer", "number"].contains(first), let number = SpokenText.number(Array(words.dropFirst())) { return .pick(number) }
         if let command = scroll(words) ?? pointer(words) ?? approval(words) { return command }
@@ -300,7 +321,7 @@ nonisolated struct CommandParser: Sendable {
         case "dubbelklik", "dubbelklikken", "doubleclick":
             kind = .double
             rest.removeFirst()
-        case "rechtsklik", "rechterklik", "rightclick":
+        case "rechtsklik", "rechterklik", "rightclick", "rechtermuisknop", "rechtermuisklik":
             kind = .right
             rest.removeFirst()
         case "dubbel", "double", "rechts", "right":

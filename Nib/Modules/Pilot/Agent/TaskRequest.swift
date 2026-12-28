@@ -50,7 +50,7 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
             if starts(Self.showing) { mode = .show }
             if starts(Self.rehearsing) { mode = .rehearse }
         }
-        let asks = starts(Self.asking) || (text.hasSuffix("?") && !starts(Self.politeOrders))
+        let asks = starts(Self.asking) || plain.contains(/^leg .+ uit$/) || (text.hasSuffix("?") && !starts(Self.politeOrders))
         self.init(text: text, mode: mode, isQuestion: asks && mode == .act)
     }
 
@@ -62,7 +62,7 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
     private static let rehearsing = ["oefen", "rehearse", "wat zou je doen", "what would you do"]
     private static let asking = [
         "wat", "wie", "wanneer", "waarom", "welke", "welk", "hoeveel", "hoe laat", "hoe lang", "vat", "samenvatting", "geef een samenvatting", "leg uit", "leg dit uit", "lees voor", "is er", "zijn er", "staat er",
-        "what", "who", "when", "why", "which", "how many", "how much", "how long", "summarize", "summarise", "explain", "read", "is there", "are there", "does", "tell me",
+        "what", "who", "when", "why", "which", "how many", "how much", "how long", "summarize", "summarise", "explain", "read", "beschrijf", "describe", "vergelijk", "compare", "is there", "are there", "does", "tell me",
     ]
     private static let politeOrders = ["kun je", "kan je", "wil je", "zou je", "can you", "could you", "would you", "will you"]
 

@@ -1,5 +1,6 @@
 // TEMPORARY: tries Pilot on a real desktop on the build machine. Not part of the app.
 import AppKit
+import SwiftUI
 import ApplicationServices
 
 @MainActor
@@ -45,12 +46,46 @@ enum PilotProbe {
         try? await Task.sleep(for: .seconds(2))
         if which.contains("speed") { await speed() }
         if which.contains("robot") { await robot(model) }
+        if which.contains("views") { await views() }
         if which.contains("model") { await real(model) }
         print("PROBE end")
         exit(0)
     }
 
     static func open(_ name: String) async { _ = shell("open -a '\(name)'"); try? await Task.sleep(for: .seconds(3)) }
+
+    static func views() async {
+        let store = PilotStore(file: nil), module = PilotModule(store: store)
+        func snap(_ name: String, _ view: some View, _ size: CGSize = CGSize(width: 640, height: 380)) async {
+            let window = NSWindow(contentRect: CGRect(x: 100, y: 200, width: size.width, height: size.height), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Color.black).environment(\.colorScheme, .dark))
+            window.orderFrontRegardless()
+            try? await Task.sleep(for: .milliseconds(900))
+            _ = shell("screencapture -x -o -l \(window.windowNumber) -t jpg /tmp/view-\(name).jpg && sips -Z 1280 -s formatOptions 70 /tmp/view-\(name).jpg >/dev/null")
+            window.orderOut(nil)
+        }
+        await snap("empty", PilotPanelView(module: module))
+        let steps = [StepRecord(text: "Open Calendar", state: .done, duration: 0.6), StepRecord(text: "Click “Add event”", state: .done, duration: 0.3), StepRecord(text: "Type in “Title”", state: .done, duration: 0.2), StepRecord(text: "Click “Add”", state: .running)]
+        store.add(PilotEntry(date: .now.addingTimeInterval(-90_000), spoken: "Zoek op Wikipedia hoeveel inwoners Rotterdam heeft", result: "Rotterdam heeft 672.330 inwoners (1 januari 2026).", tone: .good, steps: steps, mode: .act, duration: 9, engine: "Holo4-35B-A3B"))
+        store.add(PilotEntry(spoken: "Druk op approve", result: "Clicked “Approve”", tone: .good))
+        store.add(PilotEntry(spoken: "Archiveer de mail van Bol.com", result: "Er staat geen mail van Bol.com in deze lijst.", tone: .attention, steps: Array(steps.prefix(2)), mode: .act, duration: 6, engine: "Holo4-35B-A3B"))
+        store.keep(Routine(name: "Weekrapport", request: TaskRequest(text: "maak het weekrapport"), steps: []))
+        store.remember("Mijn weekrapport staat in Numbers", app: nil); store.remember("Schrijf kort en zonder uitroeptekens", app: "Slack")
+        await snap("now", PilotPanelView(module: module))
+        await snap("history", PilotPanelView(module: module, page: .history))
+        await snap("routines", PilotPanelView(module: module, page: .routines))
+        module.live.begin(TaskRequest(text: "Zet de afspraak uit deze mail in mijn agenda"))
+        module.live.engine = "Holo4-35B-A3B"
+        steps.forEach(module.live.update)
+        module.live.queue = [TaskRequest(text: "Stuur Anna een bevestiging")]
+        module.live.phase = .working
+        await snap("running", PilotPanelView(module: module))
+        module.live.question = PilotLive.Question(text: "Send in Mail, “New message”?", kind: .yesNo)
+        await snap("question", PilotPanelView(module: module))
+        module.live.end()
+        await snap("settings", PilotSettingsView(module: module, settings: module.settings), CGSize(width: 560, height: 1500))
+    }
 
     static func speed() async {
         for name in ["Finder", "System Settings", "TextEdit", "Safari"] {

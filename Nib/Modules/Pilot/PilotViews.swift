@@ -6,9 +6,14 @@ struct PilotPanelView: View {
     let module: PilotModule
 
     enum Page: String, CaseIterable { case now = "Now", history = "History", routines = "Routines" }
-    @State private var page = Page.now
+    @State private var page: Page
     @AppStorage("pilot.draft") private var draft = ""
     @State private var mode = PilotMode.act
+
+    init(module: PilotModule, page: Page = .now) {
+        self.module = module
+        _page = State(initialValue: page)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {

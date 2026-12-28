@@ -118,6 +118,7 @@ final class MacHands: AgentHands {
         case .type(let text, let into):
             return await type(text, into: into)
         case .press(let key, let times):
+            await handBackKeyboard()
             let before = await ScreenReader.pulse(target)
             guard await runner.input.press(key, times: times) else { return .failed("there is no key “\(key.key)”") }
             return await changed(since: before, target)
@@ -191,7 +192,16 @@ final class MacHands: AgentHands {
         return .did
     }
 
+    /// Nib's panel may be open to follow along. It can stay, but the keys go to the app.
+    private func handBackKeyboard() async {
+        guard let window = NSApp.keyWindow else { return }
+        window.orderOut(nil)
+        window.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(60))
+    }
+
     private func type(_ text: String, into number: Int?) async -> StepOutcome {
+        await handBackKeyboard()
         var isLine = false
         if let number {
             guard let element = view.element(number), let ref = reading.ref(element.id) else { return .gone }

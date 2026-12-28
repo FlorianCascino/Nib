@@ -56,6 +56,21 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
         return result
     }
 
+    /// The sentences on the screen, without buttons and menus: what there was to read.
+    func gist(limit: Int) -> String {
+        var lines: [String] = []
+        var length = 0
+        var seen: Set<String> = []
+        for element in elements where element.kind == .text && element.label.count > 14 && !element.frame.isEmpty {
+            guard !ScreenTable.givesOrders(element.label), seen.insert(element.label).inserted else { continue }
+            let line = String(element.label.prefix(300))
+            guard length + line.count <= limit else { break }
+            lines.append(line)
+            length += line.count
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// All text inside an element, up to `limit` characters. Nil when there is more.
     func text(inside id: Int, limit: Int) -> String? {
         guard elements.indices.contains(id) else { return nil }

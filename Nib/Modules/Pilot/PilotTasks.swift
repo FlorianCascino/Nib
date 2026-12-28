@@ -17,6 +17,9 @@ final class PilotTasks {
     var onLine: ((String, StatusTone, Duration?) -> Void)?
     var onFinished: ((TaskRequest, AgentResult) -> Void)?
 
+    /// While the microphone is on Nib keeps quiet, or it would hear itself.
+    var isListening: () -> Bool = { false }
+
     private var loop: AgentLoop?
     private var worker: Task<Void, Never>?
     /// The screen as it was while you were still talking.
@@ -95,7 +98,8 @@ final class PilotTasks {
                 let gate = SafetyGate(request: request, countsDown: settings.askFirst)
                 let loop = AgentLoop(request: request, mind: mind, hands: hands, gate: gate)
                 loop.context = AgentLoop.Context(appNotes: { [notes = store.notes] app in notes.filter { $0.app == app }.map(\.text) },
-                                                 remembered: store.generalNotes, today: Self.today())
+                                                 remembered: store.generalNotes, today: Self.today(),
+                                                 selection: SafetyGate.isPrivate(runner.frontApp()?.bundleIdentifier) ? nil : ScreenReader.selectedText())
                 loop.onPhase = { [weak self] phase in
                     self?.live.phase = switch phase {
                     case .looking: .looking
@@ -192,7 +196,7 @@ final class PilotTasks {
     }
 
     private func speak(_ text: String) {
-        guard settings.speaks, !text.isEmpty else { return }
+        guard settings.speaks, !text.isEmpty, !isListening() else { return }
         let words = AVSpeechUtterance(string: text)
         let language = SpokenLanguage.isDutch(text) ? (settings.speaksDutch ? settings.language : "nl-NL") : (settings.speaksDutch ? "en-US" : settings.language)
         // The best voice that is on this Mac already.

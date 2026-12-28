@@ -21,6 +21,11 @@ final class PersonWatch {
         if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
             MainActor.assumeIsolated { self?.saw(event) }
         }) { monitors.append(monitor) }
+        // Typing in Nib's own panel, for the next task or an answer, counts as well.
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.saw(event) }
+            return event
+        }) { monitors.append(monitor) }
     }
 
     func stop() {

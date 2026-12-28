@@ -62,6 +62,7 @@ final class PilotModule: AssistantModule {
         applyCompanion()
         let tasks = PilotTasks(context: context, settings: settings, runner: runner, reasoner: reasoner, store: store, live: live)
         tasks.onLine = { [weak self] text, tone, time in self?.show(text, tone: tone, for: time) }
+        tasks.isListening = { [weak self] in self?.mode != .idle }
         self.tasks = tasks
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [store] _ in
             MainActor.assumeIsolated { store.saveNow() }
@@ -341,18 +342,23 @@ final class PilotModule: AssistantModule {
     /// What to do with a sentence, said or typed.
     private func understand(_ sentence: String, reading: ScreenReading?) {
         let text = TaskRequest.withoutName(sentence)
-        let commands = parser.parse(text)
+        let parser = parser
         if live.isRunning {
-            duringTask(text, commands)
+            duringTask(text, parser.parse(text))
             return
         }
-        let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
-        if let phrase = PilotPhrase(text, routines: store.routines, apps: apps) {
+        switch PilotRoute(text, parser: parser, routines: store.routines, mode: settings.mode) {
+        case .phrase(let phrase):
             handle(phrase, spoken: text, reading: reading)
-            return
+        case .commands(let commands):
+            lastSaid = text
+            execute(commands, spoken: text, reading: reading)
+        case .task(let request):
+            lastSaid = text
+            startTask(request, reading: reading)
+        case .nothing:
+            show("Didn't get that", tone: .attention, for: .seconds(2))
         }
-        lastSaid = text
-        if let commands { execute(commands, spoken: text, reading: reading) } else { startTask(TaskRequest(sentence: text, mode: settings.mode), reading: reading) }
     }
 
     private func duringTask(_ text: String, _ commands: [PilotCommand]?) {
@@ -501,7 +507,7 @@ final class PilotModule: AssistantModule {
         guard reason != "Stopped" else { return false }
         switch command {
         case .click(let target, _): return !target.phrase.isEmpty
-        case .open, .menu: return SpokenText.words(spoken).count >= 3
+        case .open, .menu, .approve: return SpokenText.words(spoken).count >= 3
         case .write: return reason == PilotRunner.nothingSelected
         default: return false
         }
