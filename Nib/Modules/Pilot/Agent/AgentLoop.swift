@@ -115,6 +115,7 @@ final class AgentLoop {
     /// Things that can't be undone and are done: once is enough.
     private var settled: Set<String> = []
     private var lastTyped = ""
+    private var noted: String?
     /// The last of those, for when the model doesn't see that it is finished.
     private var lastDeed: String?
     private var planning: Task<Void, Never>?
@@ -231,6 +232,15 @@ final class AgentLoop {
                 switch ending {
                 case .answer(let text): return .answer(text)
                 case .done(let text):
+                    if request.wantsToKnow {
+                        if tried["answer", default: 0] == 0 {
+                            tried["answer"] = 1
+                            feedback = "The person only sees what you write in answer. Write answer \"…\" with what you found."
+                            continue
+                        }
+                        // Better its own note than nothing.
+                        return .answer(noted ?? text)
+                    }
                     if request.isQuestion, !text.isEmpty { return .answer(text) }
                     return .done(text.isEmpty ? inTheirLanguage("Klaar", "Done") : text)
                 case .fail(let text):
@@ -316,6 +326,7 @@ final class AgentLoop {
         case .note(let text):
             onStep?(StepRecord(text: summary, state: .done))
             record.append("You noted: \(text)")
+            noted = text
             return .carryOn
         case .look:
             if tried["look \(view.fingerprint)", default: 0] > 0 || view.picture != nil { return .lookAgain("You already have the picture of this screen.") }

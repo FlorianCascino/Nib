@@ -234,6 +234,7 @@ final class MacHands: AgentHands {
     private func type(_ text: String, into number: Int?) async -> StepOutcome {
         await handBackKeyboard()
         var isLine = false
+        var old: String?
         if let number {
             guard let element = view.element(number), let ref = reading.ref(element.id) else { return .gone }
             guard let kind = await ScreenReader.fieldKind(ref) else { return .failed("“\(element.label.isEmpty ? element.kind.rawValue : element.label)” isn't a text field") }
@@ -246,10 +247,10 @@ final class MacHands: AgentHands {
                 try? await Task.sleep(for: .milliseconds(60))
             }
             isLine = kind == .line
-            let old = await ScreenReader.value(ref) ?? ""
+            old = await ScreenReader.value(ref)
             // One line gets replaced. In a page of text it goes where the cursor is, so
             // nothing you wrote disappears.
-            if isLine, !old.isEmpty { _ = await runner.input.press(KeyPress(key: "a", modifiers: [.command])) }
+            if isLine, old?.isEmpty == false { _ = await runner.input.press(KeyPress(key: "a", modifiers: [.command])) }
         }
         guard !runner.input.isSecureInputOn else { return .failed("a password is being typed somewhere, so nothing else can type") }
         guard number != nil || ScreenReader.takesText() else { return .failed("no text field has the keyboard; give the number of a field") }
@@ -257,9 +258,31 @@ final class MacHands: AgentHands {
             if isLine { _ = await runner.input.press(KeyPress(key: "delete")) }
             return .did
         }
-        await runner.input.type(isLine ? text.replacingOccurrences(of: "\n", with: " ") : text)
+        let final = isLine ? text.replacingOccurrences(of: "\n", with: " ") : text
+        await runner.input.type(final)
         try? await Task.sleep(for: .milliseconds(80))
+        // A page that is still loading, or a window that wasn't quite in front, swallows it.
+        if let number, let element = view.element(number), let ref = reading.ref(element.id), await !hasArrived(final, in: ref, before: old) {
+            guard !runner.isStopped, let frame = await ScreenReader.frame(ref), await ScreenReader.isUnchanged(ref, element) else { return .gone }
+            await runner.input.click(at: CGPoint(x: min(frame.midX, frame.minX + 60), y: frame.midY))
+            try? await Task.sleep(for: .milliseconds(150))
+            if isLine, old?.isEmpty == false { _ = await runner.input.press(KeyPress(key: "a", modifiers: [.command])) }
+            await runner.input.type(final)
+            guard await hasArrived(final, in: ref, before: old) else { return .failed("the text didn't arrive in “\(element.label.isEmpty ? element.kind.rawValue : element.label)”") }
+        }
         return .did
+    }
+
+    /// Whether typing did anything to a field. Only certain when the field tells its text
+    /// and that is still exactly what it was; anything else counts as arrived, so nothing
+    /// gets typed twice.
+    private func hasArrived(_ text: String, in ref: ElementRef, before: String?) async -> Bool {
+        guard let before, before != text else { return true }
+        for _ in 0..<6 {
+            guard let now = await ScreenReader.value(ref), now == before else { return true }
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        return false
     }
 
     private func open(_ name: String) async -> StepOutcome {

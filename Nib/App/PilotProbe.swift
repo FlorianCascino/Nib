@@ -42,6 +42,9 @@ enum PilotProbe {
     static func run(_ model: AppModel) async {
         setvbuf(stdout, nil, _IOLBF, 0)
         print("PROBE start trusted=\(AXIsProcessTrusted()) screen=\(CGPreflightScreenCaptureAccess()) screens=\(NSScreen.screens.map(\.frame)) memory=\(ModelAdvice.memoryOfThisMac)")
+        // The build machine takes half a minute to start an app for the first time.
+        for name in ["TextEdit", "System Settings", "Safari"] { _ = shell("open -a '\(name)'") }
+        try? await Task.sleep(for: .seconds(30))
         let which = ProcessInfo.processInfo.environment["PROBE"] ?? "robot"
         try? await Task.sleep(for: .seconds(2))
         if which.contains("speed") { await speed() }

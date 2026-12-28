@@ -105,6 +105,7 @@ nonisolated enum AgentPrompt {
         if !turn.remembered.isEmpty { parts.append("The person wants you to remember:\n" + list(turn.remembered, 12)) }
         if !turn.appNotes.isEmpty { parts.append("Their notes about \(turn.view.snapshot.appName):\n" + list(turn.appNotes, 5)) }
         parts.append("\(turn.request.isQuestion ? "Question" : "Task"): \(turn.request.text)")
+        if turn.request.wantsToKnow { parts.append("(End with answer \"…\" and what you found.)") }
         if let selection = turn.selection, !selection.isEmpty { parts.append("The person has selected this text; \"this\" is about it:\n<<<\n\(selection.prefix(isCompact ? 1500 : 6000))\n>>>") }
         if !turn.record.isEmpty {
             let shown = turn.record.suffix(isCompact ? 8 : 24)

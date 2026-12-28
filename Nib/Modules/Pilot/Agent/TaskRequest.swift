@@ -54,6 +54,15 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
         self.init(text: text, mode: mode, isQuestion: asks && mode == .act)
     }
 
+    /// "Zoek op hoeveel inwoners Rotterdam heeft": something to do, but it is done only when
+    /// the person has heard the answer.
+    var wantsToKnow: Bool {
+        guard mode == .act, !isQuestion else { return false }
+        let words = SpokenText.words(text)
+        guard let first = words.first, ["zoek", "zoeken", "kijk", "check", "controleer", "vind", "ga", "open", "find", "look", "search", "go", "see"].contains(first) else { return false }
+        return !Set(words.dropFirst()).isDisjoint(with: ["hoeveel", "wanneer", "wat", "welke", "welk", "wie", "waarom", "hoelang", "hoe", "of", "when", "what", "which", "who", "why", "how", "whether", "if"])
+    }
+
     private static let showing = [
         "laat zien", "laat me zien", "laat eens zien", "wijs aan", "wijs me", "waar zit", "waar staat", "waar vind ik", "waar kan ik", "waar is", "waar moet ik", "hoe kan ik",
         "hoe moet ik", "hoe zet ik", "hoe maak ik", "hoe doe ik", "hoe verander ik", "leer me", "show me", "point at", "point out", "where is", "where are", "where do i", "where can i", "how do i",

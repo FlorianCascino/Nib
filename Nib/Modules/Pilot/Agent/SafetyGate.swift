@@ -103,6 +103,8 @@ nonisolated struct SafetyGate: Sendable {
     private static let systemPrompts = ["com.apple.usernotificationcenter", "com.apple.coreservices.uiagent", "com.apple.securityagent", "com.apple.loginwindow",
                                         "com.apple.accessibility.universalaccessauthwarn", "com.apple.localauthentication"]
     private static let terminals = ["com.apple.terminal", "com.googlecode.iterm2", "dev.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty", "io.alacritty", "co.zeit.hyper"]
+    /// A letter has lines; it goes with a button or ⌘⏎.
+    private static let letters = ["com.apple.mail", "com.microsoft.outlook", "com.readdle", "com.superhuman", "com.mimestream", "it.bloop.airmail"]
     private static let chats = ["com.tinyspeck.slackmacgap", "com.microsoft.teams", "net.whatsapp", "com.apple.mobilesms", "ru.keepcoder.telegram", "org.telegram", "org.whispersystems.signal",
                                 "com.hnc.discord", "com.anthropic.claudefordesktop", "com.openai.chat", "com.facebook.archon"]
     private static let mail = ["com.apple.mail", "com.microsoft.outlook", "com.readdle.smartemail", "com.superhuman", "com.mimestream"]
@@ -255,8 +257,14 @@ nonisolated struct SafetyGate: Sendable {
 
     /// Return sends in a chat, and in any field that says it is for messages.
     private static func sendsWithReturn(_ field: ScreenElement?, _ app: ScreenSnapshot) -> Bool {
+        if isOne(app.bundleID, of: letters) { return false }
         if isOne(app.bundleID, of: chats) { return SpokenText.words(field?.label ?? "").contains(where: { $0.hasPrefix("search") || $0.hasPrefix("zoek") }) == false }
         guard let field else { return false }
+        // A form with a box for a message: return is just a new line there.
+        let others = app.elements.count { other in
+            other.kind == .field && !SpokenText.words(other.label).contains { word in ["search", "zoek", "address", "adres", "url"].contains { word.hasPrefix($0) } }
+        }
+        guard others < 3 else { return false }
         return SpokenText.words(field.label).contains { word in ["message", "bericht", "reply", "comment", "reactie", "chat", "prompt", "antwoord"].contains { word.hasPrefix($0) } }
     }
 
