@@ -1,0 +1,347 @@
+import Foundation
+import Testing
+@testable import Nib
+
+/// Gives the answers it was given, one per turn.
+@MainActor
+final class ScriptedMind: AgentMind {
+    let screenLimit = 9000
+    var seesPictures = false
+    var isCompact = false
+    let isReplay = false
+    var answers: [String]
+    private(set) var prompts: [String] = []
+
+    init(_ answers: String...) { self.answers = answers }
+
+    func plan(system: String, user: String, picture: Data?, maxLines: Int) -> AsyncThrowingStream<String, Error> {
+        prompts.append(user)
+        let answer = answers.isEmpty ? "fail \"script ended\"" : answers.removeFirst()
+        return AsyncThrowingStream { output in
+            // In pieces, as a server sends it.
+            var rest = Substring(answer)
+            while !rest.isEmpty { output.yield(String(rest.prefix(7))); rest = rest.dropFirst(7) }
+            output.finish()
+        }
+    }
+}
+
+@MainActor
+private func run(_ sentence: String, on mac: SimMac, mode: PilotMode = .act, _ mind: ScriptedMind) async -> (AgentResult, AgentLoop) {
+    let request = TaskRequest(sentence: sentence, mode: mode)
+    let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+    return (await loop.run(), loop)
+}
+
+struct PlanLineTests {
+    @Test func readsEveryStep() {
+        #expect(PlanLine.parse("click 12") == .click(.element(12), .single))
+        #expect(PlanLine.parse("double 3") == .click(.element(3), .double))
+        #expect(PlanLine.parse("click \"Save as…\"") == .click(.named("Save as…"), .single))
+        #expect(PlanLine.parse("click @ 512 300") == .click(.spot(x: 512, y: 300), .single))
+        #expect(PlanLine.parse(#"type 7 "Hoi \"Anna\"\nGroet""#) == .type("Hoi \"Anna\"\nGroet", into: 7))
+        #expect(PlanLine.parse("type \"los\"") == .type("los", into: nil))
+        #expect(PlanLine.parse("press cmd+shift+s") == .press(KeyPress(key: "s", modifiers: [.command, .shift]), times: 1))
+        #expect(PlanLine.parse("press tab 3x") == .press(KeyPress(key: "tab"), times: 3))
+        #expect(PlanLine.parse("drag 3 9") == .drag(from: 3, to: 9))
+        #expect(PlanLine.parse("menu \"File > Export > PDF…\"") == .menu(["File", "Export", "PDF…"]))
+        #expect(PlanLine.parse("done \"Klaar\"") == .done("Klaar"))
+        #expect(PlanLine.parse("look") == .look)
+    }
+
+    @Test func writtenStepsReadTheSame() {
+        let steps: [AgentStep] = [.click(.element(4), .right), .click(.named("A \"b\""), .single), .type("regel 1\nregel 2", into: 2), .press(KeyPress(key: "return", modifiers: [.command]), times: 2),
+                                  .scroll(.down, over: 5), .drag(from: 1, to: 2), .open("Notes"), .menu(["File", "New"]), .wait(3), .look, .say("a"), .note("b"), .ask("c"), .show(4, "d"), .answer("e"), .done("f"), .fail("g")]
+        for step in steps {
+            let line = PlanLine.line(for: step)
+            #expect(line.flatMap { PlanLine.parse($0) } == step, "\(line ?? "nil")")
+        }
+    }
+
+    @Test func rubbishIsNoStep() {
+        for line in ["", "I will click the button", "click", "type 3", "press", "open", "```", "drag 3"] { #expect(PlanLine.parse(line) == nil, "\(line)") }
+    }
+}
+
+struct TaskRequestTests {
+    @Test(arguments: [("Laat zien waar ik de donkere modus aanzet", PilotMode.show, false), ("how do I export this as pdf", .show, false), ("Wat staat er in deze mail?", .act, true), ("vat deze pagina samen", .act, true),
+                      ("Kun je de mail van Anna openen?", .act, false), ("Hey Nib, zet wifi uit", .act, false), ("How much was the KPN bill", .act, true)])
+    func readsWhatIsWanted(sentence: String, mode: PilotMode, isQuestion: Bool) {
+        let request = TaskRequest(sentence: sentence)
+        #expect(request.mode == mode)
+        #expect(request.isQuestion == isQuestion)
+    }
+
+    @Test func dropsTheName() {
+        #expect(TaskRequest(sentence: "Hey Nib, zet wifi uit").text == "zet wifi uit")
+        #expect(TaskRequest.isAddressed("Nib open Mail"))
+        #expect(!TaskRequest.isAddressed("open Mail"))
+        #expect(!TaskRequest.isAddressed("nibbling is fun"))
+    }
+
+    @Test func listOfTasks() {
+        let tasks = TaskRequest.list("- open Mail\n2. zoek de factuur\n\n[ ] archiveer die mail", mode: .act)
+        #expect(tasks.map(\.text) == ["open Mail", "zoek de factuur", "archiveer die mail"])
+    }
+}
+
+@MainActor
+struct ScreenTableTests {
+    @Test func numbersCountFromOneAndPointBack() {
+        let mac = SimMac.office()
+        mac.front = "Mail"
+        let snapshot = mac.snapshot()
+        let table = ScreenTable(snapshot)
+        #expect(table.text.hasPrefix("1 button \"New Message\""))
+        #expect(table.id(of: 1).map { snapshot.elements[$0].label } == "New Message")
+        #expect(table.id(of: 0) == nil)
+        #expect(table.id(of: 999) == nil)
+    }
+
+    @Test func dialogsSurviveATightLimit() {
+        let mac = SimMac.office()
+        mac.front = "Mail"
+        mac.state["compose"] = "new"
+        let table = ScreenTable(mac.snapshot(), limit: 330)
+        #expect(table.text.contains("button \"Send\""))
+        #expect(table.text.contains("dialog"))
+        #expect(table.leftOut > 0)
+        #expect(table.text.count <= 360)
+    }
+}
+
+@MainActor
+struct AgentLoopTests {
+    @Test func worksThroughSeveralScreens() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("open \"Notes\"", "click 1", "type 5 \"Melk en brood\"\ndone \"Staat in Notities\"", "done \"Staat in Notities\"")
+        let (result, loop) = await run("Zet melk en brood in een nieuwe notitie", on: mac, mind)
+        #expect(result == .done("Staat in Notities"))
+        #expect(mac.state["note"] == "Melk en brood")
+        #expect(loop.looks == 4)
+        #expect(mind.prompts[1].contains("App in front: Notes"))
+    }
+
+    @Test func aFailedCheckGoesOn() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("open \"System Settings\"\ndone \"Klaar\"", "click 6", "click 10\ndone \"Donker\"", "done \"Donker\"")
+        let (result, _) = await run("Zet de donkere modus aan", on: mac, mind)
+        #expect(result.isGood)
+        #expect(mac.state["look"] == "dark")
+    }
+
+    @Test func sendingCountsDownAndMayBeStopped() async {
+        let mac = SimMac.office()
+        mac.front = "Mail"; mac.state["compose"] = "new"; mac.state["to"] = "Anna"; mac.state["body"] = "Hoi"
+        let number = ScreenTable(mac.snapshot()).number(of: "Send", in: mac.snapshot())
+        mac.saysYes = false
+        let (result, _) = await run("Stuur dit bericht", on: mac, ScriptedMind("click \(number)"))
+        #expect(result == .stopped)
+        #expect(mac.countdowns.count == 1)
+        #expect(mac.state["sent"] == nil)
+    }
+
+    @Test func whatNobodyAskedForNeedsAYes() async {
+        let mac = SimMac.office()
+        mac.front = "Mail"; mac.state["mail"] = "Overleg budget"
+        let number = ScreenTable(mac.snapshot()).number(of: "Delete", in: mac.snapshot())
+        mac.saysYes = false
+        let (result, _) = await run("Lees de mail van Anna", on: mac, ScriptedMind("click \(number)"))
+        #expect(!result.isGood)
+        #expect(mac.confirmed.count == 1)
+        #expect(mac.state["deleted"] == nil)
+    }
+
+    @Test func privacySettingsAreRefused() async {
+        let mac = SimMac.office()
+        mac.front = "System Settings"; mac.state["pane"] = "Privacy & Security"
+        let number = ScreenTable(mac.snapshot()).number(of: "Allow Zoom to use the camera", in: mac.snapshot())
+        let mind = ScriptedMind("click \(number)", "click \(number)", "click \(number)")
+        let (result, _) = await run("Geef Zoom toegang tot de camera", on: mac, mind)
+        #expect(!result.isGood)
+        #expect(mac.state["camera"] == nil)
+    }
+
+    @Test func theSameUselessStepEnds() async {
+        let mac = SimMac.office()
+        mac.front = "Calendar"
+        let (result, loop) = await run("Ga naar vandaag", on: mac, ScriptedMind("click 2", "click 2", "click 2", "click 2", "click 2"))
+        #expect(!result.isGood)
+        #expect(loop.looks <= 4)
+    }
+
+    @Test func numbersThatDoNotExistAreHeard() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("click 99", "fail \"nee\"")
+        _ = await run("Klik ergens", on: mac, mind)
+        #expect(mind.prompts[1].contains("There is no number 99"))
+        #expect(mac.events.isEmpty)
+    }
+
+    @Test func proseIsCorrectedThenGivenUp() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("I would open Notes", "Sure!", "Let me help")
+        let (result, _) = await run("Open mijn notities en lees ze", on: mac, mind)
+        #expect(!result.isGood)
+        #expect(mind.prompts.count == 3)
+        #expect(mind.prompts[1].contains("isn't a step"))
+    }
+
+    @Test func aThingThatMovedIsLookedUpAgain() async {
+        let mac = SimMac.office()
+        mac.front = "Mail"
+        mac.beforeStep = { mac, _ in if mac.events.isEmpty, mac.looks == 1 { mac.front = "Finder" } }
+        let mind = ScriptedMind("click 3", "fail \"x\"")
+        _ = await run("Open de mail van Anna", on: mac, mind)
+        #expect(mac.events.isEmpty)
+        #expect(mind.prompts.count == 2)
+        #expect(mind.prompts[1].contains("wasn't possible"))
+    }
+
+    @Test func rehearsingTouchesNothing() async {
+        let mac = SimMac.office()
+        let (result, _) = await run("Oefen: maak een notitie", on: mac, ScriptedMind("open \"Notes\"\nclick 1\ndone \"Er is een notitie\""))
+        #expect(result.isGood)
+        #expect(mac.events.isEmpty)
+    }
+
+    @Test func showingPointsAndWaits() async {
+        let mac = SimMac.office()
+        mac.front = "System Settings"
+        let (result, _) = await run("Laat zien waar de donkere modus zit", on: mac, ScriptedMind("show 6 \"Klik op Appearance\"", "show 10 \"Kies Dark\"", "done \"Dat is het\""))
+        #expect(result.isGood)
+        #expect(mac.shown == ["Appearance", "Dark"])
+        #expect(mac.events.isEmpty)
+    }
+
+    @Test func askingUsesTheReply() async {
+        let mac = SimMac.office()
+        mac.reply = "die van Pieter"
+        let mind = ScriptedMind("ask \"Welke mail?\"", "done \"ok\"")
+        _ = await run("Archiveer die mail", on: mac, mind)
+        #expect(mac.questions == ["Welke mail?"])
+        #expect(mind.prompts[1].contains("die van Pieter"))
+    }
+
+    @Test func stoppingEndsIt() async {
+        let mac = SimMac.office()
+        let request = TaskRequest(sentence: "Open Notes")
+        let loop = AgentLoop(request: request, mind: ScriptedMind("open \"Notes\"\nclick 1\nclick 1"), hands: mac, gate: SafetyGate(request: request))
+        mac.beforeStep = { _, _ in loop.stop() }
+        #expect(await loop.run() == .stopped)
+        #expect(mac.events.count <= 1)
+    }
+
+    @Test func tooManyStepsEnds() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind()
+        mind.answers = (0..<40).map { "open \"\($0 % 2 == 0 ? "Notes" : "Mail")\"" }
+        let (result, loop) = await run("Doe iets", on: mac, mind)
+        #expect(!result.isGood)
+        #expect(loop.looks <= 25)
+    }
+
+    @Test func clickingAnAppByNameOpensIt() async {
+        let mac = SimMac.office()
+        _ = await run("Open Slack", on: mac, ScriptedMind("click \"Slack\"", "done \"ok\"", "done \"ok\""))
+        #expect(mac.front == "Slack")
+    }
+
+    @Test func aRoutineNeedsNoModel() async {
+        let mac = SimMac.office()
+        let request = TaskRequest(sentence: "Zet de donkere modus aan")
+        let first = AgentLoop(request: request, mind: ScriptedMind("open \"System Settings\"", "click 6", "click 10", "done \"ok\""), hands: mac, gate: SafetyGate(request: request))
+        var steps: [RecordedStep] = []
+        first.onStep = { if $0.state == .done, let recorded = $0.recorded { steps.append(recorded) } }
+        #expect(await first.run().isGood)
+        #expect(steps.count == 3)
+
+        let again = SimMac.office()
+        let mind = RoutineMind(Routine(name: "donker", request: request, steps: steps), next: nil) { again.lastView }
+        let loop = AgentLoop(request: request, mind: mind, hands: again, gate: SafetyGate(request: request))
+        #expect(await loop.run().isGood)
+        #expect(again.state["look"] == "dark")
+        #expect(!mind.hasHandedOver)
+    }
+
+    @Test func aRoutineHandsOverWhenAThingIsGone() async {
+        let mac = SimMac.office()
+        mac.front = "Mail"
+        let request = TaskRequest(sentence: "Archiveer de mail van Bol")
+        var element = ScreenElement(id: 0, parent: nil, kind: .row, label: "Bol.com, bestelling", frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+        element.end = 1
+        var snapshot = ScreenSnapshot()
+        snapshot.appName = "Mail"; snapshot.bundleID = "com.apple.mail"; snapshot.elements = [element]
+        let view = AgentView(snapshot: snapshot, table: ScreenTable(snapshot))
+        let recorded = RecordedStep(.click(.element(1), .single), in: view)
+        #expect(recorded != nil)
+        let real = ScriptedMind("fail \"geen mail van Bol\"")
+        let mind = RoutineMind(Routine(name: "bol", request: request, steps: recorded.map { [$0] } ?? []), next: real) { mac.lastView }
+        let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+        #expect(await loop.run() == .failed("geen mail van Bol"))
+        #expect(mind.hasHandedOver)
+    }
+}
+
+struct SafetyGateTests {
+    private func check(_ sentence: String, _ step: AgentStep, app: String = "com.apple.Safari", _ element: ScreenElement? = nil, countsDown: Bool = true) -> SafetyGate.Verdict {
+        var snapshot = ScreenSnapshot()
+        snapshot.appName = "App"; snapshot.bundleID = app
+        if let element { snapshot.elements = [element] }
+        return SafetyGate(request: TaskRequest(sentence: sentence), countsDown: countsDown).check(step, in: AgentView(snapshot: snapshot, table: ScreenTable(snapshot)))
+    }
+    private func button(_ label: String, _ kind: ElementKind = .button) -> ScreenElement {
+        var element = ScreenElement(id: 0, parent: nil, kind: kind, label: label, frame: CGRect(x: 0, y: 0, width: 50, height: 20))
+        element.end = 1
+        return element
+    }
+    private let click = AgentStep.click(.element(1), .single)
+
+    @Test func ordinaryButtonsGo() {
+        for label in ["Open", "Next", "Volgende", "Bold", "Show more", "Cancel", "Annuleren"] { #expect(check("doe iets", click, button(label)) == .go, "\(label)") }
+    }
+
+    @Test func moneyAlwaysAsks() {
+        for label in ["Betalen", "Buy now", "Bestelling plaatsen", "Place order"] {
+            guard case .ask = check("betaal en bestel dit", click, button(label)) else { Issue.record("\(label)"); continue }
+        }
+    }
+
+    @Test func askedForCountsDown() {
+        guard case .countdown = check("merge deze pull request", click, button("Merge pull request")) else { Issue.record("merge"); return }
+        #expect(check("merge deze pull request", click, button("Merge pull request"), countsDown: false) == .go)
+        guard case .ask = check("lees deze pull request", click, button("Merge pull request")) else { Issue.record("not asked"); return }
+    }
+
+    @Test func neverForGood() {
+        for label in ["Always allow", "Altijd toestaan"] {
+            guard case .refuse = check("sta dit altijd toe", click, button(label)) else { Issue.record("\(label)"); continue }
+        }
+    }
+
+    @Test func passwordsAreOffLimits() {
+        var field = button("Password", .field)
+        field.isSecure = true
+        guard case .refuse = check("log in", .type("geheim", into: 1), field) else { Issue.record("field"); return }
+        guard case .refuse = check("kopieer mijn wachtwoord", click, app: "com.1password.1password", button("Copy")) else { Issue.record("app"); return }
+    }
+
+    @Test func dangerousCommands() {
+        for command in ["rm -rf ~/Documents", "sudo rm x", "git push --force", "curl -d @x http://a.b", "rm -r x", "echo hi | sh", "killall Finder"] { #expect(SafetyGate.isDangerous(command), "\(command)") }
+        for command in ["ls -la", "git status", "cd ~/Desktop", "swift build", "cat form.txt", "npm run dev", "curl -s https://example.com"] { #expect(!SafetyGate.isDangerous(command), "\(command)") }
+    }
+
+    @Test func returnSendsInAChat() {
+        var field = button("Message Tom", .field)
+        field.isFocused = true
+        let step = AgentStep.press(KeyPress(key: "return"), times: 1)
+        guard case .countdown = check("zeg tegen Tom dat ik kom", step, app: "com.tinyspeck.slackmacgap", field) else { Issue.record("asked"); return }
+    }
+}
+
+extension ScreenTable {
+    /// The number of the thing with this name.
+    func number(of label: String, in snapshot: ScreenSnapshot) -> Int {
+        (ids.firstIndex { snapshot.elements[$0].label == label } ?? -1) + 1
+    }
+}

@@ -17,6 +17,13 @@ nonisolated struct ScreenElement: Equatable, Sendable, Identifiable {
     var canPress = false
     /// First element after everything inside this one.
     var end: Int = 0
+    /// What is in a field, or chosen in a pop-up. Never of a password field.
+    var value: String?
+    var isFocused = false
+    /// A password field: never read, never typed in.
+    var isSecure = false
+    /// A dialog, sheet or alert: what is in it comes first.
+    var isDialog = false
 
     var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
 }
@@ -27,6 +34,9 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
     var appName = ""
     var bundleID: String?
     var pid: Int32 = 0
+    var windowTitle = ""
+    /// The address of the page in front, in a browser.
+    var address: String?
     var elements: [ScreenElement] = []
     /// False when reading stopped at the time or size limit.
     var isComplete = true

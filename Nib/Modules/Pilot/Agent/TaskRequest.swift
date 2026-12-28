@@ -1,0 +1,87 @@
+import Foundation
+
+/// What Nib may do with a task.
+nonisolated enum PilotMode: String, Codable, Sendable, CaseIterable {
+    /// Presses and types.
+    case act
+    /// Points and explains; you press.
+    case show
+    /// Says what it would do, and does nothing.
+    case rehearse
+
+    var title: String {
+        switch self {
+        case .act: "Do it"
+        case .show: "Show me"
+        case .rehearse: "Rehearse"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .act: "Nib presses and types for you."
+        case .show: "Nib points out where to click. You press."
+        case .rehearse: "Nib says what it would do, and does nothing."
+        }
+    }
+}
+
+/// A task in the person's own words.
+nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
+    var id = UUID()
+    var text: String
+    var mode: PilotMode = .act
+    /// It asks what something says or means, so the answer is what counts.
+    var isQuestion = false
+
+    init(text: String, mode: PilotMode = .act, isQuestion: Bool = false) {
+        self.text = text
+        self.mode = mode
+        self.isQuestion = isQuestion
+    }
+
+    /// Reads from the sentence itself whether to do, show or answer.
+    init(sentence: String, mode chosen: PilotMode = .act) {
+        let text = Self.withoutName(sentence.trimmingCharacters(in: .whitespacesAndNewlines))
+        let plain = SpokenText.normalize(text)
+        func starts(_ phrases: [String]) -> Bool { phrases.contains { plain == $0 || plain.hasPrefix($0 + " ") } }
+        var mode = chosen
+        if chosen == .act {
+            if starts(Self.showing) { mode = .show }
+            if starts(Self.rehearsing) { mode = .rehearse }
+        }
+        let asks = starts(Self.asking) || (text.hasSuffix("?") && !starts(Self.politeOrders))
+        self.init(text: text, mode: mode, isQuestion: asks && mode == .act)
+    }
+
+    private static let showing = [
+        "laat zien", "laat me zien", "laat eens zien", "wijs aan", "wijs me", "waar zit", "waar staat", "waar vind ik", "waar kan ik", "waar is", "waar moet ik", "hoe kan ik",
+        "hoe moet ik", "hoe zet ik", "hoe maak ik", "hoe doe ik", "hoe verander ik", "leer me", "show me", "point at", "point out", "where is", "where are", "where do i", "where can i", "how do i",
+        "how can i", "how to", "teach me", "walk me through",
+    ]
+    private static let rehearsing = ["oefen", "rehearse", "wat zou je doen", "what would you do"]
+    private static let asking = [
+        "wat", "wie", "wanneer", "waarom", "welke", "welk", "hoeveel", "hoe laat", "hoe lang", "vat", "samenvatting", "geef een samenvatting", "leg uit", "leg dit uit", "lees voor", "is er", "zijn er", "staat er",
+        "what", "who", "when", "why", "which", "how many", "how much", "how long", "summarize", "summarise", "explain", "read", "is there", "are there", "does", "tell me",
+    ]
+    private static let politeOrders = ["kun je", "kan je", "wil je", "zou je", "can you", "could you", "would you", "will you"]
+
+    /// "Nib, zoek …" → "zoek …".
+    static func withoutName(_ sentence: String) -> String {
+        guard let match = sentence.prefixMatch(of: /(?:(?:hey|hé|he|hoi|oké|oke|ok)[\s,]+)?nib\b[\s,.:!]*/.ignoresCase()) else { return sentence }
+        let rest = String(sentence[match.range.upperBound...])
+        return rest.isEmpty ? sentence : rest
+    }
+
+    /// Hands-free, only a sentence that calls Nib by name may become a task.
+    static func isAddressed(_ sentence: String) -> Bool { withoutName(sentence) != sentence }
+
+    /// One task per line, as pasted or typed: bullets and numbers go.
+    static func list(_ text: String, mode: PilotMode) -> [TaskRequest] {
+        text.split(whereSeparator: \.isNewline).compactMap { raw in
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            if let match = line.prefixMatch(of: /(?:[-*•]|\d+[.)]|\[[ x]?\])\s+/) { line = String(line[match.range.upperBound...]) }
+            return line.isEmpty ? nil : TaskRequest(sentence: line, mode: mode)
+        }
+    }
+}
