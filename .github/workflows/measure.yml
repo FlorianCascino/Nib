@@ -8,4 +8,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: say -v '?' | grep -i nl_ | sed 's/^/MEASURE voice /' || true
-      - run: MEASURE=1 swift test --filter SpeechMeasurement
+      - run: MEASURE=1 swift test --filter Measurement
