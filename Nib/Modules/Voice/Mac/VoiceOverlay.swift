@@ -93,47 +93,54 @@ private struct VoiceOverlayView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(overlay.marks) { mark in
-                if area.intersects(mark.frame) {
-                    Text("\(mark.number)")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 18, minHeight: 16)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(NibColor.lilacShade))
-                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.85), lineWidth: 1))
-                        .fixedSize()
-                        .offset(x: max(0, mark.frame.minX - area.minX - 6), y: max(0, mark.frame.minY - area.minY - 7))
-                }
-            }
-            if let ring = overlay.ring, area.intersects(ring) {
-                let frame = ring.insetBy(dx: -5, dy: -5)
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(NibColor.lilac, lineWidth: 3)
-                    .shadow(color: NibColor.lilacShade.opacity(0.9), radius: 6)
-                    .frame(width: frame.width, height: frame.height)
-                    .offset(x: frame.minX - area.minX, y: frame.minY - area.minY)
-            }
+            ForEach(overlay.marks.filter { area.intersects($0.frame) }) { label($0) }
+            if let target = overlay.ring, area.intersects(target) { ring(target.insetBy(dx: -5, dy: -5)) }
             if let grid = overlay.grid, area.intersects(grid) {
                 ForEach(1..<10, id: \.self) { number in
-                    if let cell = VoiceOverlay.cell(number, of: grid) {
-                        ZStack {
-                            Rectangle().fill(Color.black.opacity(0.10))
-                            Rectangle().strokeBorder(NibColor.lilac.opacity(0.9), lineWidth: 1)
-                            Text("\(number)")
-                                .font(.system(size: min(28, max(10, cell.height / 3)), weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .shadow(color: .black, radius: 3)
-                        }
-                        .frame(width: cell.width, height: cell.height)
-                        .offset(x: cell.minX - area.minX, y: cell.minY - area.minY)
-                    }
+                    if let frame = VoiceOverlay.cell(number, of: grid) { cell(number, frame) }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+
+    private func label(_ mark: VoiceOverlay.Mark) -> some View {
+        let x: CGFloat = max(0, mark.frame.minX - area.minX - 6)
+        let y: CGFloat = max(0, mark.frame.minY - area.minY - 7)
+        let shape = RoundedRectangle(cornerRadius: 5)
+        return Text(String(mark.number))
+            .font(.system(size: 11, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(Color.white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 18, minHeight: 16)
+            .background(shape.fill(NibColor.lilacShade))
+            .overlay(shape.strokeBorder(Color.white.opacity(0.85), lineWidth: 1))
+            .fixedSize()
+            .offset(x: x, y: y)
+    }
+
+    private func ring(_ frame: CGRect) -> some View {
+        RoundedRectangle(cornerRadius: 9)
+            .strokeBorder(NibColor.lilac, lineWidth: 3)
+            .shadow(color: NibColor.lilacShade.opacity(0.9), radius: 6)
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX - area.minX, y: frame.minY - area.minY)
+    }
+
+    private func cell(_ number: Int, _ frame: CGRect) -> some View {
+        let size: CGFloat = min(28, max(10, frame.height / 3))
+        return ZStack {
+            Rectangle().fill(Color.black.opacity(0.10))
+            Rectangle().strokeBorder(NibColor.lilac.opacity(0.9), lineWidth: 1)
+            Text(String(number))
+                .font(.system(size: size, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.white)
+                .shadow(color: .black, radius: 3)
+        }
+        .frame(width: frame.width, height: frame.height)
+        .offset(x: frame.minX - area.minX, y: frame.minY - area.minY)
     }
 }

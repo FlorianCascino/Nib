@@ -44,19 +44,18 @@ final class SpeechListener {
     ///   - hints: names on screen and command words, so the model prefers them.
     ///   - handsFree: report a finished phrase at every pause.
     func start(locale: Locale, hints: [String], handsFree: Bool, onUpdate: @escaping (Update) -> Void) async throws {
-        await cancel()
         generation += 1
         let mine = generation
-        settled = ""
-        pending = ""
+        if isRunning { await tearDown() }
+        guard mine == generation else { return } // released already
 
-        let transcriber = Self.transcriber(for: locale)
         // The microphone opens first: what you say while the model wakes up waits in line.
         let microphone = MicrophoneFeed()
         try microphone.start()
         self.microphone = microphone
         isRunning = true
 
+        let transcriber = Self.transcriber(for: await DictationTranscriber.supportedLocale(equivalentTo: locale) ?? locale)
         do {
             guard await AssetInventory.status(forModules: [transcriber]) == .installed else { throw Failure.languageMissing }
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw Failure.languageUnsupported }
@@ -119,7 +118,10 @@ final class SpeechListener {
 
     /// Stops the microphone and returns everything that was said.
     func finish() async -> String {
-        guard isRunning else { return "" }
+        guard isRunning else {
+            generation += 1 // it was still starting
+            return ""
+        }
         let mine = generation
         pause?.cancel()
         microphone?.stop()
@@ -138,8 +140,11 @@ final class SpeechListener {
     }
 
     func cancel() async {
-        guard isRunning else { return }
         generation += 1
+        if isRunning { await tearDown() }
+    }
+
+    private func tearDown() async {
         pause?.cancel()
         microphone?.stop()
         results?.cancel()
