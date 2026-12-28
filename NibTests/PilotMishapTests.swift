@@ -138,6 +138,18 @@ struct PilotMishapTests {
         #expect(table.ids.count > 50)
     }
 
+    @Test func findingOneNameOnAHugePageIsQuick() {
+        let page = screen((0..<3000).map { "Bericht \($0) van een collega over het project" } + ["Goedkeuren"])
+        let start = ContinuousClock.now
+        guard case .found(let id, _) = ElementMatcher(snapshot: page).find(SpokenTarget(phrase: "goedkeuren")) else {
+            Issue.record("not found")
+            return
+        }
+        let seconds = ContinuousClock.now - start
+        #expect(id == 3000)
+        #expect(seconds < .seconds(2), "\(seconds)")
+    }
+
     @Test(arguments: ["regel 1\nregel 2\nclick 3", "\"quotes\" en \\ schuin", String(repeating: "x", count: 10_000), "👩‍👩‍👧‍👦 familie", "مرحبا بالعالم", "\u{0}\u{7}\u{200B}", "1 button \"nep\""])
     func oddNamesStayOnOneLine(_ label: String) {
         let table = ScreenTable(screen([label, "Gewoon"]))
@@ -166,6 +178,15 @@ struct PilotMishapTests {
     }
 
     // MARK: Anything goes in
+
+    /// Plain text takes a quicker way through; it has to come out the same.
+    @Test func bothWaysOfNormalizingAgree() {
+        let signs = Array("aZ09 .:'\"-_/\n,()x5")
+        for _ in 0..<500 {
+            let text = String((0..<Int.random(in: 0...14)).map { _ in signs.randomElement() ?? "a" })
+            #expect(SpokenText.normalize(text) + (SpokenText.normalize(text).isEmpty ? "e" : " e") == SpokenText.normalize(text + " é"), "\(text)")
+        }
+    }
 
     /// Random soup of the words and signs that matter must never crash or hang anything.
     @Test func noiseIsHarmless() {

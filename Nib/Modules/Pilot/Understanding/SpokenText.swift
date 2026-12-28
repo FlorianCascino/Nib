@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Makes spoken words and on-screen labels comparable: same case, no accents, no
 /// punctuation, and a measure of how much two of them sound alike, so a small mistake by
@@ -6,6 +7,7 @@ import Foundation
 nonisolated enum SpokenText {
     /// "Klik op ‘Opslaan als…’" → "klik op opslaan als". Times keep their colon: "15.30" → "15:30".
     static func normalize(_ text: String) -> String {
+        if let plain = normalizedPlain(text) { return plain }
         let folded = Array(text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased())
         var result = ""
         for (index, character) in folded.enumerated() {
@@ -21,6 +23,28 @@ nonisolated enum SpokenText {
             }
         }
         return result.split(separator: " ").joined(separator: " ")
+    }
+
+    /// The same for plain letters, digits and signs, byte by byte: most names on a screen,
+    /// and a screen has thousands of them.
+    private static func normalizedPlain(_ text: String) -> String? {
+        let bytes = Array(text.utf8)
+        var result: [UInt8] = []
+        result.reserveCapacity(bytes.count)
+        func isDigit(_ index: Int) -> Bool { bytes.indices.contains(index) && (48...57).contains(bytes[index]) }
+        for (index, byte) in bytes.enumerated() {
+            switch byte {
+            case 128...: return nil
+            case 97...122, 48...57: result.append(byte)
+            case 65...90: result.append(byte + 32)
+            case 39: continue
+            case 58, 46: result.append(isDigit(index - 1) && isDigit(index + 1) ? 58 : 32)
+            default: result.append(32)
+            }
+            if result.last == 32, result.count == 1 || result[result.count - 2] == 32 { result.removeLast() }
+        }
+        if result.last == 32 { result.removeLast() }
+        return String(decoding: result, as: UTF8.self)
     }
 
     static func words(_ text: String) -> [String] {
@@ -101,6 +125,9 @@ nonisolated enum SpokenText {
         let left = a.filter { $0 != " " }, right = b.filter { $0 != " " }
         guard !left.isEmpty, !right.isEmpty else { return 0 }
         if left == right { return 1 }
+        // Too different in length to be the same word, however it sounds.
+        let lengths = (Double(min(left.count, right.count)), Double(max(left.count, right.count)))
+        if lengths.0 / lengths.1 < 0.4 { return lengths.0 / lengths.1 }
         return max(ratio(left, right), 0.96 * ratio(soundKey(left), soundKey(right)))
     }
 
@@ -132,6 +159,19 @@ nonisolated enum SpokenText {
 
     /// A rough spelling of the sound: letters Dutch and English ears mix up become one.
     static func soundKey(_ text: String) -> String {
+        if let known = soundKeys.withLock({ $0[text] }) { return known }
+        let key = makeSoundKey(text)
+        soundKeys.withLock { keys in
+            if keys.count > 4000 { keys = [:] }
+            keys[text] = key
+        }
+        return key
+    }
+
+    /// The same words come back on every line of a screen.
+    private static let soundKeys = Mutex<[String: String]>([:])
+
+    private static func makeSoundKey(_ text: String) -> String {
         var key = text
         let pairs = [("sch", "sg"), ("tion", "sjen"), ("tie", "tsi"), ("ph", "f"), ("ck", "k"), ("ch", "g"), ("gh", "g"),
                      ("qu", "kw"), ("ou", "au"), ("ij", "ei"), ("oo", "o"), ("ee", "e"), ("aa", "a"), ("uu", "u"),
