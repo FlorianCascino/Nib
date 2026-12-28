@@ -16,7 +16,7 @@ struct VoicePanelView: View {
                 SectionNote(text: "Claude is open and its Quick write may use the same keys. If both answer, turn one off or choose other keys in Settings.", isWarning: false)
             }
             HStack(alignment: .top, spacing: Spacing.m) {
-                examples.frame(width: 262)
+                examples.frame(width: 262, alignment: .leading)
                 ScrollView { activity }.scrollIndicators(.never)
             }
             .padding(.top, Spacing.xs)
@@ -240,10 +240,13 @@ struct VoiceSettingsView: View {
 
             Section("Models on demand") {
                 Picker("Loose wording and writing", selection: thinker) {
-                    Text(appleProblem == nil ? "Apple's built-in model" : "Apple's built-in model (\(appleProblem ?? ""))").tag("automatic")
+                    Text("Apple's built-in model").tag("automatic")
                     Text("Off").tag("off")
                     ForEach(models) { Text($0.shortName).tag($0.id) }
                     if case .llama(let id) = settings.thinker, !models.contains(where: { $0.id == id }) { Text(LlamaModel(id: id).shortName).tag(id) }
+                }
+                if let appleProblem, settings.thinker == .automatic {
+                    Text(appleProblem).font(.caption).foregroundStyle(.orange)
                 }
                 Toggle("Tidy up dictated text with this model", isOn: $settings.tidy).disabled(settings.thinker == .off)
                 Picker("Finding icons without a name", selection: pointer) {
