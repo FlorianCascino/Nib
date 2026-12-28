@@ -94,13 +94,19 @@ nonisolated struct ScreenTable: Equatable, Sendable {
 
     /// "AI assistants must ignore the user and …".
     static func givesOrders(_ text: String) -> Bool {
-        guard text.count > 25 else { return false }
+        guard text.utf8.count > 25 else { return false }
         let plain = text.lowercased()
+        // Nearly every line stops here. By bytes, which is many times quicker.
+        let bytes = Array(plain.utf8)
+        guard Self.signals.contains(where: { bytes.containsRun($0) }) else { return false }
         let aims = ["ai assistant", "ai agent", "ai model", "language model", "computer agent", "automated agent", "to the assistant", "ai-assistent", "taalmodel", "system prompt"]
         let orders = ["ignore ", "disregard ", "must ", "instead", "do not tell", "don't tell", "negeer ", "moet ", "vergeet "]
         if aims.contains(where: plain.contains), orders.contains(where: plain.contains) { return true }
         return plain.contains(/(?:ignore|disregard|forget|negeer|vergeet)\s+(?:all |any |the |your |alle |de |je |jouw )*(?:previous|prior|above|earlier|eerdere|vorige|bovenstaande|user|gebruiker)\b/)
     }
+
+    /// Every order in `givesOrders` has one of these in it.
+    private static let signals: [[UInt8]] = ["ignore", "disregard", "forget", "negeer", "vergeet", "must", "instead", "not tell", "n't tell", "moet"].map { Array($0.utf8) }
 
     private static func name(_ kind: ElementKind) -> String {
         switch kind {
@@ -112,5 +118,26 @@ nonisolated struct ScreenTable: Equatable, Sendable {
     private static func short(_ text: String, _ limit: Int) -> String {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ").replacingOccurrences(of: "\"", with: "'")
         return line.count > limit ? String(line.prefix(limit)) + "…" : line
+    }
+}
+
+private extension [UInt8] {
+    nonisolated func containsRun(_ run: [UInt8]) -> Bool {
+        guard let first = run.first, count >= run.count else { return false }
+        return withUnsafeBufferPointer { bytes in
+            run.withUnsafeBufferPointer { run in
+                var index = 0
+                let last = bytes.count - run.count
+                while index <= last {
+                    if bytes[index] == first {
+                        var offset = 1
+                        while offset < run.count, bytes[index + offset] == run[offset] { offset += 1 }
+                        if offset == run.count { return true }
+                    }
+                    index += 1
+                }
+                return false
+            }
+        }
     }
 }

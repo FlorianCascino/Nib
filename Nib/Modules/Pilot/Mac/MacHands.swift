@@ -78,9 +78,13 @@ final class MacHands: AgentHands {
             if withPicture { picture = ScreenText.jpeg(image, longestSide: 1400) }
         }
         reading = now
-        view = AgentView(snapshot: now.snapshot, table: ScreenTable(now.snapshot, limit: limit, reading: isReading), picture: picture)
+        view = AgentView(snapshot: now.snapshot, table: await Self.table(now.snapshot, limit: limit, reading: isReading), picture: picture)
         return view
     }
+
+    /// Off the main actor: a long page takes a moment.
+    @concurrent
+    private static func table(_ snapshot: ScreenSnapshot, limit: Int, reading: Bool) async -> ScreenTable { ScreenTable(snapshot, limit: limit, reading: reading) }
 
     func settle(atMost: Double) async {
         guard let app = runner.frontApp() else { return }
