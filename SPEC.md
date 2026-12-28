@@ -543,7 +543,7 @@ The Voice section becomes **Pilot**: you say or type what you want, and Nib does
 | --- | --- |
 | Tasks | "Zoek de laatste mail van Anna en zet de datum in mijn agenda": Nib looks, does a step, looks again, until it's done or stuck. |
 | Three ways | *Do it*; *Show me* (points, circles and explains, never presses); *Rehearse* (says what it would do, does nothing). |
-| In sight | Nib flies to what it is about to press, with a label of the step. A bubble for what it says, a pill with a countdown for what it wants to do. |
+| In sight | Nib flies to what it is about to press, with a label of the step. A card for what it says, and for the countdown or question before what is hard to undo. |
 | Questions | "Wat staat hier?", "vat deze pagina samen": the answer in a card, to copy or put at the cursor. |
 | Now | Every step with its time, and Stop. Give the next task while one runs: it waits its turn. Several lines = several tasks; one that fails doesn't stop the rest. |
 | History | What you asked per day, with the steps. Do it again, or keep it as a routine. |
@@ -556,7 +556,7 @@ Two roles, one rule: nothing stays in memory while idle.
 
 | Role | Pick | Why |
 | --- | --- | --- |
-| Tasks, 32 GB or more (M5 Max 64 GB) | **Holo4 35B-A3B** Q4_K_M, about 21 GB, Apache 2.0 | Made for operating computers: OSWorld 80.8 %. Mixture of experts with 3B active, so it reads about 2,400 and writes about 90 tokens/s on an M5 Max (measured by others on the same architecture). Sees pictures, so it also points. |
+| Tasks, 36 GB or more (M5 Max 64 GB) | **Holo4 35B-A3B** Q4_K_M, about 21 GB, Apache 2.0 | Made for operating computers: OSWorld 80.8 %. Mixture of experts with 3B active, so it reads about 2,400 and writes about 90 tokens/s on an M5 Max (measured by others on the same architecture). Sees pictures, so it also points. |
 | Tasks, best but slower | Qwen3.8 27B Q4, about 18 GB, Apache 2.0 | OSWorld-Verified 84.3 %, but dense: about 26 tokens/s, so each step takes several times as long. |
 | Tasks, 16–24 GB | UI-Mate 9B Q4 (5.9 GB, Apache 2.0, OSWorld-Verified 66.2 %) or Qwen3.5 9B (6.6 GB) | Largest that leaves room for work. |
 | Tasks, lightest | Qwen3.5 4B Q4, 2.7 GB (+0.6 GB for pictures) | Short tasks. |
@@ -568,10 +568,12 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 
 **Design**
 
-- `Agent/` is Foundation only, so it runs and is tested without a Mac screen: `PlanLine` (the language a model answers in, one step per line), `ScreenTable` (the screen as numbered lines), `AgentPrompt`, `AgentLoop` (look, plan, act, look again), `SafetyGate`, `ModelAdvice`, `TaskRequest` (what kind of task a sentence is), `Routine`. The loop talks to two protocols: `AgentMind` (a model) and `AgentHands` (the Mac).
+- `Agent/` is Foundation only, so it runs and is tested without a Mac screen: `PlanLine` (the language a model answers in, one step per line), `ScreenTable` (the screen as numbered lines), `AgentPrompt`, `AgentLoop` (look, plan, act, look again), `SafetyGate`, `TaskRequest` (what kind of task a sentence is), `AppHints` (keys and habits per app, given only when that app is in front), `Routine`. `ModelAdvice` sits in `Core/Models`. The loop talks to two protocols: `AgentMind` (a model) and `AgentHands` (the Mac).
 - A model only ever writes plan lines. Every line goes through the rules of `SafetyGate`, whatever the model says; what is written on screen is data. A line names an element by its number from the last look; right before acting Nib checks that it is still the same thing.
 - Lines are carried out as they stream in. The unchanging part of the prompt comes first, so llama.cpp keeps it from step to step and only reads the new screen.
 - Text first: a picture goes along only when an app names too little, or when the model asks for one.
+
+- Facts travel along: with a change of app, the next look carries what the previous app showed. A checkbox is *set* on or off, never just clicked, so a repeated step can't turn it back.
 
 **Safety**, on top of T57
 
@@ -579,6 +581,7 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 - Always a yes from you: paying, ordering, signing; sending, deleting, merging and publishing when your sentence didn't name it.
 - A countdown: the same actions when your sentence did name them.
 - Touch the mouse or keyboard while Nib uses them and it lets go at once.
+- Text on screen that gives a model orders is left out of what the model reads (`ScreenTable.givesOrders`), and a sentence with "if" or "als" always gets a yes before something hard to undo.
 - At most 25 looks and 10 minutes per task; the same step twice without effect counts as stuck.
 
 **Tasks, in build order.** Session 1: T60–T63. Session 2: T64–T66. Session 3: T67–T68. Session 4: T69–T71.
@@ -595,7 +598,7 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 
 **T65. From sentence to task.** `TaskRequest`; the queue; more commands without a model: again, zoom, tabs, find, search the web, open sites and folders, window. Hands-free: a sentence that starts with "Nib" may be a task.
 
-**T66. In sight.** `PilotOverlay` grows Nib, label, bubble, pill and ink. The mascot is in one place at a time: while it is on the screen, the notch shows the pointer only.
+**T66. In sight.** `PilotOverlay` grows Nib, its label and a card. The mascot is in one place at a time: while it is on the screen, the notch shows the pointer only.
 
 **T67. The section.** Pages Now, History, Routines; a field to type in; settings for all of this.
 
@@ -606,6 +609,8 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 **T70. Use cases.** A wide list, as tests on simulated screens and as probes on the macOS runner; fix what breaks.
 
 **T71. Release 0.13.0.**
+
+**Left out on purpose.** Models in the cloud and their keys; other systems than macOS; letting other programs drive Pilot (a way in for anything running on the Mac); drawing on the screen.
 
 ## 7. Open questions for Florian
 

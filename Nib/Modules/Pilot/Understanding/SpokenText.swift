@@ -27,6 +27,14 @@ nonisolated enum SpokenText {
         normalize(text).split(separator: " ").map(String.init)
     }
 
+    /// A yes to a question. "Doe maar niet" and "ja, maar wacht even" are not.
+    static func agrees(_ text: String) -> Bool {
+        let words = words(text)
+        guard let first = words.first, ["ja", "yes", "yep", "oke", "ok", "doe", "graag", "sure", "prima"].contains(first) else { return false }
+        return Set(words).isDisjoint(with: ["niet", "nee", "geen", "wacht", "maar", "stop", "nog", "later", "not", "dont", "no", "wait", "but", "hold", "cancel", "never"])
+            || normalize(text).hasSuffix("doe maar")
+    }
+
     // MARK: Numbers
 
     private static let dutchNumbers: [String: Int] = {

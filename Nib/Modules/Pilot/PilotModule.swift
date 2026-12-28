@@ -368,8 +368,7 @@ final class PilotModule: AssistantModule {
             return
         }
         if let question = live.question {
-            let first = SpokenText.words(text).first ?? ""
-            if commands == [.yes] || (question.kind == .yesNo && ["ja", "yes", "yep", "oke", "ok", "doe", "graag", "sure"].contains(first)) { runner.answer(.yes) }
+            if commands == [.yes] || (question.kind == .yesNo && SpokenText.agrees(text)) { runner.answer(.yes) }
             else if commands == [.no] || question.kind == .yesNo { runner.answer(.no) }
             else { runner.answer(.text(text)) }
             return
@@ -432,8 +431,9 @@ final class PilotModule: AssistantModule {
         let lines = TaskRequest.list(text, mode: mode)
         guard let first = lines.first else { return }
         lastError = nil
-        if live.question != nil {
-            runner?.answer(.text(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+        if let question = live.question {
+            if question.kind == .yesNo { runner?.answer(SpokenText.agrees(text) ? .yes : .no) }
+            else { runner?.answer(.text(text.trimmingCharacters(in: .whitespacesAndNewlines))) }
             return
         }
         // Give the keyboard back to the app the task is about.

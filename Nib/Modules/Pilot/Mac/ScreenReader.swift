@@ -46,8 +46,10 @@ nonisolated enum ScreenReader {
     @concurrent
     static func read(_ target: Target, budget: TimeInterval = 1.5, limit: Int = 6000) async -> ScreenReading {
         guard AXIsProcessTrusted() else { return ScreenReading() }
+        _ = patience
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.6)
+        guard answers(app) else { return silent(target) }
         let wasAwake = wake(app, bundleID: target.bundleID)
         var reading = readOnce(app, target, budget: budget, limit: limit)
         // Chrome and Electron apps build their tree only after being asked; give a page
@@ -58,6 +60,28 @@ nonisolated enum ScreenReader {
         }
         return reading
     }
+
+    /// One question first: an app that hangs or is still starting would hold up every next
+    /// one until its time is over.
+    private static func answers(_ app: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &value) != .cannotComplete
+    }
+
+    private static func silent(_ target: Target) -> ScreenReading {
+        var snapshot = ScreenSnapshot()
+        snapshot.appName = target.name
+        snapshot.bundleID = target.bundleID
+        snapshot.pid = target.pid
+        snapshot.isAnswering = false
+        return ScreenReading(snapshot: snapshot)
+    }
+
+    /// Parts of an app have a patience of their own, six seconds unless told otherwise.
+    /// This sets it for all of them; it only needs doing once.
+    private static let patience: Void = {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
+    }()
 
     private static let chromium = ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser", "org.chromium", "com.vivaldi"]
 
@@ -216,11 +240,12 @@ nonisolated enum ScreenReader {
 
     /// A quick impression of what an app shows, to notice that something changed or that it
     /// has settled. Reads only the first few hundred elements and leaves numbers out, so a
-    /// running clock doesn't count.
+    /// running clock doesn't count. Nil when the app gives no answer.
     @concurrent
-    static func pulse(_ target: Target) async -> Int {
+    static func pulse(_ target: Target) async -> Int? {
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
+        guard answers(app) else { return nil }
         let reading = readOnce(app, target, budget: 0.15, limit: 350)
         var hasher = Hasher()
         hasher.combine(reading.snapshot.windowTitle)
@@ -274,8 +299,8 @@ nonisolated enum ScreenReader {
 
     /// False when the keyboard is in something that certainly isn't a text field.
     static func takesText() -> Bool {
+        _ = patience
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.5)
         guard let focused = AX.element(attribute(system, kAXFocusedUIElementAttribute)), let role = attribute(focused, kAXRoleAttribute) as? String else { return true }
         return !["AXWebArea", "AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXMenuButton", "AXPopUpButton", "AXImage"].contains(role)
     }
@@ -284,7 +309,12 @@ nonisolated enum ScreenReader {
     @concurrent
     static func press(_ ref: ElementRef) async -> Bool {
         AXUIElementSetMessagingTimeout(ref.element, 2)
-        if AXUIElementPerformAction(ref.element, kAXPressAction as CFString) == .success { return true }
+        switch AXUIElementPerformAction(ref.element, kAXPressAction as CFString) {
+        // No answer in time is what a button does that opens a question: the press did
+        // arrive, and a second one would answer that question.
+        case .success, .cannotComplete: return true
+        default: break
+        }
         return AXUIElementPerformAction(ref.element, kAXPickAction as CFString) == .success
     }
 
@@ -306,8 +336,8 @@ nonisolated enum ScreenReader {
 
     /// The text selected in the app you are in, when it tells.
     static func selectedText() -> String? {
+        _ = patience
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.5)
         guard let focused = AX.element(attribute(system, kAXFocusedUIElementAttribute)),
               let text = attribute(focused, kAXSelectedTextAttribute) as? String,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

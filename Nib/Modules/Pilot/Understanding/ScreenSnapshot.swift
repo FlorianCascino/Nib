@@ -40,6 +40,8 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
     var elements: [ScreenElement] = []
     /// False when reading stopped at the time or size limit.
     var isComplete = true
+    /// False when the app gave no answer: it is still starting, or busy.
+    var isAnswering = true
 
     var actionable: [ScreenElement] { elements.filter { $0.kind.isActionable && !$0.frame.isEmpty } }
 

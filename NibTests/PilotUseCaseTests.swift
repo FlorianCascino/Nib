@@ -80,3 +80,12 @@ struct PilotUseCaseTests {
         }
     }
 }
+
+
+struct AgreeingTests {
+    @Test(arguments: ["Ja", "ja graag", "Oké, prima", "doe maar", "ja, doe maar", "Yes please", "sure"])
+    func yes(_ text: String) { #expect(SpokenText.agrees(text)) }
+
+    @Test(arguments: ["doe maar niet", "Ja maar wacht even", "ok wait", "nee doe maar niet", "doe het niet", "yes but not now", "misschien", "", "don't do it", "nee, doe maar"])
+    func notYes(_ text: String) { #expect(!SpokenText.agrees(text)) }
+}

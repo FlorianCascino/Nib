@@ -53,6 +53,11 @@ final class MacHands: AgentHands {
         var now: ScreenReading
         if let first, first.snapshot.pid == app.processIdentifier, !first.snapshot.elements.isEmpty { now = first } else { now = await ScreenReader.read(ScreenReader.Target(app), budget: 1.2, limit: 4000) }
         first = nil
+        // Just opened, or busy: worth a little patience, there is nothing to plan on yet.
+        for _ in 0..<8 where !now.snapshot.isAnswering && !Task.isCancelled && !runner.isStopped {
+            try? await Task.sleep(for: .milliseconds(400))
+            now = await ScreenReader.read(ScreenReader.Target(app), budget: 1.2, limit: 4000)
+        }
         pictureArea = nil
         var picture: Data?
         let isPoor = now.snapshot.actionable.count < 4
@@ -86,7 +91,7 @@ final class MacHands: AgentHands {
         while ContinuousClock.now < end, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(110))
             let now = await ScreenReader.pulse(target)
-            if now == last {
+            if now != nil, now == last {
                 // A page that is still empty often sits still for a moment too.
                 if isSecondTime || atMost < 3 { return }
                 isSecondTime = true
@@ -140,7 +145,7 @@ final class MacHands: AgentHands {
     }
 
     /// Whether the screen is another one now. Gives the app a moment, but not more than needed.
-    private func changed(since before: Int, _ target: ScreenReader.Target) async -> StepOutcome {
+    private func changed(since before: Int?, _ target: ScreenReader.Target) async -> StepOutcome {
         for wait in [60, 90, 140] {
             try? await Task.sleep(for: .milliseconds(wait))
             if runner.frontApp()?.processIdentifier != target.pid { return .didAndMoved }
