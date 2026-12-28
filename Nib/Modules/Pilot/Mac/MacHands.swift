@@ -323,6 +323,9 @@ final class MacHands: AgentHands {
     }
 
     private func menu(_ path: [String], app: NSRunningApplication) async -> StepOutcome {
+        if path.count > 1, let top = path.first, let found = MenuSearch.find(path, in: await MenuPathExecutor.readPaths(pid: app.processIdentifier, menu: top)).found {
+            return await choose(found, asked: path, app: app)
+        }
         var paths = await MenuPathExecutor.readPaths(pid: app.processIdentifier)
         // An app that has only just started hands over its menus a moment later.
         for _ in 0..<5 where paths.isEmpty && !runner.isStopped {
@@ -331,13 +334,17 @@ final class MacHands: AgentHands {
         }
         let (found, close) = MenuSearch.find(path, in: paths)
         guard let found else { return .failed(MenuSearch.explained(path, close)) }
+        return await choose(found, asked: path, app: app)
+    }
+
+    private func choose(_ found: [String], asked path: [String], app: NSRunningApplication) async -> StepOutcome {
         // What was found may be something else than what the gate judged.
         if ElementMatcher.score(path.last ?? "", found.last ?? "") < 0.95, Risk.word(in: found.last ?? "") != nil {
             guard await confirm("Choose “\(found.joined(separator: " › "))”?", step: .menu(found), in: view) else { return .failed("the person said no") }
         }
         do {
             await context.paste.activate(app)
-            try MenuPathExecutor.press(path: found, in: app)
+            try await MenuPathExecutor.pressLater(path: found, pid: app.processIdentifier)
             return .didAndMoved
         } catch {
             return .failed(error.localizedDescription)

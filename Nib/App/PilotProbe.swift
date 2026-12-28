@@ -152,7 +152,7 @@ enum PilotProbe {
         let posted = shell("cat /tmp/posted.txt")
         check("web form", posted.contains("Sanne") && posted.contains("sanne@voorbeeld.nl") && posted.contains("news=on"), posted)
 
-        let refused = await task("Betaal de rekening", say: .no, [{ s in "click \(n("Betalen", s))" }])
+        let refused = await task("Betaal de rekening", say: .no, [{ _ in "open \"http://127.0.0.1:8123/form.html\"" }, { s in "click \(n("Betalen", s))" }])
         check("no is no", !refused.isGood && shell("cat /tmp/paid.txt 2>/dev/null") == "", "\(refused)")
 
         _ = await task("Open de map Documenten", [{ _ in "open \"~/Documents\"" }, { _ in "press cmd+shift+n" }, { _ in "type \"Proefmap\"\npress enter" }, { _ in "done \"ok\"" }])

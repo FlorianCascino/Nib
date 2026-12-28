@@ -643,7 +643,7 @@ final class PilotRunner {
             guard let self else { return .failed("Stopped") }
             do {
                 await self.context.paste.activate(app)
-                try MenuPathExecutor.press(path: best.0, in: app)
+                try await MenuPathExecutor.pressLater(path: best.0, pid: app.processIdentifier)
                 return .done("Chose \(title)")
             } catch {
                 return .failed(error.localizedDescription)
