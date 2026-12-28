@@ -568,7 +568,7 @@ struct PilotSettingsView: View {
     private var automatic: String {
         if let best = ModelAdvice.best(of: models, for: .tasks) { return "Now \(best.shortName) for tasks" + (appleProblem == nil ? ", and Apple's built-in model for small jobs." : ".") }
         guard let appleProblem else { return "Now Apple's built-in model, which manages one or two steps. For real tasks, get one of the models below." }
-        return "No model yet. Get one of the models below. Apple's built-in model: \(appleProblem.prefix(1).lowercased() + appleProblem.dropFirst())."
+        return "No model yet. Get one of the models below. Apple's built-in model can't help: \(appleProblem)."
     }
 
     var body: some View {

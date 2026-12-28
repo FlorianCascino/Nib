@@ -62,9 +62,9 @@ final class LocalReasoner {
         switch SystemLanguageModel.default.availability {
         case .available: nil
         case .unavailable(.appleIntelligenceNotEnabled): "Apple Intelligence is off on this Mac"
-        case .unavailable(.deviceNotEligible): "This Mac doesn't have it"
+        case .unavailable(.deviceNotEligible): "this Mac doesn't have it"
         case .unavailable(.modelNotReady): "macOS is still fetching it"
-        case .unavailable: "Not available"
+        case .unavailable: "it is not available"
         }
     }
 
