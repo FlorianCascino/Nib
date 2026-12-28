@@ -27,7 +27,7 @@ Parked for later: **Murmur** as a module. The module architecture (section 5) ex
 
 ### Out of scope for v1
 
-Cloud sync, iCloud, iOS companion, AI/LLM features, Murmur, typed text expansion (`;sig` → signature; candidate for v1.1), App Store distribution.
+Cloud sync, iCloud, iOS companion, AI/LLM features (since 0.12.0 the Voice section uses models that run on the Mac, see Milestone R), Murmur, typed text expansion (`;sig` → signature; candidate for v1.1), App Store distribution.
 
 ---
 
@@ -487,6 +487,45 @@ Project Office is Florian's local web app and MCP server: a library of AI agents
 **T51. Builds on two kinds of Mac.** The workflow builds, tests and publishes on both an Apple silicon and an Intel runner, since GitHub cancels jobs when it has no free machine of one kind. Either is enough.
 
 **T52. Certificate out of the repository.** The signing certificate is no longer in git and is ignored there. CI reads it from the `NIB_SIGNING_P12` secret; without it a build is signed ad hoc and can't be released. The old certificate stays readable in the git history, so a new one replaces it, which asks for the Accessibility permission once more.
+
+### Milestone R: Voice (0.12.0)
+
+Talk to the Mac: dictate into any app, tell Nib which button to press, move the pointer and type by voice, now, at a time, or when an app asks for it. After OpenAI's Skydive (an agent that sees the desktop and works in it) and Claude's Quick write (hold right ⌘ to dictate, right ⌥ to ask), but **with models that run on this Mac only**. Module `Nib/Modules/Voice/`, id `voice`, symbol `waveform`, after Clipboard.
+
+**Hard limits**
+
+- No audio, screen content or text leaves the Mac. Model calls go to 127.0.0.1, `localhost` or `::1` (`LocalReasoner.isLocal`); any other address is refused.
+- The microphone is only on while a key is held or hands-free listening is on, and the notch shows it. Audio and window pictures are never saved. The log is in memory; only waiting commands and orders are stored.
+- Ordinary commands work without a language model, and nothing stays loaded while idle.
+- Nib never presses "Always allow", and nothing happens while the screen is locked.
+
+**Models, lightest first**
+
+| Step | What | Extra memory | When |
+| --- | --- | --- | --- |
+| Speech | macOS `DictationTranscriber` (on-device, Dutch; `SpeechTranscriber` has no Dutch), names of on-screen buttons as `contextualStrings` | none of Nib's own; macOS drops it after use | while you talk |
+| Understanding | Rules for Dutch and English (`CommandParser`) | 0 | every command |
+| Finding | Accessibility tree (`ScreenReader`, `ElementMatcher`) | 0 | every command |
+| Reading | Vision text recognition in a picture of the window | short | the app names nothing itself |
+| Thinking | Apple's built-in model, or a text model from the Llama app | 0 / 1–5 GB | loose wording, writing |
+| Pointing | A small vision model from the Llama app: Deixis 0.8B (light) or Holo 3.1 4B (better) | about 1 / 3.5 GB | icons without a name; off by default |
+
+A model Nib loaded itself in the Llama app's router is unloaded after 5 minutes without use; one that was already loaded is left alone. This is the one exception to T48, "Nib only monitors models".
+
+**T53. Understanding.** `Understanding/` is Foundation only and has no state. `CommandParser.parse` turns a sentence into `[VoiceCommand]`, or nil when it isn't one; nothing is guessed there. Clicks by name, kind, order ("het tweede"), neighbour ("bij Rapport") and app; keys and combinations; typing; pointer (points, to a thing, 3×3 grid); scrolling; opening apps; menu items; writing; numbers; "en dan" for steps. Two readings of "vinkje om 15:30": "klik **om** half vier op het vinkje" and "klik op het vinkje om half vier" wait until then; "het vinkje **bij** 15:30" is the row with that text. `ElementMatcher` scores names (exact, words, contained, sound) and returns one, several or none.
+*Accept:* `VoiceUnderstandingTests` covers Florian's examples in both languages, misheard names, and sentences that must not be commands.
+
+**T54. Ears, eyes and hands.** `HoldKeyMonitor`: hold a right-hand modifier for 0.25 s; any other key or click while it is down makes it an ordinary shortcut. `SpeechListener`: the microphone opens before the model is ready, so the first word isn't lost. `ScreenReader`: reads the front window off the main actor within a time budget; presses with `AXPress`, else a click. `InputDriver`: keys, text, clicks, scrolling. `VoiceOverlay`: a ring round the target, numbers, the grid; clicks go through it.
+
+**T55. The section.** Right ⌘ held = dictate at the cursor. Right ⌥ held = command; tapped twice = hands-free, which ends after 3 quiet minutes; tapped once = yes. Esc stops everything. What Nib hears and does shows under the notch. Panel: state and "Listen hands-free", the one thing that still needs doing (Accessibility, microphone, language), examples, what is waiting, what was done.
+
+**T56. Care.** Named exactly: done at once. A name with a hard-to-undo word (delete, send, pay, merge, publish…): a 3-second countdown with a ring round the button (setting, on). Guessed by Nib or a model: shown, and only pressed after yes. Several matches: numbers, say one.
+
+**T57. Models on demand.** `LocalReasoner`: `choose` (picks a number from the names on screen, so it can't invent a button), `write` (rewrite the selection or write at the cursor), `locate` (a point in a window picture). Choices in Settings: Apple's model, off, or a model in the Llama app. What a model chose always asks first.
+
+**T58. Later.** *Scheduled*: "klik om half vier op opslaan" remembers the app and runs after a countdown; more than a few minutes late, app closed or screen locked: not done, and Nib says so. *Standing order*: "geef toestemming om te mergen als dit gevraagd wordt" watches one app for one subject, once, or with "elke keer" up to 20 times, for at most 8 hours. It answers only a question: an approve-like button in a box whose text mentions the subject. It leaves the question to you when the text also mentions something else that is hard to undo, or when more than one is open. A countdown first, then a second look: a changed question isn't answered. An order without a subject is refused.
+
+**Known limits.** Questions in a terminal have no buttons: say "toets één" or "druk op enter" with the terminal in front. Shortcuts by letter assume a US or ABC keyboard layout. Password fields refuse dictation. No free-roaming agent that plans many steps by itself: small local models aren't reliable enough for that yet.
 
 ## 7. Open questions for Florian
 
