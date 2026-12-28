@@ -133,6 +133,19 @@ struct AgentLoopTests {
         #expect(mac.state["news"] == "on")
     }
 
+    @Test func whatIsDoneIsSkippedAndTheRestGoesOn() async {
+        let mac = SimMac.office()
+        mac.front = "Safari"; mac.state["url"] = "github.com/pull/41"
+        let merge = ScreenTable(mac.snapshot()).number(of: "Merge pull request", in: mac.snapshot())
+        mac.state["mergeAsked"] = "yes"
+        let confirm = ScreenTable(mac.snapshot()).number(of: "Confirm merge", in: mac.snapshot())
+        mac.state["mergeAsked"] = nil
+        let (result, _) = await run("Merge deze pull request", on: mac, ScriptedMind("click \(merge)", "click \(merge)\nclick \(confirm)", "done \"ok\""))
+        #expect(result.isGood)
+        #expect(mac.state["merged"] == "yes")
+        #expect(mac.countdowns.count == 2)
+    }
+
     @Test func aFailedCheckGoesOn() async {
         let mac = SimMac.office()
         let mind = ScriptedMind("open \"System Settings\"\ndone \"Klaar\"", "click 6", "click 10\ndone \"Donker\"", "done \"Donker\"")

@@ -16,6 +16,7 @@ jobs:
           - {runner: macos-26-intel, probe: robot}
           - {runner: macos-26, probe: "speed robot"}
           - {runner: macos-26, probe: model}
+          - {runner: macos-26-intel, probe: model}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:

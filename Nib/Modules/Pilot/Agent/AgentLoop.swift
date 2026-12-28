@@ -195,9 +195,13 @@ final class AgentLoop {
                         break batch
                     }
                     let next = await take(step, in: view)
-                    if step.acts, next != .skipped { didAct = true }
                     switch next {
-                    case .carryOn, .skipped: break
+                    case .skipped: break
+                    case .passed(let remark): feedback = remark
+                    case .carryOn, .lookAgain, .end: if step.acts { didAct = true }
+                    }
+                    switch next {
+                    case .carryOn, .skipped, .passed: break
                     case .lookAgain(let remark):
                         feedback = remark
                         if step == .look { wantsPicture = true }
@@ -260,6 +264,8 @@ final class AgentLoop {
 
     private enum Next: Equatable {
         case carryOn, skipped
+        /// Nothing done for this line, and the model should know; the rest still counts.
+        case passed(String)
         case lookAgain(String?)
         case end(AgentResult)
     }
@@ -318,8 +324,7 @@ final class AgentLoop {
             let started = ContinuousClock.now
             await hands.settle(atMost: Double(seconds))
             // Quiet already: give a page that hasn't started yet the time that was asked.
-            let left = Double(seconds) - Self.seconds(since: started)
-            if left > 0.2 { try? await Task.sleep(for: .seconds(min(left, 5))) }
+            while !isStopped, Self.seconds(since: started) < min(Double(seconds), 6) { try? await Task.sleep(for: .milliseconds(150)) }
             record.append("Waited")
             return .lookAgain(nil)
         case .ask(let question):
@@ -381,7 +386,7 @@ final class AgentLoop {
         if verdict != .go, settled.contains(deed), !mind.isReplay {
             tried["again", default: 0] += 1
             if tried["again", default: 0] > 1 { return .end(.done(inTheirLanguage("Gedaan: \(summary)", "Done: \(summary)"))) }
-            return .lookAgain("You already did “\(summary)”, and that worked. Don't do it twice. Is anything else left? Otherwise write done.")
+            return .passed("You already did “\(summary)”, and that worked. Don't do it twice. Is anything else left? Otherwise write done.")
         }
         // A task that sends or deletes a second time needs a yes: small models forget that
         // they already did.
@@ -423,6 +428,7 @@ final class AgentLoop {
         case .did, .didAndMoved:
             close(.done)
             if case .type(let text, _) = step { lastTyped = text }
+            tried["again"] = 0
             if verdict != .go {
                 settled.insert(deed)
                 lastDeed = summary
