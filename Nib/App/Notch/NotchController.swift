@@ -24,7 +24,11 @@ final class NotchPanel: NSPanel {
         animationBehavior = .none
     }
 
-    override var canBecomeKey: Bool { true }
+    /// Only while open. The closed panel is always on screen, and macOS would hand it the
+    /// keyboard when the clipboard picker closes, so the ⌘V for your text field ended here.
+    var acceptsKeyboard = false
+
+    override var canBecomeKey: Bool { acceptsKeyboard }
     override var canBecomeMain: Bool { false }
 }
 
@@ -120,6 +124,9 @@ final class NotchController {
                 self?.showPeek(Peek(title: title, detail: detail, tone: .attention, notice: notice))
             case .taskFinished(let title, let detail, let notice):
                 self?.showPeek(Peek(title: title, detail: detail, tone: .good, notice: notice))
+            case .actionFailed(let reason):
+                // The open panel shows this as a toast; closed, it would go unseen.
+                self?.showPeek(Peek(title: reason, detail: nil, tone: .attention, notice: nil))
             default:
                 break
             }
@@ -229,6 +236,7 @@ final class NotchController {
         peek = nil
         isPeekHovered = false
         phase = .scene
+        panel?.acceptsKeyboard = true
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
     }
@@ -242,6 +250,7 @@ final class NotchController {
         peek = nil
         isPeekHovered = false
         phase = .open
+        panel?.acceptsKeyboard = true
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
         // After the first frame of the animation, so opening never waits on the disk.
@@ -268,6 +277,7 @@ final class NotchController {
         model.registry.returnBorrowed()
         guard let panel else { return }
         panel.ignoresMouseEvents = true
+        panel.acceptsKeyboard = false
         if panel.isKeyWindow {
             // Hand the keyboard back to the app you were using.
             panel.orderOut(nil)
