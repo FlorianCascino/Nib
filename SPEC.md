@@ -604,9 +604,21 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 
 **T68. Remembering.** `PilotStore`: one JSON file in Application Support/Nib. History 30 days (or off), typed text left out; routines; notes. Spoken answers (off by default); choice of microphone.
 
-**T69. Smooth and light.** Fewer round trips per look, nothing drawn or polled while idle, animation only while something moves. Measured before and after on the macOS runner.
+**T69. Smooth and light.** Fewer round trips per look, nothing drawn or polled while idle, animation only while something moves. Measured on the macOS runner (a slow virtual Mac):
 
-**T70. Use cases.** A wide list, as tests on simulated screens and as probes on the macOS runner; fix what breaks.
+- An app that gives no answer costs 0.6 s per look instead of 3.8 s, and gets time to start instead of an empty plan.
+- A page with 6,000 buttons becomes the model's list in 0.14 s instead of 6.7 s (debug build), off the main actor. Finding a name among 3,000 takes a sixth of the time.
+- A plan goes on without a new look and a new question to the model as long as the same things to press are on screen (`hasSameControls`): four keys of the calculator are one answer instead of four.
+- Idle: no timers and no polling; only a waiting command or a standing order checks now and then.
+
+**T70. Use cases.** A wide list, as tests on simulated screens and as probes on the macOS runner; fix what breaks. In the tests: about 150 sentences and where they must go (`PilotUseCaseTests`), 20 tasks on a pretend Mac with nine apps (`PilotSimulator`), and what goes wrong halfway (`PilotMishapTests`): a question on top, another app in front, an empty or huge screen, a model that rambles or dies, Esc at any moment. Found and fixed that way, among others:
+
+- "Doe maar niet" counted as yes.
+- A button that opens a question answers late; Nib pressed it a second time. Now a late answer counts as pressed.
+- Text typed into a page that was still loading got lost. Nib now checks that it arrived and tries once more.
+- macOS's own questions are on top of everything: the task waits until you have answered.
+- A new line in a form or a letter was taken for sending.
+- "Zoek op hoeveel …" ended with "done" without the number.
 
 **T71. Release 0.13.0.**
 
