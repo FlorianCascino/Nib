@@ -217,7 +217,6 @@ final class VoiceModule: AssistantModule {
         lastError = message
         add(VoiceEntry(spoken: spoken ?? "", result: message, tone: .attention))
         show(message, tone: .attention, for: .seconds(4))
-        context?.events.post(.actionFailed(reason: message))
         Task { [listener] in await listener.cancel() }
     }
 
