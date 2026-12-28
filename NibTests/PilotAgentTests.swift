@@ -81,6 +81,9 @@ struct PlanLineTests {
         let mind = ScriptedMind("note \"672.330 inwoners\"\ndone \"Opgeslagen\"", "done \"Klaar\"")
         let loop = AgentLoop(request: request, mind: mind, hands: SimMac.office(), gate: SafetyGate(request: request))
         #expect(await loop.run() == .answer("672.330 inwoners"))
+        let question = TaskRequest(sentence: "Wat staat er in het nieuws over de trein?")
+        let other = AgentLoop(request: question, mind: ScriptedMind("note \"De trein rijdt weer\"\nanswer \"Ik heb het nieuws genoteerd\""), hands: SimMac.office(), gate: SafetyGate(request: question))
+        #expect(await other.run() == .answer("De trein rijdt weer"))
     }
 
     @Test func dropsTheName() {

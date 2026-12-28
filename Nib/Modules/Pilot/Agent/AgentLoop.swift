@@ -230,7 +230,7 @@ final class AgentLoop {
                     continue
                 }
                 switch ending {
-                case .answer(let text): return .answer(text)
+                case .answer(let text): return .answer(worded(text))
                 case .done(let text):
                     if request.wantsToKnow {
                         if tried["answer", default: 0] == 0 {
@@ -239,9 +239,9 @@ final class AgentLoop {
                             continue
                         }
                         // Better its own note than nothing.
-                        return .answer(noted ?? text)
+                        return .answer(noted.map { text.contains(where: \.isNumber) ? text : $0 } ?? text)
                     }
-                    if request.isQuestion, !text.isEmpty { return .answer(text) }
+                    if request.isQuestion, !text.isEmpty { return .answer(worded(text)) }
                     return .done(text.isEmpty ? inTheirLanguage("Klaar", "Done") : text)
                 case .fail(let text):
                     // One more try with a picture, when it hadn't seen one.
@@ -270,6 +270,12 @@ final class AgentLoop {
             }
         }
         return .stopped
+    }
+
+    /// "I noted the answer" is no answer to a person; the note is.
+    private func worded(_ answer: String) -> String {
+        guard let noted, !Set(SpokenText.words(answer)).isDisjoint(with: ["genoteerd", "opgeslagen", "opgeschreven", "notitie", "noted", "saved", "recorded"]) else { return answer }
+        return noted
     }
 
     // MARK: One step
