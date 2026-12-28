@@ -1,0 +1,119 @@
+import Foundation
+
+/// One thing on screen, as read through Accessibility (or from a picture of the screen).
+nonisolated struct ScreenElement: Equatable, Sendable, Identifiable {
+    /// Its place in the snapshot.
+    var id: Int
+    /// The box it sits in.
+    var parent: Int?
+    var kind: ElementKind
+    var label: String
+    /// Global screen points, origin at the top left of the main screen.
+    var frame: CGRect
+    var isEnabled = true
+    /// For checkboxes and switches.
+    var isOn: Bool?
+    /// Can be pressed without moving the pointer.
+    var canPress = false
+    /// First element after everything inside this one.
+    var end: Int = 0
+
+    var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
+}
+
+/// What an app shows right now. Elements are in reading order of the window's tree: a box
+/// comes first, then everything in it (up to `end`).
+nonisolated struct ScreenSnapshot: Equatable, Sendable {
+    var appName = ""
+    var bundleID: String?
+    var pid: Int32 = 0
+    var elements: [ScreenElement] = []
+    /// False when reading stopped at the time or size limit.
+    var isComplete = true
+
+    var actionable: [ScreenElement] { elements.filter { $0.kind.isActionable && !$0.frame.isEmpty } }
+
+    /// Names worth telling the speech recogniser about, so it hears "Approve" and not "a proof".
+    func vocabulary(limit: Int = 100) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for element in elements where element.kind.isActionable {
+            let label = element.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (2...40).contains(label.count), label.contains(where: \.isLetter), seen.insert(label.lowercased()).inserted else { continue }
+            result.append(label)
+            if result.count == limit { break }
+        }
+        return result
+    }
+
+    /// All text inside an element, up to `limit` characters. Nil when there is more.
+    func text(inside id: Int, limit: Int) -> String? {
+        guard elements.indices.contains(id) else { return nil }
+        var parts: [String] = []
+        var length = 0
+        for index in id..<max(elements[id].end, id + 1) where index < elements.count {
+            let label = elements[index].label
+            guard !label.isEmpty, label != parts.last else { continue }
+            parts.append(label)
+            length += label.count
+            if length > limit { return nil }
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// The smallest box around an element whose text mentions one of `terms`, with that text.
+    func surroundings(of id: Int, mentioning terms: [String], limit: Int = 1200, levels: Int = 12) -> String? {
+        guard elements.indices.contains(id) else { return nil }
+        var current: Int? = id
+        for _ in 0..<levels {
+            guard let index = current, let text = text(inside: index, limit: limit) else { return nil }
+            if Topic.mentions(terms, in: text) { return text }
+            current = elements[index].parent
+        }
+        return nil
+    }
+}
+
+/// What a question is about, across Dutch and English.
+nonisolated enum Topic {
+    private static let families: [Set<String>] = [
+        ["merge", "merg", "merging", "samenvoeg", "squash"],
+        ["push", "pushen"],
+        ["commit"],
+        ["deploy", "uitrol", "release", "publish", "publiceer"],
+        ["edit", "bewerk", "wijzig", "aanpas", "change"],
+        ["run", "uitvoer", "execute", "command"],
+        ["read", "lees", "lezen"],
+        ["install", "installeer"],
+        ["delete", "verwijder", "remove", "wis"],
+        ["send", "verstuur", "verzend", "stuur"],
+        ["download"], ["upload"],
+        ["access", "toegang"],
+    ]
+
+    /// "mergen" → every word that means it, as word beginnings.
+    static func terms(for topic: String) -> [String] {
+        var result: [String] = []
+        for word in SpokenText.words(topic) where word.count > 2 {
+            let stem = stem(word)
+            if let family = families.first(where: { $0.contains { $0 == word || $0 == stem || (stem.count >= 4 && $0.hasPrefix(stem)) || ($0.count >= 4 && word.hasPrefix($0)) } }) {
+                result += family.sorted()
+            } else {
+                result.append(stem)
+            }
+        }
+        return result
+    }
+
+    private static func stem(_ word: String) -> String {
+        for ending in ["ing", "en", "t", "e", "s"] where word.hasSuffix(ending) && word.count - ending.count >= 4 {
+            return String(word.dropLast(ending.count))
+        }
+        return word
+    }
+
+    static func mentions(_ terms: [String], in text: String) -> Bool {
+        let words = SpokenText.words(text)
+        return terms.contains { term in words.contains { $0 == term || (term.count >= 4 && $0.hasPrefix(term)) } }
+    }
+}
