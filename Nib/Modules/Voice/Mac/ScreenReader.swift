@@ -47,7 +47,7 @@ nonisolated enum ScreenReader {
         guard AXIsProcessTrusted() else { return ScreenReading() }
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.6)
-        let wasAwake = wake(app)
+        let wasAwake = wake(app, bundleID: target.bundleID)
         var reading = readOnce(app, target, budget: budget, limit: limit)
         // Chrome and Electron apps build their tree only after being asked; give a page
         // that still looks empty one more chance.
@@ -58,13 +58,15 @@ nonisolated enum ScreenReader {
         return reading
     }
 
-    /// Asks Chromium-based apps for their full accessibility tree. True when it was on already.
-    private static func wake(_ app: AXUIElement) -> Bool {
-        var current: CFTypeRef?
-        if AXUIElementCopyAttributeValue(app, "AXManualAccessibility" as CFString, &current) == .success,
-           (current as? NSNumber)?.boolValue == true { return true }
-        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        return false
+    private static let chromium = ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser", "org.chromium", "com.vivaldi"]
+
+    /// Asks Electron apps and Chromium browsers for their full accessibility tree. True when
+    /// there is nothing to wait for: it was on already, or this app has no such switch.
+    private static func wake(_ app: AXUIElement, bundleID: String?) -> Bool {
+        let isBrowser = chromium.contains { bundleID?.hasPrefix($0) == true }
+        let name = isBrowser ? "AXEnhancedUserInterface" : "AXManualAccessibility"
+        if (attribute(app, name) as? NSNumber)?.boolValue == true { return true }
+        return AXUIElementSetAttributeValue(app, name as CFString, kCFBooleanTrue) != .success
     }
 
     private static func readOnce(_ app: AXUIElement, _ target: Target, budget: TimeInterval, limit: Int) -> ScreenReading {
@@ -196,6 +198,25 @@ nonisolated enum ScreenReader {
     }
 
     // MARK: Acting
+
+    /// Whether a control that was read earlier is still there under the same name. Counters
+    /// in a name ("Allow (9)") may differ.
+    @concurrent
+    static func isUnchanged(_ ref: ElementRef, _ element: ScreenElement) async -> Bool {
+        guard attribute(ref.element, kAXRoleAttribute) is String else { return false }
+        let names = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { attribute(ref.element, $0) as? String }
+        guard element.kind != .row, element.kind != .text, let name = names.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return true }
+        func plain(_ text: String) -> [String] { SpokenText.words(String(text.prefix(400))).filter { Int($0) == nil } }
+        return plain(name.trimmingCharacters(in: .whitespacesAndNewlines)) == plain(element.label)
+    }
+
+    /// False when the keyboard is in something that certainly isn't a text field.
+    static func takesText() -> Bool {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.5)
+        guard let focused = AX.element(attribute(system, kAXFocusedUIElementAttribute)), let role = attribute(focused, kAXRoleAttribute) as? String else { return true }
+        return !["AXWebArea", "AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXMenuButton", "AXPopUpButton", "AXImage"].contains(role)
+    }
 
     /// Presses a control without moving the pointer. False when the app doesn't take it.
     @concurrent

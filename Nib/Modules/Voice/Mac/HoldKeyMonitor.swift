@@ -40,13 +40,10 @@ final class HoldKeyMonitor {
         switch event.type {
         case .flagsChanged:
             deliver(machine.modifiersChanged(keyCode: event.keyCode, flags: event.modifierFlags.rawValue, at: event.timestamp))
-        case .keyDown:
-            if event.keyCode == 53 { onEscape?() }
-            // Keys Nib presses itself don't end what you are saying.
-            if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == InputDriver.signature { return }
-            deliver(machine.interrupted())
         default:
+            // Keys and clicks from Nib itself aren't yours: they stop nothing.
             if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == InputDriver.signature { return }
+            if event.type == .keyDown, event.keyCode == 53 { onEscape?() }
             deliver(machine.interrupted())
         }
     }

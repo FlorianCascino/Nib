@@ -277,7 +277,10 @@ final class VoiceModule: AssistantModule {
         isWorking = true
         work = Task { [weak self] in
             if self?.settings.tidy == true { self?.show("Tidying up…", tone: .busy) }
-            let final = await runner.tidied(text)
+            guard let final = await runner.tidied(text) else {
+                self?.finished(.failed("Stopped"), spoken: text)
+                return
+            }
             let outcome = await runner.type(final)
             self?.finished(outcome, spoken: final, isDictation: true)
         }

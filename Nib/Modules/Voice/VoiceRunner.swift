@@ -57,12 +57,17 @@ final class VoiceRunner {
         return context.frontmost.lastExternalApp
     }
 
+    /// Something new was said, so an earlier Esc no longer counts.
+    func prepare() {
+        isStopped = false
+        goNow = false
+    }
+
     // MARK: Running
 
     /// Runs the commands one after the other; the first that fails or asks something ends it.
     func run(_ commands: [VoiceCommand], in app: NSRunningApplication? = nil, reading: ScreenReading? = nil) async -> Outcome {
-        isStopped = false
-        goNow = false
+        prepare()
         // Something new was said: an open question is no longer the point.
         switch commands.first {
         case .yes, .no, .pick, .clickHere, .hide: break
@@ -172,8 +177,11 @@ final class VoiceRunner {
             }
         }
         if named == nil, let known, !known.snapshot.elements.isEmpty {
-            let result = look(known)
-            if case .none = result {} else { return result }
+            switch look(known) {
+            case .found(let match) where await isUnchanged(match): return .found(match)
+            case .several(let reading, let ids): return .several(reading, ids)
+            default: break // gone or different since you started talking
+            }
         }
         let fresh = await ScreenReader.read(ScreenReader.Target(app))
         let result = look(fresh)
@@ -187,6 +195,13 @@ final class VoiceRunner {
             }
         }
         return .none
+    }
+
+    /// Pages change while you talk or while Nib counts down. Never press a button that has
+    /// become another one.
+    private func isUnchanged(_ match: Match) async -> Bool {
+        guard let ref = match.reading.ref(match.id) else { return false }
+        return await ScreenReader.isUnchanged(ref, match.element)
     }
 
     // MARK: Clicking
@@ -235,7 +250,9 @@ final class VoiceRunner {
 
     private func pressNow(_ match: Match, _ kind: ClickKind, label: String) async -> Outcome {
         let element = match.element
-        guard let ref = match.reading.ref(match.id) else { return .failed("“\(label)” is gone") }
+        guard let ref = match.reading.ref(match.id), await ScreenReader.isUnchanged(ref, element) else {
+            return .failed("“\(label)” is gone or changed. Say it again.")
+        }
         let app = NSRunningApplication(processIdentifier: match.reading.snapshot.pid)
         let elsewhere = app.map { $0.processIdentifier != frontApp()?.processIdentifier } ?? false
         let place = elsewhere ? " in \(match.reading.snapshot.appName)" : ""
@@ -314,14 +331,17 @@ final class VoiceRunner {
 
     private func answer(topic: String?, denying: Bool, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
         guard let app = app ?? frontApp() else { return .failed("No app in front") }
-        func look(_ reading: ScreenReading) async -> Outcome? {
+        func look(_ reading: ScreenReading, isOlder: Bool = false) async -> Outcome? {
             switch Approvals.button(in: reading.snapshot, topic: topic, denying: denying) {
-            case .found(let id, let score): await press(Match(reading: reading, id: id, score: score), .single)
-            case .several(let ids): ask(which: ids, in: reading, .single)
-            case .none: nil
+            case .found(let id, let score):
+                let match = Match(reading: reading, id: id, score: score)
+                if isOlder, await !isUnchanged(match) { return nil }
+                return await press(match, .single)
+            case .several(let ids): return ask(which: ids, in: reading, .single)
+            case .none: return nil
             }
         }
-        if let known, let outcome = await look(known) { return outcome }
+        if let known, let outcome = await look(known, isOlder: true) { return outcome }
         if let outcome = await look(await ScreenReader.read(ScreenReader.Target(app))) { return outcome }
         for other in ScreenReader.visibleApps().prefix(8) where other.pid != app.processIdentifier && !isStopped {
             if let outcome = await look(await ScreenReader.read(other, budget: 0.6, limit: 2500)) { return outcome }
@@ -405,6 +425,8 @@ final class VoiceRunner {
     /// A sentence the rules don't know: let a model on this Mac pick the control it means.
     /// It can only choose from what is on screen, and you confirm the choice.
     func guess(_ sentence: String, known: ScreenReading?) async -> Outcome {
+        prepare()
+        clearPending()
         guard let app = frontApp() else { return .failed("No app in front") }
         var reading = known ?? ScreenReading()
         if reading.snapshot.elements.isEmpty { reading = await ScreenReader.read(ScreenReader.Target(app)) }
@@ -429,15 +451,25 @@ final class VoiceRunner {
 
     func type(_ text: String) async -> Outcome {
         guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't type here") }
+        // Without a text field, letters would be shortcuts.
+        guard ScreenReader.takesText() else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            return .failed("No text field is active, so the text is on the clipboard")
+        }
         await input.type(text)
         return .done("Typed “\(text.prefix(40))\(text.count > 40 ? "…" : "")”")
     }
 
-    /// Dictated text with punctuation fixed by the local model; the text itself when that fails.
-    func tidied(_ text: String) async -> String {
+    /// Dictated text with punctuation fixed by the local model; the text itself when that
+    /// fails, nil after Esc.
+    func tidied(_ text: String) async -> String? {
+        prepare()
         guard settings.tidy, text.count > 12 else { return text }
         let request = "Fix punctuation, capitals and obvious recognition mistakes. Remove hesitations such as uh. Change no other words."
-        guard let better = try? await reasoner.write(request, text: text, with: settings.thinker),
+        let answer = try? await reasoner.write(request, text: text, with: settings.thinker)
+        if isStopped { return nil }
+        guard let better = answer,
               // A model that starts answering or shortening isn't tidying.
               Double(better.count) > 0.6 * Double(text.count), Double(better.count) < 1.5 * Double(text.count) else { return text }
         return better
@@ -446,8 +478,9 @@ final class VoiceRunner {
     private func write(_ request: String) async -> Outcome {
         guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't write here") }
         let app = frontApp()
-        let selected = await selection()
         let pointsAtText = !Set(SpokenText.words(request)).isDisjoint(with: ["dit", "dat", "deze", "this", "that", "it", "tekst", "text", "selectie", "selection"])
+        var selected = ScreenReader.selectedText()
+        if selected == nil, pointsAtText { selected = await copiedSelection() }
         if selected == nil, pointsAtText { return .failed("Select the text first, then say it again") }
         onProgress?("Writing on this Mac…", .busy)
         do {
@@ -460,9 +493,8 @@ final class VoiceRunner {
         }
     }
 
-    /// The selected text: asked from the app, or copied when it doesn't tell.
-    private func selection() async -> String? {
-        if let text = ScreenReader.selectedText() { return text }
+    /// For apps that don't tell what is selected: copy it.
+    private func copiedSelection() async -> String? {
         let before = NSPasteboard.general.changeCount
         _ = await input.press(KeyPress(key: "c", modifiers: [.command]))
         for _ in 0..<10 {
