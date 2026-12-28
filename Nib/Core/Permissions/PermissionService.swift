@@ -1,14 +1,18 @@
 import AppKit
 import ApplicationServices
+import AVFoundation
 import Observation
 import UserNotifications
 
-/// Checks and requests the two permissions Nib uses: Accessibility and notifications.
+/// Checks and requests the permissions Nib uses: Accessibility, notifications, and for the
+/// Voice section the microphone and (optional) screen recording.
 @MainActor
 @Observable
 final class PermissionService {
     private(set) var isAccessibilityTrusted: Bool
     private(set) var notificationStatus: UNAuthorizationStatus = .notDetermined
+    private(set) var microphoneStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+    private(set) var isScreenRecordingAllowed = CGPreflightScreenCaptureAccess()
 
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
@@ -24,7 +28,32 @@ final class PermissionService {
     /// Re-reads both permissions. Cheap; call when a window appears.
     func refresh() {
         isAccessibilityTrusted = AXIsProcessTrusted()
+        microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        isScreenRecordingAllowed = CGPreflightScreenCaptureAccess()
         refreshNotificationStatus()
+    }
+
+    /// Asks for the microphone the first time; afterwards only System Settings can change it.
+    func requestMicrophone() async -> Bool {
+        microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        if microphoneStatus == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+            microphoneStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        }
+        return microphoneStatus == .authorized
+    }
+
+    func requestScreenRecording() {
+        if !CGRequestScreenCaptureAccess() { openPrivacySettings("Privacy_ScreenCapture") }
+        isScreenRecordingAllowed = CGPreflightScreenCaptureAccess()
+    }
+
+    func openMicrophoneSettings() { openPrivacySettings("Privacy_Microphone") }
+
+    private func openPrivacySettings(_ page: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(page)") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// Returns the current Accessibility state, refreshing the cached value.

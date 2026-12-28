@@ -294,6 +294,8 @@ private struct PeekLine: View {
             }
         }
         .lineLimit(1)
+        // While you talk, the newest words stay in view.
+        .truncationMode(peek.isVoice ? .head : .tail)
         .padding(.horizontal, Spacing.m)
         .frame(height: NotchGeometry.peekLineHeight)
         .accessibilityElement(children: controller.isPeekHovered ? .contain : .combine)

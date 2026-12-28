@@ -50,6 +50,8 @@ final class NotchController {
         var detail: String?
         var tone: StatusTone
         var notice: Notice?
+        /// Wider, for a spoken sentence; stays until the Voice section ends it.
+        var isVoice = false
     }
 
     static let openDelay: Duration = .milliseconds(35)
@@ -124,6 +126,8 @@ final class NotchController {
                 self?.showPeek(Peek(title: title, detail: detail, tone: .attention, notice: notice))
             case .taskFinished(let title, let detail, let notice):
                 self?.showPeek(Peek(title: title, detail: detail, tone: .good, notice: notice))
+            case .voice(let line):
+                self?.showVoice(line)
             case .actionFailed(let reason):
                 // The open panel shows this as a toast; closed, it would go unseen.
                 self?.showPeek(Peek(title: reason, detail: nil, tone: .attention, notice: nil))
@@ -154,7 +158,7 @@ final class NotchController {
         let wing = closedWing
         switch phase {
         case .closed: return geometry.closedSize(wing: wing)
-        case .peeking: return geometry.peekSize(wing: wing, hovered: isPeekHovered)
+        case .peeking: return geometry.peekSize(wing: wing, hovered: isPeekHovered || peek?.isVoice == true)
         case .scene: return geometry.sceneSize
         case .open: return geometry.openSize
         }
@@ -297,6 +301,18 @@ final class NotchController {
         if !isPeekHovered { endPeek(after: Self.peekDuration) }
     }
 
+    /// What the Voice section hears or does. The line follows along until it is over.
+    private func showVoice(_ line: VoiceLine?) {
+        guard let line else {
+            if peek?.isVoice == true { endPeek() }
+            return
+        }
+        guard !isExpanded else { return }
+        peekTask?.cancel()
+        peek = Peek(title: line.text, detail: line.detail, tone: line.tone, isVoice: true)
+        phase = .peeking
+    }
+
     /// Opens the app the message came from.
     func openPeek() {
         guard let notice = peek?.notice else { return }
@@ -332,7 +348,7 @@ final class NotchController {
 
     /// The message line itself, below the notch strip.
     private func updatePeekHover(at point: CGPoint) {
-        guard phase == .peeking else { return }
+        guard phase == .peeking, peek?.isVoice != true else { return }
         let hovered = geometry.screenRect(for: shapeSize).contains(point)
             && point.y < geometry.screenFrame.maxY - geometry.notchSize.height
         guard hovered != isPeekHovered else { return }

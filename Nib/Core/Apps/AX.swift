@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 
 /// Small, safe helpers over the Accessibility C API.
-enum AX {
+nonisolated enum AX {
     static func element(_ value: CFTypeRef?) -> AXUIElement? {
         guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return unsafeDowncast(value, to: AXUIElement.self)
@@ -34,6 +34,7 @@ enum AX {
 
     /// Screen rect of the text caret in the focused app, in Cocoa coordinates
     /// (origin bottom-left of the main screen). Nil when the app doesn't expose it.
+    @MainActor
     static func caretRect() -> CGRect? {
         let system = AXUIElementCreateSystemWide()
         guard let focused = element(attribute(system, kAXFocusedUIElementAttribute)),
