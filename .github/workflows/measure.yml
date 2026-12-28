@@ -1,0 +1,11 @@
+name: Measure speech
+on: { push: { branches: ["claude/**"] } }
+jobs:
+  measure:
+    runs-on: ${{ matrix.runner }}
+    strategy: { fail-fast: false, matrix: { runner: [macos-26, macos-26-intel] } }
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: say -v '?' | grep -i nl_ | sed 's/^/MEASURE voice /' || true
+      - run: MEASURE=1 swift test --filter SpeechMeasurement
