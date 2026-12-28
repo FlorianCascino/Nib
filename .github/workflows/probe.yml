@@ -1,0 +1,45 @@
+name: Probe
+# TEMPORARY: tries Pilot on a real desktop. Removed before the merge.
+on:
+  push:
+    branches: ["claude/**"]
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-26-intel, probe: speed}
+          - {runner: macos-26-intel, probe: robot}
+          - {runner: macos-26, probe: "speed robot"}
+          - {runner: macos-26, probe: model}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      PROBE: ${{ matrix.probe }}
+      TASKS: "Maak een nieuw document in TextEdit en typ: melk, brood en eieren|Zet de donkere modus aan|Open http://127.0.0.1:8123/info.html en zoek uit hoe laat de trein naar Utrecht vertrekt|Vul op deze pagina het formulier in voor Sanne, sanne@voorbeeld.nl, en verstuur het"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: BUILD_NUMBER=1 swift build -c release 2>&1 | grep -vE "^\[" | tail -40
+      - name: Model
+        if: matrix.probe == 'model'
+        run: |
+          brew install llama.cpp >/dev/null 2>&1
+          mkdir -p ~/m && cd ~/m && curl -sSL -o m.gguf "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf" && ls -la
+          nohup llama-server -m m.gguf --alias "unsloth/Qwen3.5-4B-GGUF:Q4_K_M" --port 9931 -c 12288 --jinja -ngl 99 > /tmp/llama.log 2>&1 &
+          for i in $(seq 60); do curl -s http://127.0.0.1:9931/health | grep -q ok && break; sleep 2; done; tail -3 /tmp/llama.log
+      - name: Probe
+        run: |
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select service,client,auth_value from access" 2>/dev/null | head -20
+          python3 scripts/probe-server.py & sleep 1
+          APP=$(swift build -c release --show-bin-path)/Nib
+          defaults write Nib onboarding.completed -bool true
+          perl -e 'alarm 900; exec @ARGV' "$APP" --pilot-probe 2>&1 | grep -v "^20[0-9][0-9]-" | head -400
+          tail -5 /tmp/llama.log 2>/dev/null || true
+      - name: Pictures
+        if: always()
+        run: for f in /tmp/*.jpg; do echo "PICTURE $f"; base64 -i "$f"; echo "PICTURE-END"; done
