@@ -86,6 +86,21 @@ struct PlanLineTests {
         #expect(await other.run() == .answer("De trein rijdt weer"))
     }
 
+    @Test func aNumberFromMemoryIsNoticed() async {
+        #expect(AgentLoop.numbers(in: "Op 1 januari 672.330, € 48,50 om 14:35.") == ["672330", "4850", "1435"])
+        let request = TaskRequest(sentence: "Hoeveel inwoners heeft Rotterdam?")
+        func office() -> SimMac { let mac = SimMac.office(); mac.front = "Safari"; mac.state["url"] = "nl.wikipedia.org/wiki/Rotterdam"; return mac }
+        let honest = AgentLoop(request: request, mind: ScriptedMind("answer \"657.000\"", "answer \"672.330\""), hands: office(), gate: SafetyGate(request: request))
+        #expect(await honest.run() == .answer("672.330"))
+        let stubborn = AgentLoop(request: request, mind: ScriptedMind("answer \"657.000\"", "answer \"657.000\""), hands: office(), gate: SafetyGate(request: request))
+        guard case .answer(let text) = await stubborn.run() else { Issue.record("no answer"); return }
+        #expect(text.contains("Let op"))
+        // Answered before it had looked.
+        let early = ScriptedMind("open \"Notes\"\nanswer \"Rood\"", "answer \"Blauw\"")
+        let loop = AgentLoop(request: TaskRequest(sentence: "Wat staat er in mijn notitie?"), mind: early, hands: SimMac.office(), gate: SafetyGate(request: request))
+        #expect(await loop.run() == .answer("Blauw"))
+    }
+
     @Test func dropsTheName() {
         #expect(TaskRequest(sentence: "Hey Nib, zet wifi uit").text == "zet wifi uit")
         #expect(TaskRequest.isAddressed("Nib open Mail"))

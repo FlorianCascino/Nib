@@ -147,6 +147,9 @@ final class AgentLoop {
         var didAct = false
         var lastSnapshot: ScreenSnapshot?
         var carried: String?
+        /// Every number on the screens so far: an answer with another one was made up.
+        let seeks = request.isQuestion || request.wantsToKnow
+        var seen = Self.numbers(in: [request.text, context.selection ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
 
         while !isStopped {
             guard looks < limits.turns, steps < limits.steps else { return .failed(inTheirLanguage("Dit duurde te veel stappen, dus ik ben gestopt", "This took too many steps, so I stopped")) }
@@ -161,6 +164,7 @@ final class AgentLoop {
             }
             lastFingerprint = view.fingerprint
             didAct = false
+            if seeks { for element in view.snapshot.elements { seen.formUnion(Self.numbers(in: element.label)); if let value = element.value { seen.formUnion(Self.numbers(in: value)) } } }
             if let last = lastSnapshot, last.appName != view.snapshot.appName, !SafetyGate.isPrivate(last.bundleID) {
                 let text = last.gist(limit: mind.isCompact ? 400 : 900)
                 if !text.isEmpty { carried = "\(last.appName) said before this:\n\(text)" }
@@ -222,6 +226,22 @@ final class AgentLoop {
 
             if let ending {
                 // It said "done" in the same breath as the steps: only the new screen tells.
+                // An answer in the same breath as the steps can't come from the screen they led to.
+                if case .answer = ending, didAct, claimed == nil {
+                    claimed = ending
+                    await hands.settle(atMost: 4)
+                    feedback = "You answered before you saw this screen. Answer only with what it says now, or go on looking."
+                    didAct = false
+                    continue
+                }
+                if case .answer(let text) = ending, seeks, let number = Self.numbers(in: worded(text)).first(where: { !seen.contains($0) }) {
+                    if tried["number", default: 0] == 0 {
+                        tried["number"] = 1
+                        feedback = "\(number) isn't anywhere on the screens you saw. Never answer from memory: look further, or fail with what is missing."
+                        continue
+                    }
+                    return .answer(worded(text) + inTheirLanguage(" (Let op: niet alle getallen hierin stonden op het scherm.)", " (Careful: not every number in this was on the screen.)"))
+                }
                 if case .done = ending, request.mode == .act, didAct, claimed == nil {
                     claimed = ending
                     await hands.settle(atMost: 2.5)
@@ -270,6 +290,30 @@ final class AgentLoop {
             }
         }
         return .stopped
+    }
+
+    /// Numbers of two digits or more, without the signs in them: "672.330" and "672 330" are the same.
+    static func numbers(in text: String) -> Set<String> {
+        var result: Set<String> = []
+        var current: [UInt8] = []
+        var gap = false
+        func close() {
+            if current.count > 1 { result.insert(String(decoding: current, as: UTF8.self)) }
+            current = []
+        }
+        for byte in text.utf8 {
+            if (48...57).contains(byte) {
+                current.append(byte)
+                gap = false
+            } else if !current.isEmpty, !gap, byte == 46 || byte == 44 || byte == 58 {
+                gap = true
+            } else {
+                close()
+                gap = false
+            }
+        }
+        close()
+        return result
     }
 
     /// "I noted the answer" is no answer to a person; the note is.
@@ -564,6 +608,10 @@ nonisolated enum SpokenLanguage {
 
     static func isDutch(_ text: String) -> Bool {
         let words = SpokenText.words(text)
-        return words.count(where: dutch.contains) > words.count(where: english.contains)
+        let difference = words.count(where: dutch.contains) - words.count(where: english.contains)
+        if difference != 0 { return difference > 0 }
+        // No small words to go by: how it is spelled.
+        func clues(_ parts: [String]) -> Int { words.count { word in parts.contains { word.contains($0) } } }
+        return clues(["ij", "aa", "uu", "sch", "oe", "eeu", "ui", "eel", "eef", "eer", "euw", "ieu", "gen"]) > clues(["th", "sh", "wh", "ing", "ck", "ough", "y"])
     }
 }

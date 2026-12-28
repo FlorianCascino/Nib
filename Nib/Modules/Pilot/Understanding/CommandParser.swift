@@ -107,6 +107,8 @@ nonisolated struct CommandParser: Sendable {
         if ["open", "start", "ga", "switch", "launch", "activeer", "wissel"].contains(first) {
             var rest = Array(words.dropFirst())
             while let word = rest.first, ["naar", "to", "de", "het", "the", "app"].contains(word) { rest.removeFirst() }
+            // "Open die pagina en zoek uit …" is more than opening.
+            if rest.count > 5 || !Set(rest.dropFirst()).isDisjoint(with: ["en", "and", "dan", "then"]) { return nil }
             if !rest.isEmpty { return .open(rest.joined(separator: " ")) }
         }
         if first == "menu", words.count > 1 { return .menu(words.dropFirst().joined(separator: " ")) }

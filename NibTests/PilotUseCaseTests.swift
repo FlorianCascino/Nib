@@ -27,7 +27,7 @@ struct PilotUseCaseTests {
         "zeg tegen Tom in Teams dat de cijfers vanmiddag komen", "zoek op Wikipedia hoeveel inwoners Rotterdam heeft", "verplaats alle pdf's uit Downloads naar Documenten", "hernoem dit bestand naar rapport 2027",
         "vul dit formulier in met mijn gegevens", "zet de tekst in deze presentatie op 24 punten", "maak de titel vet", "zet het geluid zachter", "archiveer alle nieuwsbrieven", "sluit alle tabbladen behalve deze",
         "maak een map Project X op mijn bureaublad", "boek een vergaderruimte voor morgen tien uur", "exporteer deze dia's als pdf en mail ze naar Anna",
-        "stuur Anna een antwoord dat donderdag 10:30 goed is",
+        "stuur Anna een antwoord dat donderdag 10:30 goed is", "open http://example.com/info.html en zoek uit hoe laat de trein naar Utrecht vertrekt", "open de mail van Anna en vat hem samen",
         "find the KPN bill and tell me the amount", "reply to Anna that Thursday works", "create a folder called Invoices", "rename this file to final report", "make a table with three columns",
         "add milk to my shopping list", "search for flights to Rome next weekend", "put this in a new note", "beantwoord deze mail kort en vriendelijk", "schrijf in Notes dat ik morgen bel", "maak hier een grafiek van",
     ])
@@ -88,4 +88,12 @@ struct AgreeingTests {
 
     @Test(arguments: ["doe maar niet", "Ja maar wacht even", "ok wait", "nee doe maar niet", "doe het niet", "yes but not now", "misschien", "", "don't do it", "nee, doe maar"])
     func notYes(_ text: String) { #expect(!SpokenText.agrees(text)) }
+}
+
+struct LanguageTests {
+    @Test(arguments: ["Hoeveel inwoners heeft Rotterdam?", "zet de muziek aan", "Archiveer nieuwsbrieven", "Wanneer vertrekt de trein", "maak een map"])
+    func dutch(_ text: String) { #expect(SpokenLanguage.isDutch(text)) }
+
+    @Test(arguments: ["Archive every newsletter", "How many people live in Rotterdam?", "turn on dark mode", "Make a folder", "play something"])
+    func english(_ text: String) { #expect(!SpokenLanguage.isDutch(text)) }
 }

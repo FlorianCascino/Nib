@@ -300,6 +300,11 @@ final class PilotRunner {
             if let desired = target.desired, match.element.isOn == desired {
                 return .done("“\(name(of: match.element, target))” is already \(desired ? "on" : "off")")
             }
+            // "Zet … aan" is about a switch, not about any line that says those words.
+            let element = match.element
+            guard target.desired == nil || element.isOn != nil || element.kind == .checkbox || (element.kind == .button && match.score >= 0.9) else {
+                return .failed("Can't find a switch called “\(target.phrase)”")
+            }
             return await press(match, kind)
         case .several(let reading, let ids):
             return ask(which: ids, in: reading, kind)
