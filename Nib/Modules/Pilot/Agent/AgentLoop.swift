@@ -276,13 +276,21 @@ final class AgentLoop {
     }
 
     private func take(_ planned: AgentStep, in view: AgentView) async -> Next {
-        let step = understood(planned, in: view)
+        var step = understood(planned, in: view)
         steps += 1
         let summary = step.summary { view.element($0)?.label.nonEmpty ?? view.element($0)?.kind.rawValue }
 
         // The number has to be in the list.
         for number in step.numbers where view.element(number) == nil {
             return .lookAgain("There is no number \(number) in the list.")
+        }
+
+        if case .set(let number, let isOn) = step, request.mode != .rehearse {
+            guard let element = view.element(number), element.isOn != isOn else {
+                record.append("\(summary): it was already so")
+                return .carryOn
+            }
+            step = .click(.element(number), .single)
         }
 
         if request.mode == .rehearse {
@@ -505,6 +513,7 @@ nonisolated extension AgentStep {
     var numbers: [Int] {
         switch self {
         case .click(.element(let number), _), .show(let number, _): [number]
+        case .set(let number, _): [number]
         case .type(_, let into): into.map { [$0] } ?? []
         case .scroll(_, let over): over.map { [$0] } ?? []
         case .drag(let from, let to): [from, to]

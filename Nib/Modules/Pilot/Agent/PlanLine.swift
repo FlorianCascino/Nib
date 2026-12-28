@@ -11,6 +11,8 @@ nonisolated enum AgentTarget: Equatable, Codable, Sendable {
 /// One step of a plan. A model answers with nothing else.
 nonisolated enum AgentStep: Equatable, Codable, Sendable {
     case click(AgentTarget, ClickKind)
+    /// A checkbox or switch the way it should be. Already so: nothing to do.
+    case set(Int, Bool)
     case type(String, into: Int?)
     case press(KeyPress, times: Int)
     case scroll(SpokenDirection, over: Int?)
@@ -34,7 +36,7 @@ nonisolated enum AgentStep: Equatable, Codable, Sendable {
     /// Changes something on the Mac.
     var acts: Bool {
         switch self {
-        case .click, .type, .press, .scroll, .drag, .open, .menu: true
+        case .click, .set, .type, .press, .scroll, .drag, .open, .menu: true
         default: false
         }
     }
@@ -76,6 +78,11 @@ nonisolated enum PlanLine {
 
         switch verb {
         case "click", "tap", "select", "check", "uncheck": return target(rest).map { .click($0, .single) }
+        case "set", "turn", "switch":
+            guard let number = leadingNumber(rest), let word = SpokenText.words(number.rest).first else { return nil }
+            if ["on", "true", "checked", "aan"].contains(word) { return .set(number.value, true) }
+            if ["off", "false", "unchecked", "uit"].contains(word) { return .set(number.value, false) }
+            return nil
         case "double", "doubleclick": return target(withoutWord("click", rest)).map { .click($0, .double) }
         case "right", "rightclick": return target(withoutWord("click", rest)).map { .click($0, .right) }
         case "type", "write", "fill": return typing(rest)
@@ -215,11 +222,11 @@ nonisolated enum PlanLine {
         return """
         root ::= line ("\\n" line){0,\(max(maxLines - 1, 0))}
         line ::= act | end
-        act ::= ("click " | "double " | "right ") target | "type " (num " ")? text | "press " keys (" " [1-9] "x")? | "scroll " ("up" | "down" | "left" | "right") (" " num)? | "drag " num " " num | "open " text | "menu " text | "wait " [1-9] | "look" | "say " text | "note " text | "ask " text | "show " num " " text
+        act ::= ("click " | "double " | "right ") target | "type " (num " ")? text | "set " num " " ("on" | "off") | "press " keys (" " [1-9] "x")? | "scroll " ("up" | "down" | "left" | "right") (" " num)? | "drag " num " " num | "open " text | "menu " text | "wait " [1-9] | "look" | "say " text | "note " text | "ask " text | "show " num " " text
         end ::= ("answer " | "done " | "fail ") text
         target ::= num | text\(spot)
         num ::= [1-9] [0-9]{0,3} | "0"
-        keys ::= (("cmd" | "shift" | "alt" | "ctrl") "+"){0,3} ("enter" | "esc" | "tab" | "space" | "backspace" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "f" [1-9] | [a-z0-9] | "," | "." | "/")
+        keys ::= (("cmd" | "shift" | "alt" | "ctrl") "+"){0,3} ("enter" | "esc" | "tab" | "space" | "backspace" | "delete" | "plus" | "minus" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "f" [1-9] | [a-z0-9] | "," | "." | "/")
         text ::= "\\"" ([^"\\\\\\n] | "\\\\" ["\\\\n])+ "\\""
         """
     }
@@ -276,6 +283,7 @@ nonisolated extension AgentStep {
         case .click(let target, .single): return "Click \(about(target))"
         case .click(let target, .double): return "Double-click \(about(target))"
         case .click(let target, .right): return "Right-click \(about(target))"
+        case .set(let number, let isOn): return "Turn \(isOn ? "on" : "off") \(label(number))"
         case .type(let text, let into):
             let what = hidesText ? "\(text.count) characters" : "“\(text)”"
             return into.map { "Type \(what) in \(label($0))" } ?? "Type \(what)"

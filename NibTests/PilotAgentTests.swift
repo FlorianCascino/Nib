@@ -50,7 +50,7 @@ struct PlanLineTests {
     }
 
     @Test func writtenStepsReadTheSame() {
-        let steps: [AgentStep] = [.click(.element(4), .right), .click(.named("A \"b\""), .single), .type("regel 1\nregel 2", into: 2), .press(KeyPress(key: "return", modifiers: [.command]), times: 2),
+        let steps: [AgentStep] = [.click(.element(4), .right), .click(.named("A \"b\""), .single), .set(6, false), .type("regel 1\nregel 2", into: 2), .press(KeyPress(key: "return", modifiers: [.command]), times: 2),
                                   .scroll(.down, over: 5), .drag(from: 1, to: 2), .open("Notes"), .menu(["File", "New"]), .wait(3), .look, .say("a"), .note("b"), .ask("c"), .show(4, "d"), .answer("e"), .done("f"), .fail("g")]
         for step in steps {
             let line = PlanLine.line(for: step)
@@ -120,6 +120,17 @@ struct AgentLoopTests {
         #expect(mac.state["note"] == "Melk en brood")
         #expect(loop.looks == 4)
         #expect(mind.prompts[1].contains("App in front: Notes"))
+    }
+
+    @Test func aSwitchThatIsRightStaysThatWay() async {
+        let mac = SimMac.office()
+        mac.front = "Safari"; mac.state["url"] = "form.example"
+        let number = ScreenTable(mac.snapshot()).number(of: "Ik wil de nieuwsbrief", in: mac.snapshot())
+        let (result, _) = await run("Meld me aan zonder nieuwsbrief", on: mac, ScriptedMind("set \(number) off\ndone \"ok\"", "done \"ok\""))
+        #expect(result.isGood)
+        #expect(mac.state["news"] == nil)
+        _ = await run("Zet de nieuwsbrief aan", on: mac, ScriptedMind("set \(number) on\ndone \"ok\"", "done \"ok\""))
+        #expect(mac.state["news"] == "on")
     }
 
     @Test func aFailedCheckGoesOn() async {
@@ -343,5 +354,16 @@ extension ScreenTable {
     /// The number of the thing with this name.
     func number(of label: String, in snapshot: ScreenSnapshot) -> Int {
         (ids.firstIndex { snapshot.elements[$0].label == label } ?? -1) + 1
+    }
+}
+
+struct GrammarTests {
+    /// What the grammar lets a model write, the parser must read, and the tips must be writable.
+    @Test func keysInTheTipsAreInTheGrammar() {
+        let grammar = PlanLine.grammar(maxLines: 5, allowsSpots: true)
+        for key in ["enter", "delete", "tab", "space", "esc", "plus", "minus", "pagedown"] {
+            #expect(grammar.contains("\"\(key)\""), "\(key)")
+            #expect(PlanLine.parse("press cmd+\(key)") != nil, "\(key)")
+        }
     }
 }

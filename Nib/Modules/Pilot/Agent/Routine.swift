@@ -4,6 +4,8 @@ import Foundation
 nonisolated struct RecordedStep: Equatable, Codable, Sendable {
     enum Action: Equatable, Codable, Sendable {
         case click(ClickKind)
+        /// A checkbox: how it was left, so doing it again doesn't turn it back.
+        case set(Bool)
         case type(String)
         case press(KeyPress, times: Int)
         case scroll(SpokenDirection)
@@ -30,6 +32,9 @@ nonisolated struct RecordedStep: Equatable, Codable, Sendable {
         case .click(.named(let name), let click):
             action = .click(click)
             label = name
+        case .set(let target, let isOn):
+            action = .set(isOn)
+            number = target
         case .type(let text, let into):
             action = .type(text)
             number = into
@@ -41,6 +46,7 @@ nonisolated struct RecordedStep: Equatable, Codable, Sendable {
         }
         guard let number else { return }
         guard let element = view.element(number) else { return nil }
+        if case .click(.single) = action, element.kind == .checkbox, let isOn = element.isOn { action = .set(!isOn) }
         label = element.label
         kind = element.kind
         ordinal = 1 + view.snapshot.elements.prefix(element.id).count { $0.kind == element.kind && $0.label == element.label && !$0.frame.isEmpty }
@@ -61,6 +67,7 @@ nonisolated struct RecordedStep: Equatable, Codable, Sendable {
         case .click(let click):
             if let number = find() { return .click(.element(number), click) }
             return kind == nil && !label.isEmpty ? .click(.named(label), click) : nil
+        case .set(let isOn): return find().map { .set($0, isOn) }
         case .type(let text):
             if kind == nil { return .type(text, into: nil) }
             return find().map { .type(text, into: $0) }
@@ -164,6 +171,7 @@ nonisolated extension PlanLine {
         }
         switch step {
         case .click(let about, let kind): return "\(kind == .single ? "click" : kind.rawValue) \(target(about))"
+        case .set(let number, let isOn): return "set \(number) \(isOn ? "on" : "off")"
         case .type(let text, let into): return "type \(into.map { "\($0) " } ?? "")\(quote(text))"
         case .press(let key, let times):
             let names: [KeyModifier: String] = [.command: "cmd", .option: "alt", .control: "ctrl", .shift: "shift"]

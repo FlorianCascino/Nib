@@ -380,14 +380,14 @@ nonisolated struct ShortPlan {
 
 @Generable
 nonisolated enum ShortAction {
-    case click, doubleClick, type, press, scrollDown, scrollUp, open, menu, wait, say, show, ask, answer, done, fail
+    case click, doubleClick, turnOn, turnOff, type, press, scrollDown, scrollUp, open, menu, wait, say, show, ask, answer, done, fail
 }
 
 @Generable
 nonisolated struct ShortStep {
     @Guide(description: "What to do")
     var action: ShortAction
-    @Guide(description: "The number in the list for click, type and show; otherwise 0")
+    @Guide(description: "The number in the list for click, turnOn, turnOff, type and show; otherwise 0")
     var number: Int
     @Guide(description: "The text to type, the key to press, the app to open, the menu path, or the words for the person; otherwise empty")
     var text: String
@@ -398,6 +398,8 @@ nonisolated struct ShortStep {
         return switch action {
         case .click: "click \(place)"
         case .doubleClick: "double \(place)"
+        case .turnOn: "set \(number) on"
+        case .turnOff: "set \(number) off"
         case .type: number > 0 ? "type \(number) \(words)" : "type \(words)"
         case .press: "press \(text)"
         case .scrollDown: "scroll down"
