@@ -329,7 +329,8 @@ final class AgentLoop {
             switch step {
             case .click(.element(let number), _): return await point(.show(number, ""), "", number: number, in: view)
             case .type(let text, let number?): return await point(.show(number, text), text, number: number, in: view)
-            case .scroll: break
+            // Opening the app where it happens is part of showing.
+            case .scroll, .open: break
             default:
                 await hands.say(summary)
                 record.append("You told the person: \(summary)")

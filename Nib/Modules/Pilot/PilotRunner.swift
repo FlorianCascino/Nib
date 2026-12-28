@@ -628,7 +628,7 @@ final class PilotRunner {
 
     private func menu(_ name: String, app: NSRunningApplication?) async -> Outcome {
         guard let app = app ?? frontApp() else { return .failed("No app in front") }
-        let paths = MenuPathExecutor.allPaths(in: app)
+        let paths = await MenuPathExecutor.readPaths(pid: app.processIdentifier)
         let scored = paths.map { path in
             (path, max(ElementMatcher.score(name, path.last ?? ""), ElementMatcher.score(name, path.joined(separator: " "))))
         }

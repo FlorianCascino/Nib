@@ -260,7 +260,7 @@ final class MacHands: AgentHands {
     }
 
     private func menu(_ path: [String], app: NSRunningApplication) async -> StepOutcome {
-        let (found, close) = MenuSearch.find(path, in: MenuPathExecutor.allPaths(in: app))
+        let (found, close) = MenuSearch.find(path, in: await MenuPathExecutor.readPaths(pid: app.processIdentifier))
         guard let found else { return .failed(MenuSearch.explained(path, close)) }
         // What was found may be something else than what the gate judged.
         if ElementMatcher.score(path.last ?? "", found.last ?? "") < 0.95, Risk.word(in: found.last ?? "") != nil {

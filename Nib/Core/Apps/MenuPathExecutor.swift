@@ -24,7 +24,8 @@ enum ShortcutActionError: LocalizedError, Equatable {
 }
 
 /// Presses menu items through the Accessibility API, and lists an app's menu items.
-enum MenuPathExecutor {
+nonisolated enum MenuPathExecutor {
+    @MainActor
     static func press(path: [String], in app: NSRunningApplication) throws {
         guard AXIsProcessTrusted() else { throw ShortcutActionError.accessibilityMissing }
         guard !path.isEmpty else { throw ShortcutActionError.emptyAction }
@@ -49,9 +50,18 @@ enum MenuPathExecutor {
     }
 
     /// Every pressable leaf item, as title paths. Skips the Apple menu.
+    @MainActor
     static func allPaths(in app: NSRunningApplication, maxDepth: Int = 4, limit: Int = 3000) -> [[String]] {
+        allPaths(pid: app.processIdentifier, maxDepth: maxDepth, limit: limit)
+    }
+
+    /// The same, away from the main thread: Word has over a thousand menu items.
+    @concurrent
+    static func readPaths(pid: pid_t) async -> [[String]] { allPaths(pid: pid, maxDepth: 4, limit: 3000) }
+
+    private static func allPaths(pid: pid_t, maxDepth: Int, limit: Int) -> [[String]] {
         guard AXIsProcessTrusted() else { return [] }
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let appElement = AXUIElementCreateApplication(pid)
         guard let menuBar = AX.element(AX.attribute(appElement, kAXMenuBarAttribute)) else { return [] }
         var results: [[String]] = []
 
