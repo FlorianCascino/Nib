@@ -1,30 +1,30 @@
 import AppKit
 import SwiftUI
 
-/// Talk to the Mac. Hold one key to dictate into any app, hold another to say what to do:
+/// Tell the Mac what to do. Hold one key to dictate into any app, hold another to say what to do:
 /// press a button, move the pointer, type, scroll, open something, now, at a time, or
 /// when an app asks for it. Speech and understanding stay on this Mac.
 @MainActor
 @Observable
-final class VoiceModule: AssistantModule {
-    let id = "voice"
-    let title = "Voice"
-    let systemImage = "waveform"
+final class PilotModule: AssistantModule {
+    let id = "pilot"
+    let title = "Pilot"
+    let systemImage = "cursorarrow.rays"
 
     enum Mode: Equatable { case idle, dictating, commanding, handsFree }
 
     private(set) var mode: Mode = .idle
     private(set) var isWorking = false
-    private(set) var log: [VoiceEntry] = []
+    private(set) var log: [PilotEntry] = []
     private(set) var languageState: SpeechListener.LanguageState = .unknown
     private(set) var lastError: String?
 
-    let settings = VoiceSettings()
-    let waiting = VoiceWaiting()
+    let settings = PilotSettings()
+    let waiting = PilotWaiting()
     let reasoner = LocalReasoner()
 
     @ObservationIgnored private var context: ModuleContext?
-    @ObservationIgnored private var runner: VoiceRunner?
+    @ObservationIgnored private var runner: PilotRunner?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private let keys = HoldKeyMonitor()
     @ObservationIgnored private var subscription: EventSubscription?
@@ -47,7 +47,7 @@ final class VoiceModule: AssistantModule {
 
     func start(context: ModuleContext) {
         self.context = context
-        let runner = VoiceRunner(context: context, settings: settings, reasoner: reasoner)
+        let runner = PilotRunner(context: context, settings: settings, reasoner: reasoner)
         runner.onProgress = { [weak self] text, tone in self?.show(text, tone: tone) }
         self.runner = runner
         keys.onOutput = { [weak self] output in self?.keyChanged(output) }
@@ -215,7 +215,7 @@ final class VoiceModule: AssistantModule {
     private func fail(_ message: String, spoken: String?) {
         mode = .idle
         lastError = message
-        add(VoiceEntry(spoken: spoken ?? "", result: message, tone: .attention))
+        add(PilotEntry(spoken: spoken ?? "", result: message, tone: .attention))
         show(message, tone: .attention, for: .seconds(4))
         Task { [listener] in await listener.cancel() }
     }
@@ -298,7 +298,7 @@ final class VoiceModule: AssistantModule {
         }
     }
 
-    private func execute(_ commands: [VoiceCommand], spoken: String, reading: ScreenReading? = nil) {
+    private func execute(_ commands: [PilotCommand], spoken: String, reading: ScreenReading? = nil) {
         guard let runner else { return }
         if commands == [.stopListening] {
             if mode == .handsFree { stopHandsFree() }
@@ -327,11 +327,11 @@ final class VoiceModule: AssistantModule {
         }
     }
 
-    private func finished(_ outcome: VoiceRunner.Outcome, spoken: String, isDictation: Bool = false) {
+    private func finished(_ outcome: PilotRunner.Outcome, spoken: String, isDictation: Bool = false) {
         isWorking = false
         switch outcome {
         case .done(let text):
-            add(VoiceEntry(spoken: spoken, result: text, tone: .good))
+            add(PilotEntry(spoken: spoken, result: text, tone: .good))
             if isDictation { show(nil) } else { show(text, tone: .good, for: .seconds(1.8)) }
         case .question(let text):
             show(text, tone: .attention)
@@ -343,12 +343,12 @@ final class VoiceModule: AssistantModule {
                 self.show(nil)
             }
         case .failed(let text):
-            add(VoiceEntry(spoken: spoken, result: text, tone: .attention))
+            add(PilotEntry(spoken: spoken, result: text, tone: .attention))
             show(text, tone: .attention, for: .seconds(4))
         }
     }
 
-    private func add(_ entry: VoiceEntry) {
+    private func add(_ entry: PilotEntry) {
         log.insert(entry, at: 0)
         if log.count > Self.maximumLog { log.removeLast(log.count - Self.maximumLog) }
     }
@@ -357,7 +357,7 @@ final class VoiceModule: AssistantModule {
 
     // MARK: Later
 
-    private func schedule(_ moment: SpokenMoment, _ commands: [VoiceCommand], spoken: String) -> VoiceRunner.Outcome {
+    private func schedule(_ moment: SpokenMoment, _ commands: [PilotCommand], spoken: String) -> PilotRunner.Outcome {
         guard let date = moment.time.date(after: .now) else { return .failed("Didn't get the time") }
         let app = runner?.frontApp()
         waiting.add(ScheduledCommand(date: date, spoken: spoken, commands: commands, bundleID: app?.bundleIdentifier, appName: app?.localizedName ?? "the app in front"))
@@ -390,14 +390,14 @@ final class VoiceModule: AssistantModule {
     }
 
     private func missed(_ command: ScheduledCommand, _ reason: String, quietly: Bool = false) {
-        add(VoiceEntry(spoken: command.spoken, result: reason, tone: .attention))
+        add(PilotEntry(spoken: command.spoken, result: reason, tone: .attention))
         if quietly { show(reason, tone: .attention, for: .seconds(2)) }
         else { context?.events.post(.needsAttention(title: "Not done: “\(command.spoken)”", detail: reason)) }
     }
 
     // MARK: Standing orders
 
-    private func stand(_ order: StandingOrder, spoken: String) -> VoiceRunner.Outcome {
+    private func stand(_ order: StandingOrder, spoken: String) -> PilotRunner.Outcome {
         guard !Topic.terms(for: order.topic).isEmpty else {
             return .failed("Say what it may approve, for example “… to merge”")
         }
@@ -423,7 +423,7 @@ final class VoiceModule: AssistantModule {
             let mark = Self.fingerprint(active.id, reason)
             guard handled[mark] == nil else { return }
             handled[mark] = .now
-            add(VoiceEntry(spoken: active.spoken, result: "Left to you: \(reason)", tone: .attention))
+            add(PilotEntry(spoken: active.spoken, result: "Left to you: \(reason)", tone: .attention))
             context.events.post(.needsAttention(title: "\(active.appName) needs you", detail: reason))
         case .press(let id, let question):
             let mark = Self.fingerprint(active.id, question)
@@ -440,12 +440,12 @@ final class VoiceModule: AssistantModule {
     private var isFree: Bool { (mode == .idle || mode == .handsFree) && !isWorking }
 
     /// Counts down in sight, looks again, and presses only when it is still the same question.
-    private func approve(_ active: ActiveOrder, _ id: Int, _ question: String, in reading: ScreenReading, runner: VoiceRunner) async {
+    private func approve(_ active: ActiveOrder, _ id: Int, _ question: String, in reading: ScreenReading, runner: PilotRunner) async {
         isWorking = true
         defer { isWorking = false }
         runner.prepareCountdown(ring: reading.snapshot.elements[id].frame)
         guard await runner.countDown("\(active.appName) asks about “\(active.order.topic)”: approving") else {
-            add(VoiceEntry(spoken: active.spoken, result: "You stopped it. The order is off.", tone: .attention))
+            add(PilotEntry(spoken: active.spoken, result: "You stopped it. The order is off.", tone: .attention))
             waiting.remove(active.id)
             show("Stopped, and the order is off", tone: .attention, for: .seconds(3))
             return
@@ -458,7 +458,7 @@ final class VoiceModule: AssistantModule {
             return
         }
         waiting.use(active.id)
-        add(VoiceEntry(spoken: active.spoken, result: "Approved in \(active.appName): \(question.prefix(120))", tone: .good))
+        add(PilotEntry(spoken: active.spoken, result: "Approved in \(active.appName): \(question.prefix(120))", tone: .good))
         show(nil)
         context?.events.post(.taskFinished(title: "Approved in \(active.appName)", detail: String(question.prefix(80))))
     }
@@ -476,10 +476,10 @@ final class VoiceModule: AssistantModule {
         lineTask?.cancel()
         guard let text else {
             // Hands-free keeps saying that it listens.
-            context?.events.post(.voice(mode == .handsFree ? VoiceLine(text: "Listening…", tone: .live) : nil))
+            context?.events.post(.pilot(mode == .handsFree ? PilotLine(text: "Listening…", tone: .live) : nil))
             return
         }
-        context?.events.post(.voice(VoiceLine(text: text, detail: detail, tone: tone)))
+        context?.events.post(.pilot(PilotLine(text: text, detail: detail, tone: tone)))
         guard let time else { return }
         lineTask = Task { [weak self] in
             try? await Task.sleep(for: time)
@@ -524,24 +524,24 @@ final class VoiceModule: AssistantModule {
 
     var permissions: PermissionService? { context?.permissions }
 
-    var panelView: AnyView { AnyView(VoicePanelView(module: self)) }
-    var settingsView: AnyView { AnyView(VoiceSettingsView(module: self, settings: settings)) }
+    var panelView: AnyView { AnyView(PilotPanelView(module: self)) }
+    var settingsView: AnyView { AnyView(PilotSettingsView(module: self, settings: settings)) }
 
     var notchStatus: [NotchStatus] {
         var items: [NotchStatus] = []
         if mode != .idle {
-            items.append(NotchStatus(id: "voice.listening", tone: .live, label: mode == .dictating ? "Dictating" : "Listening to you",
-                                     pulses: true, moduleID: id, activity: .recording))
+            items.append(NotchStatus(id: "pilot.listening", tone: .live, label: mode == .dictating ? "Dictating" : "Listening to you",
+                                     pulses: true, moduleID: id, activity: .piloting))
         }
         if let model = reasoner.busyWith {
-            items.append(NotchStatus(id: "voice.model", tone: .busy, label: "\(model) is thinking", pulses: true, moduleID: id))
+            items.append(NotchStatus(id: "pilot.model", tone: .busy, label: "\(model) is thinking", pulses: true, moduleID: id))
         }
         if !waiting.orders.isEmpty {
             let topics = waiting.orders.map { "“\($0.order.topic)” in \($0.appName)" }.joined(separator: ", ")
-            items.append(NotchStatus(id: "voice.orders", tone: .busy, label: "Will approve \(topics)", moduleID: id))
+            items.append(NotchStatus(id: "pilot.orders", tone: .busy, label: "Will approve \(topics)", moduleID: id))
         }
         if let next = waiting.scheduled.first {
-            items.append(NotchStatus(id: "voice.scheduled", tone: .busy, label: "\(next.date.formatted(date: .omitted, time: .shortened)): \(next.spoken)", moduleID: id))
+            items.append(NotchStatus(id: "pilot.scheduled", tone: .busy, label: "\(next.date.formatted(date: .omitted, time: .shortened)): \(next.spoken)", moduleID: id))
         }
         return items
     }

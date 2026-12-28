@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The Voice section: what the keys do, what is waiting to happen, and what was done.
-struct VoicePanelView: View {
-    let module: VoiceModule
+/// The Pilot section: what the keys do, what is waiting to happen, and what was done.
+struct PilotPanelView: View {
+    let module: PilotModule
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
@@ -41,7 +41,7 @@ struct VoicePanelView: View {
             }
         } actions: {
             SectionButton(title: module.mode == .handsFree ? "Stop listening" : "Listen hands-free",
-                          systemImage: module.mode == .handsFree ? "stop.fill" : "waveform", prominent: true) {
+                          systemImage: module.mode == .handsFree ? "stop.fill" : "ear", prominent: true) {
                 NotificationCenter.default.post(name: .nibClosePanel, object: nil)
                 module.toggleHandsFree()
             }
@@ -55,7 +55,7 @@ struct VoicePanelView: View {
         var action: () -> Void
     }
 
-    /// The first thing that keeps Voice from working, with the button that fixes it.
+    /// The first thing that keeps Pilot from working, with the button that fixes it.
     private var problem: Problem? {
         guard let permissions = module.permissions else { return nil }
         if !permissions.isAccessibilityTrusted {
@@ -193,9 +193,9 @@ private struct WaitingRow: View {
 
 // MARK: - Settings
 
-struct VoiceSettingsView: View {
-    let module: VoiceModule
-    @Bindable var settings: VoiceSettings
+struct PilotSettingsView: View {
+    let module: PilotModule
+    @Bindable var settings: PilotSettings
     @State private var models: [LlamaModel] = []
     @State private var appleProblem: String?
 
@@ -209,7 +209,7 @@ struct VoiceSettingsView: View {
         Form {
             Section("Speech") {
                 Picker("Language", selection: $settings.language) {
-                    ForEach(VoiceSettings.languages, id: \.id) { Text($0.name).tag($0.id) }
+                    ForEach(PilotSettings.languages, id: \.id) { Text($0.name).tag($0.id) }
                 }
                 LabeledContent("Speech model") {
                     switch module.languageState {

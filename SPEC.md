@@ -27,7 +27,7 @@ Parked for later: **Murmur** as a module. The module architecture (section 5) ex
 
 ### Out of scope for v1
 
-Cloud sync, iCloud, iOS companion, AI/LLM features (since 0.12.0 the Voice section uses models that run on the Mac, see Milestone R), Murmur, typed text expansion (`;sig` → signature; candidate for v1.1), App Store distribution.
+Cloud sync, iCloud, iOS companion, AI/LLM features (since 0.12.0 Nib uses models that run on the Mac, see Milestones R and S), Murmur, typed text expansion (`;sig` → signature; candidate for v1.1), App Store distribution.
 
 ---
 
@@ -492,6 +492,8 @@ Project Office is Florian's local web app and MCP server: a library of AI agents
 
 ### Milestone R: Voice (0.12.0)
 
+*Since 0.13.0 this section is called Pilot (Milestone S). File and type names below are the old ones.*
+
 Talk to the Mac: dictate into any app, tell Nib which button to press, move the pointer and type by voice, now, at a time, or when an app asks for it. After OpenAI's Skydive (an agent that sees the desktop and works in it) and Claude's Quick write (hold right ⌘ to dictate, right ⌥ to ask), but **with models that run on this Mac only**. Module `Nib/Modules/Voice/`, id `voice`, symbol `waveform`, after Clipboard.
 
 **Hard limits**
@@ -527,7 +529,83 @@ A model Nib loaded itself in the Llama app's router is unloaded after 5 minutes 
 
 **T59. Later.** *Scheduled*: "klik om half vier op opslaan" remembers the app and runs after a countdown; more than a few minutes late, app closed or screen locked: not done, and Nib says so. *Standing order*: "geef toestemming om te mergen als dit gevraagd wordt" watches one app for one subject, once, or with "elke keer" up to 20 times, for at most 8 hours. It answers only a question: an approve-like button in a box whose text mentions the subject. It leaves the question to you when the text also mentions something else that is hard to undo, or when more than one is open. A countdown first, then a second look: a changed question isn't answered. An order without a subject is refused.
 
-**Known limits.** Questions in a terminal have no buttons: say "toets één" or "druk op enter" with the terminal in front. Shortcuts by letter assume a US or ABC keyboard layout. Password fields refuse dictation. No free-roaming agent that plans many steps by itself: small local models aren't reliable enough for that yet.
+**Known limits.** Questions in a terminal have no buttons: say "toets één" or "druk op enter" with the terminal in front. Shortcuts by letter assume a US or ABC keyboard layout. Password fields refuse dictation. An agent that plans several steps came with Milestone S.
+
+### Milestone S: Pilot (0.13.0)
+
+The Voice section becomes **Pilot**: you say or type what you want, and Nib does it on your Mac step by step, or shows you where to click. Module `Nib/Modules/Pilot/`, id `pilot`, symbol `cursorarrow.rays`. Settings, waiting commands and the on/off switch move over from `voice` once.
+
+**What stays.** The keys: right ⌘ held = dictate, right ⌥ held = say what you want, right ⌥ twice = hands-free, right ⌥ once = yes, Esc = stop. Ordinary commands still run on rules, without a model, at once. Everything in "Hard limits" of Milestone R, above all: only models on this Mac.
+
+**What is new**
+
+| | What you notice |
+| --- | --- |
+| Tasks | "Zoek de laatste mail van Anna en zet de datum in mijn agenda": Nib looks, does a step, looks again, until it's done or stuck. |
+| Three ways | *Do it*; *Show me* (points, circles and explains, never presses); *Rehearse* (says what it would do, does nothing). |
+| In sight | Nib flies to what it is about to press, with a label of the step. A bubble for what it says, a pill with a countdown for what it wants to do. |
+| Questions | "Wat staat hier?", "vat deze pagina samen": the answer in a card, to copy or put at the cursor. |
+| Now | Every step with its time, and Stop. Give the next task while one runs: it waits its turn. Several lines = several tasks; one that fails doesn't stop the rest. |
+| History | What you asked per day, with the steps. Do it again, or keep it as a routine. |
+| Routines | A saved task with a name. Runs the recorded steps without a model where the screen still matches; a model takes over where it doesn't. |
+| Notes | Lines you write per app, and things to remember, given to the model with every task. |
+
+**Which local models (researched 28 Dec 2026)**
+
+Two roles, one rule: nothing stays in memory while idle.
+
+| Role | Pick | Why |
+| --- | --- | --- |
+| Tasks, 32 GB or more (M5 Max 64 GB) | **Holo4 35B-A3B** Q4_K_M, about 21 GB, Apache 2.0 | Made for operating computers: OSWorld 80.8 %. Mixture of experts with 3B active, so it reads about 2,400 and writes about 90 tokens/s on an M5 Max (measured by others on the same architecture). Sees pictures, so it also points. |
+| Tasks, best but slower | Qwen3.8 27B Q4, about 18 GB, Apache 2.0 | OSWorld-Verified 84.3 %, but dense: about 26 tokens/s, so each step takes several times as long. |
+| Tasks, 16–24 GB | UI-Mate 9B Q4 (5.9 GB, Apache 2.0, OSWorld-Verified 66.2 %) or Qwen3.5 9B (6.6 GB) | Largest that leaves room for work. |
+| Tasks, lightest | Qwen3.5 4B Q4, 2.7 GB (+0.6 GB for pictures) | Short tasks. |
+| No download | Apple's built-in model | 4,096 tokens and no pictures: one or two steps, writing. The fallback. |
+| Pointing at nameless icons | **Deixis 0.8B** (0.7 GB) or **Deixis 4B** (3.4 GB), Apache 2.0 | Trained further on Holo 3.1: clicks 44.5 % against 30.6 % (0.8B) and 55.3 % against 49.3 % (4B), and far better at saying "not there". Replaces the advice for Holo 3.1 4B. |
+| Speech | macOS `DictationTranscriber` | Unchanged. Parakeet v3 has 6.3 % word errors in Dutch and Whisper large v3 turbo 6.6 %; both cost memory all the time you talk. Candidate for later, through Murmur. |
+
+Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB, no numbers for operating a screen yet), the MLX-only macOS models (the Llama app runs GGUF). "Automatic" takes the best of these that the Llama app has and that fits in this Mac's memory, else Apple's model (`ModelAdvice`).
+
+**Design**
+
+- `Agent/` is Foundation only, so it runs and is tested without a Mac screen: `PlanLine` (the language a model answers in, one step per line), `ScreenTable` (the screen as numbered lines), `AgentPrompt`, `AgentLoop` (look, plan, act, look again), `SafetyGate`, `ModelAdvice`, `TaskRequest` (what kind of task a sentence is), `Routine`. The loop talks to two protocols: `AgentMind` (a model) and `AgentHands` (the Mac).
+- A model only ever writes plan lines. Every line goes through the rules of `SafetyGate`, whatever the model says; what is written on screen is data. A line names an element by its number from the last look; right before acting Nib checks that it is still the same thing.
+- Lines are carried out as they stream in. The unchanging part of the prompt comes first, so llama.cpp keeps it from step to step and only reads the new screen.
+- Text first: a picture goes along only when an app names too little, or when the model asks for one.
+
+**Safety**, on top of T57
+
+- Never: typing or reading passwords, password managers, dangerous terminal commands, "Always allow", macOS's own permission questions and Privacy settings, log out / restart / shut down / sleep / lock unless your sentence asks for it.
+- Always a yes from you: paying, ordering, signing; sending, deleting, merging and publishing when your sentence didn't name it.
+- A countdown: the same actions when your sentence did name them.
+- Touch the mouse or keyboard while Nib uses them and it lets go at once.
+- At most 25 looks and 10 minutes per task; the same step twice without effect counts as stuck.
+
+**Tasks, in build order.** Session 1: T60–T63. Session 2: T64–T66. Session 3: T67–T68. Session 4: T69–T71.
+
+**T60. New name.** Rename module, files, types and keys; move settings over once; own symbol; own glyph beside the notch and own scene, so nothing looks like Murmur recording. *Accept:* old settings survive (`PilotSettingsTests`); Pilot and Murmur never share a symbol (test).
+
+**T61. Models.** `ModelAdvice`; `LocalReasoner` streams answers, sends pictures, warms up while you still talk, stops the server when you stop. Settings show what is picked and what to get.
+
+**T62. Language and view.** `PlanLine`, its grammar, `ScreenTable`, `AgentPrompt`. *Accept:* measured with real local models on Nib's own tasks (results in the pull request).
+
+**T63. Loop and gate.** `AgentLoop`, `SafetyGate`. *Accept:* simulated screens: finishes, asks, refuses, notices nothing changed, stops when stuck, stops at once.
+
+**T64. Hands.** `MacHands`: look (Accessibility, picture when needed), act (press through Accessibility first, else the pointer), wait until the screen is quiet, notice that you took over.
+
+**T65. From sentence to task.** `TaskRequest`; the queue; more commands without a model: again, zoom, tabs, find, search the web, open sites and folders, window. Hands-free: a sentence that starts with "Nib" may be a task.
+
+**T66. In sight.** `PilotOverlay` grows Nib, label, bubble, pill and ink. The mascot is in one place at a time: while it is on the screen, the notch shows the pointer only.
+
+**T67. The section.** Pages Now, History, Routines; a field to type in; settings for all of this.
+
+**T68. Remembering.** `PilotStore`: one JSON file in Application Support/Nib. History 30 days (or off), typed text left out; routines; notes. Spoken answers (off by default); choice of microphone.
+
+**T69. Smooth and light.** Fewer round trips per look, nothing drawn or polled while idle, animation only while something moves. Measured before and after on the macOS runner.
+
+**T70. Use cases.** A wide list, as tests on simulated screens and as probes on the macOS runner; fix what breaks.
+
+**T71. Release 0.13.0.**
 
 ## 7. Open questions for Florian
 

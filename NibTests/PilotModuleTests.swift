@@ -82,16 +82,37 @@ import Testing
     }
 }
 
-@Suite struct VoiceSettingsTests {
+@Suite struct PilotSettingsTests {
+    @Test func takesTheOldSettingsAlongOnce() throws {
+        let defaults = try #require(UserDefaults(suiteName: "pilot-move-\(UUID().uuidString)"))
+        defaults.set("en-GB", forKey: "voice.language")
+        defaults.set(false, forKey: "voice.askBeforeRisky")
+        defaults.set(false, forKey: "module.voice.enabled")
+        let settings = PilotSettings(defaults: defaults)
+        #expect(settings.language == "en-GB")
+        #expect(!settings.askFirst)
+        #expect(defaults.object(forKey: "module.pilot.enabled") as? Bool == false)
+        #expect(defaults.object(forKey: "voice.language") == nil)
+        // Changed since: an old value that turns up again doesn't win.
+        settings.language = "nl-NL"
+        defaults.set("en-US", forKey: "voice.language")
+        #expect(PilotSettings(defaults: defaults).language == "nl-NL")
+    }
+
+    @Test func looksNothingLikeMurmur() {
+        #expect(PilotModule().systemImage != MurmurModule().systemImage)
+        #expect(NotchActivity.piloting != NotchActivity.recording)
+    }
+
     @Test func picksDutchWhenTheMacKnowsIt() {
-        #expect(VoiceSettings.defaultLanguage(["en-NL", "nl-NL"]) == "nl-NL")
-        #expect(VoiceSettings.defaultLanguage(["nl-BE"]) == "nl-BE")
-        #expect(VoiceSettings.defaultLanguage(["en-GB"]) == "en-GB")
-        #expect(VoiceSettings.defaultLanguage(["fr-FR"]) == "en-US")
+        #expect(PilotSettings.defaultLanguage(["en-NL", "nl-NL"]) == "nl-NL")
+        #expect(PilotSettings.defaultLanguage(["nl-BE"]) == "nl-BE")
+        #expect(PilotSettings.defaultLanguage(["en-GB"]) == "en-GB")
+        #expect(PilotSettings.defaultLanguage(["fr-FR"]) == "en-US")
     }
 }
 
-@Suite struct VoiceHelpersTests {
+@Suite struct PilotHelpersTests {
     @Test func textGoesInPiecesWithoutBreakingCharacters() {
         let text = "Één zin met een vlag 🇳🇱 en een gezin 👨‍👩‍👧‍👦 erin."
         let pieces = InputDriver.chunks(text)
@@ -113,9 +134,9 @@ import Testing
 
     @Test func gridCountsLikeAPhone() {
         let grid = CGRect(x: 0, y: 0, width: 900, height: 600)
-        #expect(VoiceOverlay.cell(1, of: grid) == CGRect(x: 0, y: 0, width: 300, height: 200))
-        #expect(VoiceOverlay.cell(6, of: grid) == CGRect(x: 600, y: 200, width: 300, height: 200))
-        #expect(VoiceOverlay.cell(10, of: grid) == nil)
+        #expect(PilotOverlay.cell(1, of: grid) == CGRect(x: 0, y: 0, width: 300, height: 200))
+        #expect(PilotOverlay.cell(6, of: grid) == CGRect(x: 600, y: 200, width: 300, height: 200))
+        #expect(PilotOverlay.cell(10, of: grid) == nil)
     }
 
     @Test func joinsPieces() {
@@ -124,9 +145,9 @@ import Testing
     }
 }
 
-@Suite struct VoiceWaitingTests {
+@Suite struct PilotWaitingTests {
     private func store() throws -> UserDefaults {
-        let name = "voice-tests-\(UUID().uuidString)"
+        let name = "pilot-tests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defaults.removePersistentDomain(forName: name)
         return defaults
@@ -138,18 +159,18 @@ import Testing
 
     @Test func survivesARestart() throws {
         let defaults = try store()
-        let waiting = VoiceWaiting(defaults: defaults)
+        let waiting = PilotWaiting(defaults: defaults)
         waiting.add(ScheduledCommand(date: .now.addingTimeInterval(600), spoken: "b", commands: [.showGrid], appName: "A"))
         waiting.add(ScheduledCommand(date: .now.addingTimeInterval(60), spoken: "a", commands: [.press(KeyPress(key: "return"), times: 1)], appName: "A"))
         waiting.add(order("merge"))
-        let again = VoiceWaiting(defaults: defaults)
+        let again = PilotWaiting(defaults: defaults)
         #expect(again.scheduled.map(\.spoken) == ["a", "b"])
         #expect(again.orders.count == 1)
     }
 
     @Test func anOrderEnds() throws {
         let defaults = try store()
-        let waiting = VoiceWaiting(defaults: defaults)
+        let waiting = PilotWaiting(defaults: defaults)
         waiting.add(order("merge", uses: 2))
         let id = try #require(waiting.orders.first?.id)
         waiting.use(id)
@@ -157,11 +178,11 @@ import Testing
         waiting.use(id)
         #expect(waiting.orders.isEmpty)
         waiting.add(order("push", until: .now.addingTimeInterval(-1)))
-        #expect(VoiceWaiting(defaults: defaults).orders.isEmpty)
+        #expect(PilotWaiting(defaults: defaults).orders.isEmpty)
     }
 
     @Test func theSameOrderReplacesTheOldOne() throws {
-        let waiting = VoiceWaiting(defaults: try store())
+        let waiting = PilotWaiting(defaults: try store())
         waiting.add(order("merge"))
         waiting.add(order("merge", uses: 20))
         #expect(waiting.orders.count == 1 && waiting.orders[0].usesLeft == 20)

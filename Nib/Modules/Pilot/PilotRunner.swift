@@ -3,7 +3,7 @@ import AppKit
 /// Carries out commands: finds what they are about, decides how careful to be, and presses,
 /// types, scrolls or points.
 @MainActor
-final class VoiceRunner {
+final class PilotRunner {
     enum Outcome: Equatable {
         case done(String)
         /// Waiting for a yes or a number; the overlay shows what it is about.
@@ -18,13 +18,13 @@ final class VoiceRunner {
         case grid(CGRect)
     }
 
-    let overlay = VoiceOverlay()
+    let overlay = PilotOverlay()
     let input = InputDriver()
     /// Short progress under the notch while something takes a moment.
     var onProgress: ((String, StatusTone) -> Void)?
 
     private let context: ModuleContext
-    private let settings: VoiceSettings
+    private let settings: PilotSettings
     private let reasoner: LocalReasoner
     private var pending: Pending?
     private var isStopped = false
@@ -33,7 +33,7 @@ final class VoiceRunner {
 
     static let countdown = 3
 
-    init(context: ModuleContext, settings: VoiceSettings, reasoner: LocalReasoner) {
+    init(context: ModuleContext, settings: PilotSettings, reasoner: LocalReasoner) {
         self.context = context
         self.settings = settings
         self.reasoner = reasoner
@@ -66,7 +66,7 @@ final class VoiceRunner {
     // MARK: Running
 
     /// Runs the commands one after the other; the first that fails or asks something ends it.
-    func run(_ commands: [VoiceCommand], in app: NSRunningApplication? = nil, reading: ScreenReading? = nil) async -> Outcome {
+    func run(_ commands: [PilotCommand], in app: NSRunningApplication? = nil, reading: ScreenReading? = nil) async -> Outcome {
         prepare()
         // Something new was said: an open question is no longer the point.
         switch commands.first {
@@ -86,7 +86,7 @@ final class VoiceRunner {
         return .done(results.count == 1 ? results[0] : "\(results.count) steps done")
     }
 
-    private func perform(_ command: VoiceCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
+    private func perform(_ command: PilotCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
         switch command {
         case .click(let target, let kind):
             return await click(target, kind, app: app, known: known)
@@ -122,7 +122,7 @@ final class VoiceRunner {
             return await showNumbers(app: app, known: known)
         case .showGrid:
             let point = input.pointer
-            let screens = NSScreen.screens.map(VoiceOverlay.topLeftFrame(of:))
+            let screens = NSScreen.screens.map(PilotOverlay.topLeftFrame(of:))
             guard let screen = screens.first(where: { $0.contains(point) }) ?? screens.first else { return .failed("No screen") }
             pending = .grid(screen)
             overlay.show(grid: screen)
@@ -295,7 +295,7 @@ final class VoiceRunner {
 
     private func ask(which ids: [Int], in reading: ScreenReading, _ kind: ClickKind) -> Outcome {
         pending = .choose(reading, ids, kind)
-        overlay.show(marks: ids.enumerated().map { VoiceOverlay.Mark(number: $0.offset + 1, frame: reading.snapshot.elements[$0.element].frame) })
+        overlay.show(marks: ids.enumerated().map { PilotOverlay.Mark(number: $0.offset + 1, frame: reading.snapshot.elements[$0.element].frame) })
         return .question("Which one? Say the number")
     }
 
@@ -317,7 +317,7 @@ final class VoiceRunner {
             clearPending()
             return await press(Match(reading: reading, id: ids[number - 1], score: 1), kind)
         case .grid(let area):
-            guard let cell = VoiceOverlay.cell(number, of: area) else { return .question("Say 1 to 9, or “click”") }
+            guard let cell = PilotOverlay.cell(number, of: area) else { return .question("Say 1 to 9, or “click”") }
             pending = .grid(cell)
             overlay.show(grid: cell)
             return .question("Say a number to zoom in, then “click”")
@@ -519,7 +519,7 @@ final class VoiceRunner {
             }
             await input.move(to: target)
         case .center:
-            guard let screen = NSScreen.screens.map(VoiceOverlay.topLeftFrame(of:)).first(where: { $0.contains(now) }) else { return .failed("No screen") }
+            guard let screen = NSScreen.screens.map(PilotOverlay.topLeftFrame(of:)).first(where: { $0.contains(now) }) else { return .failed("No screen") }
             await input.move(to: CGPoint(x: screen.midX, y: screen.midY))
         case .to(let target):
             switch await search(target, app: app, known: known) {

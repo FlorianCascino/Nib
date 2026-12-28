@@ -37,8 +37,10 @@ nonisolated enum NotchActivity: Int, Sendable, Comparable {
     case working = 1
     /// A llama.cpp model is loaded.
     case serving = 2
+    /// Pilot listens to you or works on your screen.
+    case piloting = 3
     /// Murmur is recording.
-    case recording = 3
+    case recording = 4
 
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }

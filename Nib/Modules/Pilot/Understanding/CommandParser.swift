@@ -7,7 +7,7 @@ nonisolated struct CommandParser: Sendable {
     /// Names of running and installed apps, so "in Chrome" and "open Teams" are understood.
     var apps: [String] = []
 
-    func parse(_ spoken: String) -> [VoiceCommand]? {
+    func parse(_ spoken: String) -> [PilotCommand]? {
         let text = Self.trimmed(spoken)
         guard !text.isEmpty else { return nil }
         // An order with a condition is one sentence, whatever words link its halves.
@@ -33,7 +33,7 @@ nonisolated struct CommandParser: Sendable {
     }
 
     /// "Open Chrome en dan druk op command L" → both parts, or nothing if one isn't understood.
-    private func sequence(_ text: String) -> [VoiceCommand]? {
+    private func sequence(_ text: String) -> [PilotCommand]? {
         let separators = ["en daarna", "en dan", "en vervolgens", "daarna", "vervolgens", "and then", "after that", "then"]
         var parts = [text]
         for separator in separators {
@@ -42,7 +42,7 @@ nonisolated struct CommandParser: Sendable {
                     .split(separator: "\u{1}").map(String.init)
             }
         }
-        var commands: [VoiceCommand] = []
+        var commands: [PilotCommand] = []
         for part in parts {
             guard let command = single(part) else { return nil }
             commands.append(command)
@@ -51,7 +51,7 @@ nonisolated struct CommandParser: Sendable {
     }
 
     /// Commands that make sense later. "Yes" or "show numbers" don't.
-    private static func canWait(_ command: VoiceCommand) -> Bool {
+    private static func canWait(_ command: PilotCommand) -> Bool {
         switch command {
         case .click, .clickHere, .approve, .deny, .press, .type, .scroll, .open, .menu: true
         default: false
@@ -60,7 +60,7 @@ nonisolated struct CommandParser: Sendable {
 
     // MARK: One command
 
-    private func single(_ spoken: String) -> VoiceCommand? {
+    private func single(_ spoken: String) -> PilotCommand? {
         let text = Self.trimmed(spoken)
         let words = Self.withoutPoliteness(SpokenText.words(text))
         guard let first = words.first else { return nil }
@@ -105,7 +105,7 @@ nonisolated struct CommandParser: Sendable {
 
     /// "druk op command shift s", "toets drie keer tab". Nil when a word isn't a key, so
     /// "druk op approve" stays a click.
-    private static func keys(_ words: [String]) -> VoiceCommand? {
+    private static func keys(_ words: [String]) -> PilotCommand? {
         guard let first = words.first, pressVerbs.contains(first) else { return nil }
         var rest = words.dropFirst().filter { !["op", "de", "on", "the", "en", "and", "toets", "key", "pijl", "pijltje", "arrow"].contains($0) }
         var times = 1
@@ -184,7 +184,7 @@ nonisolated struct CommandParser: Sendable {
         return table.first { $0.1.contains { text.contains($0) } }?.0
     }
 
-    private func scroll(_ words: [String]) -> VoiceCommand? {
+    private func scroll(_ words: [String]) -> PilotCommand? {
         guard ["scroll", "scrol", "scrollen", "scrolde"].contains(words[0]) else { return nil }
         let rest = Set(words.dropFirst())
         if !rest.isDisjoint(with: ["begin", "top", "start"]) { return .scroll(.up, .end) }
@@ -194,7 +194,7 @@ nonisolated struct CommandParser: Sendable {
         return .scroll(Self.direction(words) ?? .down, amount)
     }
 
-    private func pointer(_ words: [String]) -> VoiceCommand? {
+    private func pointer(_ words: [String]) -> PilotCommand? {
         var rest = words
         if ["beweeg", "verplaats", "zet", "move", "ga"].contains(rest[0]) { rest.removeFirst() }
         while let word = rest.first, ["de", "the"].contains(word) { rest.removeFirst() }
@@ -252,7 +252,7 @@ nonisolated struct CommandParser: Sendable {
         return StandingOrder(topic: topic, app: app, everyTime: every)
     }
 
-    private func approval(_ words: [String]) -> VoiceCommand? {
+    private func approval(_ words: [String]) -> PilotCommand? {
         var rest = words
         let app = Self.takeApp(&rest, apps: apps)
         if [["weiger"], ["weigeren"], ["weiger", "dit"], ["weiger", "het"], ["deny"], ["deny", "it"], ["reject"], ["reject", "it"], ["sta", "niet", "toe"],
@@ -286,7 +286,7 @@ nonisolated struct CommandParser: Sendable {
     ]
     private static let nearWords: Set<String> = ["bij", "naast", "achter", "beside", "near", "voor", "for", "van", "of"]
 
-    private func click(_ words: [String]) -> VoiceCommand? {
+    private func click(_ words: [String]) -> PilotCommand? {
         if let command = Self.keys(words) { return command }
         var rest = words
         var kind: ClickKind = .single
@@ -318,7 +318,7 @@ nonisolated struct CommandParser: Sendable {
     }
 
     /// "vink akkoord aan", "zet wifi uit", "zet een vinkje bij rapport".
-    private func switchOnOff(_ words: [String]) -> VoiceCommand? {
+    private func switchOnOff(_ words: [String]) -> PilotCommand? {
         guard words.count > 1, ["vink", "zet", "turn", "check", "uncheck", "tick"].contains(words[0]) else { return nil }
         var rest = Array(words.dropFirst())
         var desired: Bool?
@@ -401,8 +401,8 @@ nonisolated struct CommandParser: Sendable {
         "improve", "fix", "make", "shorten", "summarize", "summarise",
     ]
 
-    private static let answers: [String: VoiceCommand] = {
-        var table: [String: VoiceCommand] = [:]
+    private static let answers: [String: PilotCommand] = {
+        var table: [String: PilotCommand] = [:]
         for phrase in ["ja", "yes", "yep", "klopt", "doe maar", "oke", "ok", "ja doe maar", "do it", "go ahead"] { table[phrase] = .yes }
         for phrase in ["nee", "no", "stop", "annuleer", "annuleren", "cancel", "laat maar", "never mind"] { table[phrase] = .no }
         for phrase in ["stop met luisteren", "stop luisteren", "luister niet meer", "stop listening"] { table[phrase] = .stopListening }

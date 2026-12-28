@@ -12,7 +12,7 @@ final class SpeechListener {
         var errorDescription: String? {
             switch self {
             case .languageUnsupported: "macOS can't recognise this language on the Mac itself."
-            case .languageMissing: "The speech model for this language isn't on this Mac yet. Get it in Nib's Voice section."
+            case .languageMissing: "The speech model for this language isn't on this Mac yet. Get it in Nib's Pilot section."
             case .noMicrophone: "No microphone found."
             }
         }

@@ -35,9 +35,9 @@ final class LocalReasoner {
 
         var errorDescription: String? {
             switch self {
-            case .noModel: "No local model is available for this. Choose one in Settings → Voice."
+            case .noModel: "No local model is available for this. Choose one in Settings → Pilot."
             case .serverMissing: "The Llama app isn't running, so its model can't be used."
-            case .modelMissing(let name): "The Llama app doesn't have \(name) any more. Choose another in Settings → Voice."
+            case .modelMissing(let name): "The Llama app doesn't have \(name) any more. Choose another in Settings → Pilot."
             case .badAnswer: "The local model gave no usable answer."
             case .notLocal: "That model server isn't on this Mac, so Nib doesn't use it."
             }

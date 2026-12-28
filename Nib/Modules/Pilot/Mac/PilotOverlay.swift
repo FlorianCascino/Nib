@@ -5,7 +5,7 @@ import SwiftUI
 /// the thing it means, and a grid to point anywhere. Clicks go straight through it.
 @MainActor
 @Observable
-final class VoiceOverlay {
+final class PilotOverlay {
     struct Mark: Identifiable, Equatable {
         var number: Int
         /// Global points, origin at the top left.
@@ -62,7 +62,7 @@ final class VoiceOverlay {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        panel.contentView = NSHostingView(rootView: VoiceOverlayView(overlay: self, area: Self.topLeftFrame(of: screen)))
+        panel.contentView = NSHostingView(rootView: PilotOverlayView(overlay: self, area: Self.topLeftFrame(of: screen)))
         panel.setFrame(screen.frame, display: true)
         panel.orderFrontRegardless()
         return panel
@@ -85,8 +85,8 @@ final class VoiceOverlay {
     }
 }
 
-private struct VoiceOverlayView: View {
-    let overlay: VoiceOverlay
+private struct PilotOverlayView: View {
+    let overlay: PilotOverlay
     /// The part of the desktop this screen shows.
     let area: CGRect
 
@@ -97,7 +97,7 @@ private struct VoiceOverlayView: View {
             if let target = overlay.ring, area.intersects(target) { ring(target.insetBy(dx: -5, dy: -5)) }
             if let grid = overlay.grid, area.intersects(grid) {
                 ForEach(1..<10, id: \.self) { number in
-                    if let frame = VoiceOverlay.cell(number, of: grid) { cell(number, frame) }
+                    if let frame = PilotOverlay.cell(number, of: grid) { cell(number, frame) }
                 }
             }
         }
@@ -106,7 +106,7 @@ private struct VoiceOverlayView: View {
         .accessibilityHidden(true)
     }
 
-    private func label(_ mark: VoiceOverlay.Mark) -> some View {
+    private func label(_ mark: PilotOverlay.Mark) -> some View {
         let x: CGFloat = max(0, mark.frame.minX - area.minX - 6)
         let y: CGFloat = max(0, mark.frame.minY - area.minY - 7)
         let shape = RoundedRectangle(cornerRadius: 5)
