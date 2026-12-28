@@ -57,6 +57,15 @@ enum AppEvent: Equatable, Sendable {
     /// You removed a notification, or opened the app it came from, at the notch.
     case noticeRemoved(id: UUID)
     case noticeOpened(id: UUID)
+    /// What the Voice section hears or does right now, shown under the notch. Nil ends it.
+    case voice(VoiceLine?)
+}
+
+/// One line under the notch while you talk to Nib.
+struct VoiceLine: Equatable, Sendable {
+    var text: String
+    var detail: String?
+    var tone: StatusTone
 }
 
 /// Returned by `EventBus.subscribe`. Call `cancel()` to stop receiving events.
