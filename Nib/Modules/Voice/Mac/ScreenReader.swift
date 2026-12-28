@@ -1,0 +1,251 @@
+import AppKit
+import ApplicationServices
+
+/// A control Nib can press later. `AXUIElement` is a reference macOS lets any thread use.
+nonisolated struct ElementRef: @unchecked Sendable {
+    let element: AXUIElement
+}
+
+/// What an app shows, with the references needed to act on it.
+nonisolated struct ScreenReading: Sendable {
+    var snapshot: ScreenSnapshot
+    fileprivate var refs: [ElementRef]
+
+    init(snapshot: ScreenSnapshot = ScreenSnapshot(), refs: [ElementRef] = []) {
+        self.snapshot = snapshot
+        self.refs = refs
+    }
+
+    func ref(_ id: Int) -> ElementRef? { refs.indices.contains(id) ? refs[id] : nil }
+}
+
+/// Reads an app's windows through Accessibility: every button, checkbox, link and text
+/// with its place on screen. No screenshot and no model; it takes a fraction of a second.
+nonisolated enum ScreenReader {
+    struct Target: Sendable {
+        var pid: pid_t
+        var name: String
+        var bundleID: String?
+
+        @MainActor
+        init(_ app: NSRunningApplication) {
+            pid = app.processIdentifier
+            name = app.localizedName ?? app.bundleIdentifier ?? "App"
+            bundleID = app.bundleIdentifier
+        }
+    }
+
+    private static let batch: [String] = [
+        kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPositionAttribute,
+        kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute,
+    ]
+
+    /// Reads off the main thread. Stops at `budget` seconds or `limit` elements, so a huge
+    /// web page can't hold things up.
+    @concurrent
+    static func read(_ target: Target, budget: TimeInterval = 1.5, limit: Int = 6000) async -> ScreenReading {
+        guard AXIsProcessTrusted() else { return ScreenReading() }
+        let app = AXUIElementCreateApplication(target.pid)
+        AXUIElementSetMessagingTimeout(app, 0.6)
+        let wasAwake = wake(app)
+        var reading = readOnce(app, target, budget: budget, limit: limit)
+        // Chrome and Electron apps build their tree only after being asked; give a page
+        // that still looks empty one more chance.
+        if !wasAwake, reading.snapshot.actionable.count < 25 {
+            try? await Task.sleep(for: .milliseconds(350))
+            reading = readOnce(app, target, budget: budget, limit: limit)
+        }
+        return reading
+    }
+
+    /// Asks Chromium-based apps for their full accessibility tree. True when it was on already.
+    private static func wake(_ app: AXUIElement) -> Bool {
+        var current: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, "AXManualAccessibility" as CFString, &current) == .success,
+           (current as? NSNumber)?.boolValue == true { return true }
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        return false
+    }
+
+    private static func readOnce(_ app: AXUIElement, _ target: Target, budget: TimeInterval, limit: Int) -> ScreenReading {
+        var walker = Walker(deadline: ProcessInfo.processInfo.systemUptime + budget, limit: limit)
+        walker.reading.snapshot.appName = target.name
+        walker.reading.snapshot.bundleID = target.bundleID
+        walker.reading.snapshot.pid = target.pid
+
+        // The window you are in first, so its controls come first; then the others.
+        var roots: [AXUIElement] = []
+        if let focused = AX.element(attribute(app, kAXFocusedWindowAttribute)) { roots.append(focused) }
+        for window in (attribute(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] where !roots.contains(where: { CFEqual($0, window) }) {
+            if (attribute(window, kAXMinimizedAttribute) as? NSNumber)?.boolValue == true { continue }
+            roots.append(window)
+        }
+        if roots.isEmpty { roots = (attribute(app, kAXChildrenAttribute) as? [AXUIElement]) ?? [] }
+        for root in roots { walker.walk(root, parent: nil, clip: nil, depth: 0) }
+        // An open menu isn't in any window.
+        if let menu = openMenu(app) { walker.walk(menu, parent: nil, clip: nil, depth: 0) }
+        return walker.reading
+    }
+
+    private static func openMenu(_ app: AXUIElement) -> AXUIElement? {
+        guard let focused = AX.element(attribute(app, kAXFocusedUIElementAttribute)) else { return nil }
+        var current: AXUIElement? = focused
+        for _ in 0..<6 {
+            guard let element = current else { return nil }
+            if (attribute(element, kAXRoleAttribute) as? String) == kAXMenuRole { return element }
+            current = AX.element(attribute(element, kAXParentAttribute))
+        }
+        return nil
+    }
+
+    private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+    }
+
+    // MARK: Walking the tree
+
+    private struct Walker {
+        var reading = ScreenReading()
+        let deadline: TimeInterval
+        let limit: Int
+
+        init(deadline: TimeInterval, limit: Int) {
+            self.deadline = deadline
+            self.limit = limit
+        }
+
+        mutating func walk(_ element: AXUIElement, parent: Int?, clip: CGRect?, depth: Int) {
+            guard depth < 60 else { return }
+            guard reading.snapshot.elements.count < limit, ProcessInfo.processInfo.systemUptime < deadline else {
+                reading.snapshot.isComplete = false
+                return
+            }
+            var raw: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(element, ScreenReader.batch as CFArray, AXCopyMultipleAttributeOptions(), &raw) == .success,
+                  let values = raw as? [AnyObject], values.count == ScreenReader.batch.count else { return }
+
+            func text(_ index: Int) -> String {
+                (values[index] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            }
+            let role = text(0), subrole = text(1)
+            var frame = CGRect.zero
+            if let position = AX.axValue(values[5]), let size = AX.axValue(values[6]) {
+                AXValueGetValue(position, .cgPoint, &frame.origin)
+                AXValueGetValue(size, .cgSize, &frame.size)
+            }
+            let children = (values[8] as? [AXUIElement]) ?? []
+            let kind = ScreenReader.kind(role: role, subrole: subrole)
+
+            // Scrolled out of view: a person can't see it, so a sentence can't mean it.
+            // Containers without a size of their own still get read.
+            if let clip, !frame.isEmpty, !clip.intersects(frame), kind != .menuItem { return }
+            let isScroll = role == "AXScrollArea" || role == "AXWebArea" || role == kAXWindowRole
+            var inner = clip
+            if isScroll, !frame.isEmpty { inner = clip.map { $0.intersection(frame) } ?? frame }
+
+            var label = text(2)
+            if label.isEmpty { label = text(3) }
+            if kind == .text || kind == .row, label.isEmpty || role == kAXStaticTextRole { label = text(4).isEmpty ? label : text(4) }
+            if kind == .field, label.isEmpty { label = text(10) }
+            if label.isEmpty { label = text(9) }
+
+            let id = reading.snapshot.elements.count
+            var item = ScreenElement(id: id, parent: parent, kind: kind, label: String(label.prefix(400)), frame: frame)
+            item.isEnabled = (values[7] as? NSNumber)?.boolValue ?? true
+            if kind == .checkbox || kind == .radio, let number = values[4] as? NSNumber { item.isOn = number.intValue != 0 }
+            item.end = id + 1
+            if kind.isActionable { item.canPress = ScreenReader.canPress(element) }
+            reading.snapshot.elements.append(item)
+            reading.refs.append(ElementRef(element: element))
+
+            for child in children { walk(child, parent: id, clip: inner, depth: depth + 1) }
+
+            let end = reading.snapshot.elements.count
+            reading.snapshot.elements[id].end = end
+            // A web button is often nameless, with its name as text inside.
+            if kind.isActionable, reading.snapshot.elements[id].label.isEmpty, end > id + 1 {
+                let words = reading.snapshot.elements[(id + 1)..<end].prefix(12).map(\.label).filter { !$0.isEmpty }
+                reading.snapshot.elements[id].label = String(words.joined(separator: " ").prefix(120))
+            }
+        }
+    }
+
+    private static func canPress(_ element: AXUIElement) -> Bool {
+        var names: CFArray?
+        guard AXUIElementCopyActionNames(element, &names) == .success, let actions = names as? [String] else { return false }
+        return actions.contains(kAXPressAction) || actions.contains(kAXPickAction)
+    }
+
+    static func kind(role: String, subrole: String) -> ElementKind {
+        switch role {
+        case "AXButton", "AXMenuButton", "AXPopUpButton", "AXDisclosureTriangle", "AXIncrementor":
+            if subrole == "AXSwitch" || subrole == "AXToggle" { return .checkbox }
+            if subrole == "AXTabButton" { return .tab }
+            return .button
+        case "AXCheckBox": return .checkbox
+        case "AXRadioButton": return subrole == "AXTabButton" ? .tab : .radio
+        case "AXLink": return .link
+        case "AXTextField", "AXTextArea", "AXComboBox", "AXSearchField": return .field
+        case "AXMenuItem", "AXMenuBarItem": return .menuItem
+        case "AXImage": return .image
+        case "AXStaticText", "AXHeading": return .text
+        case "AXRow", "AXCell": return .row
+        default: return .group
+        }
+    }
+
+    // MARK: Acting
+
+    /// Presses a control without moving the pointer. False when the app doesn't take it.
+    @concurrent
+    static func press(_ ref: ElementRef) async -> Bool {
+        AXUIElementSetMessagingTimeout(ref.element, 2)
+        if AXUIElementPerformAction(ref.element, kAXPressAction as CFString) == .success { return true }
+        return AXUIElementPerformAction(ref.element, kAXPickAction as CFString) == .success
+    }
+
+    @concurrent
+    static func focus(_ ref: ElementRef) async -> Bool {
+        AXUIElementSetAttributeValue(ref.element, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+    }
+
+    /// Where the control is now; it may have moved since it was read.
+    @concurrent
+    static func frame(_ ref: ElementRef) async -> CGRect? {
+        guard let position = AX.axValue(attribute(ref.element, kAXPositionAttribute)),
+              let size = AX.axValue(attribute(ref.element, kAXSizeAttribute)) else { return nil }
+        var frame = CGRect.zero
+        AXValueGetValue(position, .cgPoint, &frame.origin)
+        AXValueGetValue(size, .cgSize, &frame.size)
+        return frame.isEmpty ? nil : frame
+    }
+
+    /// The text selected in the app you are in, when it tells.
+    static func selectedText() -> String? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.5)
+        guard let focused = AX.element(attribute(system, kAXFocusedUIElementAttribute)),
+              let text = attribute(focused, kAXSelectedTextAttribute) as? String,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+
+    /// Apps with a window on screen, front to back, without Nib itself.
+    @MainActor
+    static func visibleApps() -> [Target] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let list = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
+        var seen: Set<pid_t> = [ProcessInfo.processInfo.processIdentifier]
+        var result: [Target] = []
+        for window in list {
+            guard let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, seen.insert(pid).inserted,
+                  let app = NSRunningApplication(processIdentifier: pid) else { continue }
+            // Ordinary apps, plus the ones that show macOS's own questions and banners.
+            let asks: Set<String> = ["com.apple.notificationcenterui", "com.apple.UserNotificationCenter", "com.apple.coreservices.uiagent"]
+            guard app.activationPolicy == .regular || asks.contains(app.bundleIdentifier ?? "") else { continue }
+            result.append(Target(app))
+        }
+        return result
+    }
+}
