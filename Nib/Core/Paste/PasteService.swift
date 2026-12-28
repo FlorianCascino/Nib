@@ -96,25 +96,35 @@ final class PasteService {
     func paste(_ content: PasteContent, plainText: Bool = false, into app: NSRunningApplication? = nil) async -> Bool {
         write(content, plainText: plainText)
         guard permissions.checkAccessibility() else {
-            events.post(.actionFailed(reason: "Copied. Allow Accessibility in Settings so Nib can paste for you."))
+            events.post(.actionFailed(reason: "Copied. Allow Accessibility so Nib can paste."))
             return false
         }
-        await activate(app ?? frontmost.lastExternalApp)
-        postKeyStroke(.commandV)
+        let target = app ?? frontmost.lastExternalApp
+        await activate(target)
+        // If one of Nib's own windows (e.g. Settings) still holds the keyboard, a normal key
+        // press would end up there: then send it straight to the app.
+        let nibHasKeyboard = NSApplication.shared.keyWindow != nil
+        postKeyStroke(.commandV, to: nibHasKeyboard ? target?.processIdentifier : nil)
         events.post(.pasted)
         return true
     }
 
-    /// Synthesizes one key press. Needs Accessibility.
-    func postKeyStroke(_ stroke: KeyStroke) {
+    /// Synthesizes one key press, for whatever has the keyboard or for one process.
+    /// Needs Accessibility.
+    func postKeyStroke(_ stroke: KeyStroke, to pid: pid_t? = nil) {
         let source = CGEventSource(stateID: .combinedSessionState)
         let keyCode = CGKeyCode(stroke.keyCode)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else { return }
         down.flags = stroke.cgFlags
         up.flags = stroke.cgFlags
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        if let pid {
+            down.postToPid(pid)
+            up.postToPid(pid)
+        } else {
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
     }
 
     /// Brings `app` to the front and waits (up to ~0.5 s) until it is.

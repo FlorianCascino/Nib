@@ -488,6 +488,8 @@ Project Office is Florian's local web app and MCP server: a library of AI agents
 
 **T52. Certificate out of the repository.** The signing certificate is no longer in git and is ignored there. CI reads it from the `NIB_SIGNING_P12` secret; without it a build is signed ad hoc and can't be released. The old certificate stays readable in the git history, so a new one replaces it, which asks for the Accessibility permission once more.
 
+**T53. Paste lands in your text field (0.11.2).** The closed notch panel no longer accepts the keyboard, so after choosing a clip in the ⌘⇧V picker the ⌘V goes to the app you were typing in. If another Nib window still has the keyboard, the ⌘V is sent straight to that app. When pasting isn't possible (no Accessibility), Nib says so under the notch, also with the panel closed.
+
 ### Milestone R: Voice (0.12.0)
 
 Talk to the Mac: dictate into any app, tell Nib which button to press, move the pointer and type by voice, now, at a time, or when an app asks for it. After OpenAI's Skydive (an agent that sees the desktop and works in it) and Claude's Quick write (hold right ⌘ to dictate, right ⌥ to ask), but **with models that run on this Mac only**. Module `Nib/Modules/Voice/`, id `voice`, symbol `waveform`, after Clipboard.
