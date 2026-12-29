@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-26-intel]
+        runner: [macos-26, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -19,7 +19,7 @@ jobs:
       - name: Install
         run: |
           for app in word excel powerpoint; do (HOMEBREW_NO_AUTO_UPDATE=1 brew fetch --cask microsoft-$app > /tmp/f-$app.txt 2>&1 || true) & done; wait
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask microsoft-word microsoft-excel microsoft-powerpoint 2>&1 | tail -5
-          ls /Applications | grep Microsoft
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask microsoft-word microsoft-excel microsoft-powerpoint 2>&1 | tail -5; date
+          ls /Applications | grep Microsoft; date
       - name: Look
         run: bash scripts/probe/look.sh

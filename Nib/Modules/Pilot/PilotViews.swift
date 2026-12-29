@@ -244,7 +244,7 @@ private struct PilotSwitch: View {
     let turn: (Bool) -> Void
 
     var body: some View {
-        Toggle("", isOn: Binding(get: { isOn }, set: turn)).labelsHidden().toggleStyle(.switch).controlSize(.mini).help(help)
+        Toggle("", isOn: Binding(get: { isOn }, set: { turn($0) })).labelsHidden().toggleStyle(.switch).controlSize(.mini).help(help)
     }
 }
 

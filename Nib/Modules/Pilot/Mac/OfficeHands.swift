@@ -159,11 +159,11 @@ final class OfficeHands: WorkHands {
         var texts = order.texts
         if app == .excel {
             switch order.verb {
-            case .cell, .fill, .calc: texts = texts.map(ExcelFormula.value)
+            case .calc: texts = texts.map { ExcelFormula.value($0.hasPrefix("=") ? $0 : "=" + $0) }
+            case .cell, .fill: texts = texts.map(ExcelFormula.value)
             case .rows: texts = texts.map { row in row.split(separator: "|", omittingEmptySubsequences: false).map { ExcelFormula.value($0.trimmingCharacters(in: .whitespaces)) }.joined(separator: " | ") }
             default: break
             }
-            if order.verb == .calc, let first = texts.first, !first.hasPrefix("=") { texts[0] = "=" + first }
         }
         return [order.verb.rawValue, order.place] + texts
     }

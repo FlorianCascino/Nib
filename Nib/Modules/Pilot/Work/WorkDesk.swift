@@ -229,7 +229,9 @@ final class WorkDesk {
         guard let first = parts.first else { return order }
         let total = numbers.count
         switch order.verb {
-        case .add where app == .word, .heading, .bullets, .slide, .cover, .table where app == .word:
+        case .add where app == .word,
+             .table where app == .word,
+             .heading, .bullets, .slide, .cover:
             guard let after = Int(first) else { return order } // "end" and "here"
             // A little past the end is the end.
             let count = [.heading, .slide, .cover].contains(order.verb) ? 1 : (order.verb == .table ? 1 : order.texts.count)

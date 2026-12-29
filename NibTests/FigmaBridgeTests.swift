@@ -62,6 +62,8 @@ struct FigmaBridgeTests {
         try? await page.send(.string("{\"hello\":\"wrong\"}"))
         try? await Task.sleep(for: .milliseconds(600))
         #expect(!bridge.isConnected)
-        #expect(guess.closeCode != .invalid || guess.state != .running || guess.error != nil)
+        // Nib hangs up on both.
+        await #expect(throws: (any Error).self) { _ = try await guess.receive() }
+        await #expect(throws: (any Error).self) { _ = try await page.receive() }
     }
 }

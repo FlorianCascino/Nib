@@ -684,7 +684,7 @@ final class PilotModule: AssistantModule {
     /// From the field in the section: one task per line.
     func submit(_ text: String, mode: PilotMode) {
         let lines = TaskRequest.list(text, mode: mode)
-        guard let first = lines.first else { return }
+        guard !lines.isEmpty else { return }
         lastError = nil
         if let question = live.question {
             if question.kind == .yesNo { runner?.answer(SpokenText.agrees(text) ? .yes : .no) }
