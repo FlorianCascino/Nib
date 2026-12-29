@@ -95,11 +95,23 @@ nonisolated struct ElementMatcher: Sendable {
         func rank(_ element: ScreenElement) -> Int {
             (element.canPress ? 0 : 10) + ([.button, .checkbox, .link, .tab, .menuItem].contains(element.kind) ? 0 : 1)
         }
+        // Things in the same place share a strip of the screen, so only those are compared:
+        // a page with thousands of links would take seconds otherwise.
+        func strips(_ frame: CGRect) -> ClosedRange<Int> {
+            func strip(_ y: CGFloat) -> Int { Int(min(max(y / 60, -2000), 2000)) }
+            return strip(frame.minY)...max(strip(frame.minY), strip(frame.maxY))
+        }
         var kept: [(ScreenElement, Double)] = []
+        var inStrip: [Int: [Int]] = [:]
         for item in scored {
-            if let index = kept.firstIndex(where: { Self.isSamePlace($0.0.frame, item.0.frame) }) {
-                if rank(item.0) < rank(kept[index].0) { kept[index] = item }
+            let own = strips(item.0.frame)
+            let same = own.lazy.compactMap { inStrip[$0]?.first { Self.isSamePlace(kept[$0].0.frame, item.0.frame) } }.min()
+            if let index = same {
+                guard rank(item.0) < rank(kept[index].0) else { continue }
+                kept[index] = item
+                for strip in own where inStrip[strip]?.contains(index) != true { inStrip[strip, default: []].append(index) }
             } else {
+                for strip in own { inStrip[strip, default: []].append(kept.count) }
                 kept.append(item)
             }
         }

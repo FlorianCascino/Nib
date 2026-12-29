@@ -103,6 +103,13 @@ import Testing
     let model = NotchStatus(id: "llama.loaded", tone: .good, label: "Model loaded", moduleID: "llama", activity: .serving)
     let pressure = NotchStatus(id: "systemStats.pressure", tone: .attention, label: "Pressure", moduleID: "systemStats")
 
+    @Test func pilotingLeadsAfterARecording() {
+        let pilot = NotchStatus(id: "pilot.listening", tone: .live, label: "Listening to you", moduleID: "pilot", activity: .piloting)
+        #expect(NotchController.lead(of: [model, pilot])?.id == pilot.id)
+        #expect(NotchController.lead(of: [model, pilot, recording])?.id == recording.id)
+        #expect(NotchController.remaining([model, pilot], lead: pilot).isEmpty)
+    }
+
     @Test func recordingLeadsAndFoldsInAHealthyModel() {
         let all = [model, recording, pressure]
         #expect(NotchController.lead(of: all)?.id == recording.id)

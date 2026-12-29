@@ -18,9 +18,15 @@ CI (`.github/workflows/build.yml`) does this on every push; pushes to `main` pub
 
 Drop `Nib-build-N.zip` into `~/Office projects/2612 Assistant/Updates/`. Nib shows **Install build N** in its panel; that replaces `/Applications/Nib.app`, relaunches, and removes the zip and any loose copies.
 
+## Pilot
+
+Say or type what you want; Nib does it on the Mac, or shows where to click. Simple commands run on rules. Tasks need a model that runs on this Mac: one from the Llama app (Settings → Pilot shows which fits) or Apple's built-in one. Nothing goes to another computer. Details: SPEC.md, Milestone S.
+
 ## Permissions
 
 - **Accessibility**: to paste into other apps and run app shortcuts.
+- **Microphone** (Pilot): only on while you hold a key or listen hands-free. Speech is understood on this Mac.
+- **Screen recording** (Pilot, optional): to look at apps that don't name their buttons.
 - **Notifications** (optional): focus timer alerts.
 
 ## Measuring idle cost
@@ -33,4 +39,5 @@ scripts/measure.sh 60   # average/peak CPU and memory of the running app
 
 - Clipboard history, snippets and focus sessions: `~/Library/Application Support/Nib/Nib.store` (SwiftData)
 - App shortcuts: `~/Library/Application Support/Nib/app-shortcuts.json` (hand-editable)
+- Pilot's history, routines and notes: `~/Library/Application Support/Nib/pilot.json`
 - Settings and recorded shortcuts: `defaults read com.fcascino.nib`

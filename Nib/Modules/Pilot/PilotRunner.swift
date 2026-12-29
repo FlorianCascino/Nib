@@ -3,7 +3,7 @@ import AppKit
 /// Carries out commands: finds what they are about, decides how careful to be, and presses,
 /// types, scrolls or points.
 @MainActor
-final class VoiceRunner {
+final class PilotRunner {
     enum Outcome: Equatable {
         case done(String)
         /// Waiting for a yes or a number; the overlay shows what it is about.
@@ -18,22 +18,28 @@ final class VoiceRunner {
         case grid(CGRect)
     }
 
-    let overlay = VoiceOverlay()
+    let overlay = PilotOverlay()
     let input = InputDriver()
     /// Short progress under the notch while something takes a moment.
     var onProgress: ((String, StatusTone) -> Void)?
 
     private let context: ModuleContext
-    private let settings: VoiceSettings
+    private let settings: PilotSettings
     private let reasoner: LocalReasoner
+    private let live: PilotLive
     private var pending: Pending?
-    private var isStopped = false
+    private(set) var isStopped = false
+    /// What was said to the question on screen.
+    private var reply: Reply?
+
+    enum Reply: Equatable { case yes, no, text(String) }
     private var goNow = false
     private(set) var isCountingDown = false
 
     static let countdown = 3
 
-    init(context: ModuleContext, settings: VoiceSettings, reasoner: LocalReasoner) {
+    init(context: ModuleContext, settings: PilotSettings, reasoner: LocalReasoner, live: PilotLive) {
+        self.live = live
         self.context = context
         self.settings = settings
         self.reasoner = reasoner
@@ -45,6 +51,7 @@ final class VoiceRunner {
     func stop() {
         isStopped = true
         pending = nil
+        live.question = nil
         overlay.hide()
     }
 
@@ -63,10 +70,92 @@ final class VoiceRunner {
         goNow = false
     }
 
+    // MARK: Questions during a task
+
+    /// A task waits for an answer.
+    var isAsking: Bool { live.question != nil }
+
+    func answer(_ reply: Reply) { self.reply = reply }
+
+    /// Waits for a yes: by voice, a tap on the command key, or a click in Nib's panel.
+    func askYes(_ question: String) async -> Bool {
+        guard let answer = await wait(for: PilotLive.Question(text: question, kind: .yesNo), atMost: 90) else { return false }
+        switch answer {
+        case .yes: return true
+        case .no: return false
+        // Anything else that was said is no consent.
+        case .text: return false
+        }
+    }
+
+    func askOpen(_ question: String) async -> String? {
+        switch await wait(for: PilotLive.Question(text: question, kind: .open), atMost: 180) {
+        case .text(let text): text
+        case .yes: "Yes"
+        case .no: "No"
+        case nil: nil
+        }
+    }
+
+    private func wait(for question: PilotLive.Question, atMost: Double) async -> Reply? {
+        reply = nil
+        live.question = question
+        onProgress?(question.kind == .yesNo ? "\(question.text) Say yes, or tap \(settings.commandKey.title)" : question.text, .attention)
+        defer {
+            live.question = nil
+            reply = nil
+            overlay.hide()
+        }
+        let end = ContinuousClock.now + .seconds(atMost)
+        while ContinuousClock.now < end {
+            // A cancelled task doesn't really wait, so it may never count as consent.
+            if isStopped || Task.isCancelled { return nil }
+            if let reply { return reply }
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        return nil
+    }
+
+    /// Points at something and waits until `isDone`, a tap on the command key, or a
+    /// "next". False after Esc.
+    func pointOut(_ frame: CGRect, text: String, isDone: () async -> Bool) async -> Bool {
+        reply = nil
+        overlay.show(ring: frame, note: text)
+        onProgress?(text, .attention)
+        defer { overlay.hide() }
+        let end = ContinuousClock.now + .seconds(300)
+        while ContinuousClock.now < end {
+            if isStopped || Task.isCancelled { return false }
+            if reply == .no { return false }
+            if reply != nil { reply = nil; return true }
+            if await isDone() { return true }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return false
+    }
+
+    /// Presses something of an earlier look, when it is still the same thing.
+    func act(on id: Int, in reading: ScreenReading, _ kind: ClickKind) async -> Bool {
+        guard reading.snapshot.elements.indices.contains(id) else { return false }
+        if case .done = await pressNow(Match(reading: reading, id: id, score: 1), kind, label: "") { return true }
+        return false
+    }
+
+    /// Where something is in a picture of the window: by its words, else by the pointing model.
+    func findInPicture(_ name: String, app: NSRunningApplication) async -> CGRect? {
+        guard settings.lookAtScreen, ScreenText.isAllowed, let window = Self.windowFrame(of: app), let picture = await ScreenText.picture(of: window) else { return nil }
+        let (image, area) = (picture.image, picture.area)
+        let words = await ScreenText.read(image, in: area)
+        if case .found(let id, _) = ElementMatcher(snapshot: words).find(SpokenTarget(phrase: name)) { return words.elements[id].frame }
+        guard let model = await reasoner.pointer(for: settings.pointer), let jpeg = ScreenText.jpeg(image, longestSide: 1600),
+              let spot = try? await reasoner.locate(name, in: jpeg, model: model) else { return nil }
+        return CGRect(x: area.minX + spot.x * area.width - 14, y: area.minY + spot.y * area.height - 14, width: 28, height: 28)
+    }
+
     // MARK: Running
 
     /// Runs the commands one after the other; the first that fails or asks something ends it.
-    func run(_ commands: [VoiceCommand], in app: NSRunningApplication? = nil, reading: ScreenReading? = nil) async -> Outcome {
+    func run(_ commands: [PilotCommand], in app: NSRunningApplication? = nil, reading: ScreenReading? = nil) async -> Outcome {
         prepare()
         // Something new was said: an open question is no longer the point.
         switch commands.first {
@@ -86,7 +175,7 @@ final class VoiceRunner {
         return .done(results.count == 1 ? results[0] : "\(results.count) steps done")
     }
 
-    private func perform(_ command: VoiceCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
+    private func perform(_ command: PilotCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
         switch command {
         case .click(let target, let kind):
             return await click(target, kind, app: app, known: known)
@@ -122,7 +211,7 @@ final class VoiceRunner {
             return await showNumbers(app: app, known: known)
         case .showGrid:
             let point = input.pointer
-            let screens = NSScreen.screens.map(VoiceOverlay.topLeftFrame(of:))
+            let screens = NSScreen.screens.map(PilotOverlay.topLeftFrame(of:))
             guard let screen = screens.first(where: { $0.contains(point) }) ?? screens.first else { return .failed("No screen") }
             pending = .grid(screen)
             overlay.show(grid: screen)
@@ -136,7 +225,7 @@ final class VoiceRunner {
         case .no, .hide:
             clearPending()
             return .done("OK")
-        case .stopListening, .schedule, .standingOrder:
+        case .stopListening, .schedule, .standingOrder, .task:
             return .failed("Not here") // the module handles these before they get here
         }
     }
@@ -211,6 +300,11 @@ final class VoiceRunner {
         case .found(let match):
             if let desired = target.desired, match.element.isOn == desired {
                 return .done("“\(name(of: match.element, target))” is already \(desired ? "on" : "off")")
+            }
+            // "Zet … aan" is about a switch, not about any line that says those words.
+            let element = match.element
+            guard target.desired == nil || element.isOn != nil || element.kind == .checkbox || (element.kind == .button && match.score >= 0.9) else {
+                return .failed("Can't find a switch called “\(target.phrase)”")
             }
             return await press(match, kind)
         case .several(let reading, let ids):
@@ -295,7 +389,7 @@ final class VoiceRunner {
 
     private func ask(which ids: [Int], in reading: ScreenReading, _ kind: ClickKind) -> Outcome {
         pending = .choose(reading, ids, kind)
-        overlay.show(marks: ids.enumerated().map { VoiceOverlay.Mark(number: $0.offset + 1, frame: reading.snapshot.elements[$0.element].frame) })
+        overlay.show(marks: ids.enumerated().map { PilotOverlay.Mark(number: $0.offset + 1, frame: reading.snapshot.elements[$0.element].frame) })
         return .question("Which one? Say the number")
     }
 
@@ -317,7 +411,7 @@ final class VoiceRunner {
             clearPending()
             return await press(Match(reading: reading, id: ids[number - 1], score: 1), kind)
         case .grid(let area):
-            guard let cell = VoiceOverlay.cell(number, of: area) else { return .question("Say 1 to 9, or “click”") }
+            guard let cell = PilotOverlay.cell(number, of: area) else { return .question("Say 1 to 9, or “click”") }
             pending = .grid(cell)
             overlay.show(grid: cell)
             return .question("Say a number to zoom in, then “click”")
@@ -367,8 +461,9 @@ final class VoiceRunner {
     /// Reads the words in the window's picture, then lets the pointing model look for the
     /// thing itself. What it finds is always shown first: such a model is often wrong.
     private func lookAtPicture(for target: SpokenTarget, _ kind: ClickKind, app: NSRunningApplication?) async -> Outcome? {
-        guard settings.lookAtScreen, ScreenText.isAllowed, target.near == nil, let app = named(target.app) ?? app ?? frontApp(),
-              let area = Self.windowFrame(of: app), let image = await ScreenText.picture(of: area) else { return nil }
+        guard settings.lookAtScreen, ScreenText.isAllowed, target.near == nil, target.desired == nil, let app = named(target.app) ?? app ?? frontApp(),
+              let window = Self.windowFrame(of: app), let picture = await ScreenText.picture(of: window) else { return nil }
+        let (image, area) = (picture.image, picture.area)
         let words = await ScreenText.read(image, in: area)
         switch ElementMatcher(snapshot: words).find(SpokenTarget(phrase: target.phrase, ordinal: target.ordinal)) {
         case .found(let id, let score):
@@ -379,7 +474,7 @@ final class VoiceRunner {
         case .none:
             break
         }
-        guard case .llama(let model) = settings.pointer, let jpeg = ScreenText.jpeg(image, longestSide: 1600) else { return nil }
+        guard let model = await reasoner.pointer(for: settings.pointer), let jpeg = ScreenText.jpeg(image, longestSide: 1600) else { return nil }
         onProgress?("Looking for “\(target.phrase)” with \(LlamaModel(id: model).shortName)…", .busy)
         do {
             guard let spot = try await reasoner.locate(target.phrase, in: jpeg, model: model), !isStopped else { return nil }
@@ -420,33 +515,6 @@ final class VoiceRunner {
         return nil
     }
 
-    // MARK: Loosely worded sentences
-
-    /// A sentence the rules don't know: let a model on this Mac pick the control it means.
-    /// It can only choose from what is on screen, and you confirm the choice.
-    func guess(_ sentence: String, known: ScreenReading?) async -> Outcome {
-        prepare()
-        clearPending()
-        guard let app = frontApp() else { return .failed("No app in front") }
-        var reading = known ?? ScreenReading()
-        if reading.snapshot.elements.isEmpty { reading = await ScreenReader.read(ScreenReader.Target(app)) }
-        let named = reading.snapshot.actionable.filter { $0.isEnabled && !$0.label.isEmpty }
-        let candidates = ElementMatcher.withoutDoubles(named.map { ($0, 1) }).prefix(70).map(\.0)
-        guard !candidates.isEmpty else { return .failed("Didn't get that") }
-        onProgress?("Thinking about “\(sentence)”…", .busy)
-        do {
-            guard let index = try await reasoner.choose(sentence, from: candidates.map { String($0.label.prefix(60)) }, with: settings.thinker) else {
-                return .failed("Nothing on screen fits “\(sentence)”")
-            }
-            guard !isStopped else { return .failed("Stopped") }
-            return await press(Match(reading: reading, id: candidates[index].id, score: 0.5), .single)
-        } catch LocalReasoner.Failure.noModel {
-            return .failed("Didn't get “\(sentence)”")
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-    }
-
     // MARK: Text
 
     func type(_ text: String) async -> Outcome {
@@ -475,13 +543,15 @@ final class VoiceRunner {
         return better
     }
 
+    static let nothingSelected = "Select the text first, then say it again"
+
     private func write(_ request: String) async -> Outcome {
         guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't write here") }
         let app = frontApp()
         let pointsAtText = !Set(SpokenText.words(request)).isDisjoint(with: ["dit", "dat", "deze", "this", "that", "it", "tekst", "text", "selectie", "selection"])
         var selected = ScreenReader.selectedText()
         if selected == nil, pointsAtText { selected = await copiedSelection() }
-        if selected == nil, pointsAtText { return .failed("Select the text first, then say it again") }
+        if selected == nil, pointsAtText { return .failed(Self.nothingSelected) }
         onProgress?("Writing on this Mac…", .busy)
         do {
             let result = try await reasoner.write(request, text: selected, with: settings.thinker)
@@ -519,7 +589,7 @@ final class VoiceRunner {
             }
             await input.move(to: target)
         case .center:
-            guard let screen = NSScreen.screens.map(VoiceOverlay.topLeftFrame(of:)).first(where: { $0.contains(now) }) else { return .failed("No screen") }
+            guard let screen = NSScreen.screens.map(PilotOverlay.topLeftFrame(of:)).first(where: { $0.contains(now) }) else { return .failed("No screen") }
             await input.move(to: CGPoint(x: screen.midX, y: screen.midY))
         case .to(let target):
             switch await search(target, app: app, known: known) {
@@ -531,7 +601,7 @@ final class VoiceRunner {
         return .done("Moved the pointer")
     }
 
-    private func scroll(_ direction: SpokenDirection, _ amount: ScrollAmount, app: NSRunningApplication?) async {
+    func scroll(_ direction: SpokenDirection, _ amount: ScrollAmount, app: NSRunningApplication?) async {
         // Scrolling goes to what is under the pointer, so it has to be over the window.
         if let app = app ?? frontApp(), let window = Self.windowFrame(of: app), !window.contains(input.pointer) {
             await input.move(to: CGPoint(x: window.midX, y: window.midY))
@@ -565,7 +635,7 @@ final class VoiceRunner {
 
     private func menu(_ name: String, app: NSRunningApplication?) async -> Outcome {
         guard let app = app ?? frontApp() else { return .failed("No app in front") }
-        let paths = MenuPathExecutor.allPaths(in: app)
+        let paths = await MenuPathExecutor.readPaths(pid: app.processIdentifier)
         let scored = paths.map { path in
             (path, max(ElementMatcher.score(name, path.last ?? ""), ElementMatcher.score(name, path.joined(separator: " "))))
         }
@@ -575,7 +645,7 @@ final class VoiceRunner {
             guard let self else { return .failed("Stopped") }
             do {
                 await self.context.paste.activate(app)
-                try MenuPathExecutor.press(path: best.0, in: app)
+                try await MenuPathExecutor.pressLater(path: best.0, pid: app.processIdentifier)
                 return .done("Chose \(title)")
             } catch {
                 return .failed(error.localizedDescription)

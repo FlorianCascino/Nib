@@ -5,7 +5,7 @@ import Observation
 import UserNotifications
 
 /// Checks and requests the permissions Nib uses: Accessibility, notifications, and for the
-/// Voice section the microphone and (optional) screen recording.
+/// Pilot section the microphone and (optional) screen recording.
 @MainActor
 @Observable
 final class PermissionService {

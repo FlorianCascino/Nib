@@ -38,6 +38,7 @@ nonisolated enum ScreenReader {
     private static let batch: [String] = [
         kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXPositionAttribute,
         kAXSizeAttribute, kAXEnabledAttribute, kAXChildrenAttribute, kAXHelpAttribute, kAXPlaceholderValueAttribute,
+        kAXFocusedAttribute,
     ]
 
     /// Reads off the main thread. Stops at `budget` seconds or `limit` elements, so a huge
@@ -45,8 +46,10 @@ nonisolated enum ScreenReader {
     @concurrent
     static func read(_ target: Target, budget: TimeInterval = 1.5, limit: Int = 6000) async -> ScreenReading {
         guard AXIsProcessTrusted() else { return ScreenReading() }
+        _ = patience
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.6)
+        guard answers(app) else { return silent(target) }
         let wasAwake = wake(app, bundleID: target.bundleID)
         var reading = readOnce(app, target, budget: budget, limit: limit)
         // Chrome and Electron apps build their tree only after being asked; give a page
@@ -57,6 +60,28 @@ nonisolated enum ScreenReader {
         }
         return reading
     }
+
+    /// One question first: an app that hangs or is still starting would hold up every next
+    /// one until its time is over.
+    private static func answers(_ app: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &value) != .cannotComplete
+    }
+
+    private static func silent(_ target: Target) -> ScreenReading {
+        var snapshot = ScreenSnapshot()
+        snapshot.appName = target.name
+        snapshot.bundleID = target.bundleID
+        snapshot.pid = target.pid
+        snapshot.isAnswering = false
+        return ScreenReading(snapshot: snapshot)
+    }
+
+    /// Parts of an app have a patience of their own, six seconds unless told otherwise.
+    /// This sets it for all of them; it only needs doing once.
+    private static let patience: Void = {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
+    }()
 
     private static let chromium = ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser", "org.chromium", "com.vivaldi"]
 
@@ -77,11 +102,15 @@ nonisolated enum ScreenReader {
 
         // The window you are in first, so its controls come first; then the others.
         var roots: [AXUIElement] = []
-        if let focused = AX.element(attribute(app, kAXFocusedWindowAttribute)) { roots.append(focused) }
+        if let focused = AX.element(attribute(app, kAXFocusedWindowAttribute)) {
+            roots.append(focused)
+            walker.reading.snapshot.windowTitle = String(((attribute(focused, kAXTitleAttribute) as? String) ?? "").prefix(200))
+        }
         for window in (attribute(app, kAXWindowsAttribute) as? [AXUIElement]) ?? [] where !roots.contains(where: { CFEqual($0, window) }) {
             if (attribute(window, kAXMinimizedAttribute) as? NSNumber)?.boolValue == true { continue }
             roots.append(window)
         }
+        walker.reading.snapshot.hasWindow = !roots.isEmpty
         if roots.isEmpty { roots = (attribute(app, kAXChildrenAttribute) as? [AXUIElement]) ?? [] }
         for root in roots { walker.walk(root, parent: nil, clip: nil, depth: 0) }
         // An open menu isn't in any window.
@@ -157,7 +186,24 @@ nonisolated enum ScreenReader {
             item.isEnabled = (values[7] as? NSNumber)?.boolValue ?? true
             if kind == .checkbox || kind == .radio, let number = values[4] as? NSNumber { item.isOn = number.intValue != 0 }
             item.end = id + 1
-            if kind.isActionable { item.canPress = ScreenReader.canPress(element) }
+            // Asking every element which actions it has doubles the time; pressing one that
+            // can't be pressed just fails, and then the pointer does it.
+            switch kind {
+            case .button, .checkbox, .radio, .link, .tab, .menuItem: item.canPress = true
+            default: break
+            }
+            if kind == .field {
+                item.isSecure = subrole == "AXSecureTextField"
+                if !item.isSecure { item.value = String(text(4).prefix(400)) }
+                item.isFocused = (values[11] as? NSNumber)?.boolValue ?? false
+            } else if role == "AXPopUpButton" || role == "AXMenuButton" {
+                let chosen = text(4)
+                if !chosen.isEmpty, chosen != item.label { item.value = String(chosen.prefix(120)) }
+            }
+            item.isDialog = role == "AXSheet" || ["AXDialog", "AXSystemDialog", "AXApplicationDialog", "AXApplicationAlertDialog", "AXApplicationAlert"].contains(subrole)
+            if role == "AXWebArea", reading.snapshot.address == nil, let url = ScreenReader.attribute(element, "AXURL") {
+                reading.snapshot.address = (url as? URL)?.absoluteString ?? (url as? String)
+            }
             reading.snapshot.elements.append(item)
             reading.refs.append(ElementRef(element: element))
 
@@ -171,12 +217,6 @@ nonisolated enum ScreenReader {
                 reading.snapshot.elements[id].label = String(words.joined(separator: " ").prefix(120))
             }
         }
-    }
-
-    private static func canPress(_ element: AXUIElement) -> Bool {
-        var names: CFArray?
-        guard AXUIElementCopyActionNames(element, &names) == .success, let actions = names as? [String] else { return false }
-        return actions.contains(kAXPressAction) || actions.contains(kAXPickAction)
     }
 
     static func kind(role: String, subrole: String) -> ElementKind {
@@ -197,6 +237,58 @@ nonisolated enum ScreenReader {
         }
     }
 
+    // MARK: Changes
+
+    /// A quick impression of what an app shows, to notice that something changed or that it
+    /// has settled. Reads only the first few hundred elements and leaves numbers out, so a
+    /// running clock doesn't count. Nil when the app gives no answer.
+    @concurrent
+    static func pulse(_ target: Target) async -> Int? { await impression(target)?.pulse }
+
+    /// The same, and whether there is a window yet.
+    @concurrent
+    static func impression(_ target: Target) async -> (pulse: Int, hasWindow: Bool)? {
+        let app = AXUIElementCreateApplication(target.pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        guard answers(app) else { return nil }
+        let reading = readOnce(app, target, budget: 0.15, limit: 350)
+        var hasher = Hasher()
+        hasher.combine(reading.snapshot.windowTitle)
+        hasher.combine(reading.snapshot.address)
+        hasher.combine(reading.snapshot.elements.count < 350 ? reading.snapshot.elements.count : 350)
+        for element in reading.snapshot.elements {
+            hasher.combine(element.kind)
+            hasher.combine(element.label.filter { !$0.isNumber })
+            hasher.combine(element.isOn)
+            hasher.combine(element.isEnabled)
+        }
+        return (hasher.finalize(), reading.snapshot.hasWindow)
+    }
+
+    // MARK: Fields
+
+    enum FieldKind: Sendable { case line, page, password }
+
+    /// Puts the keyboard in a field. Nil when it has none to put there.
+    @concurrent
+    static func fieldKind(_ ref: ElementRef) async -> FieldKind? {
+        guard let role = attribute(ref.element, kAXRoleAttribute) as? String else { return nil }
+        if attribute(ref.element, kAXSubroleAttribute) as? String == "AXSecureTextField" { return .password }
+        switch role {
+        case "AXTextArea": return .page
+        case "AXTextField", "AXComboBox", "AXSearchField": return .line
+        default: return nil
+        }
+    }
+
+    @concurrent
+    static func isFocused(_ ref: ElementRef) async -> Bool {
+        (attribute(ref.element, kAXFocusedAttribute) as? NSNumber)?.boolValue ?? false
+    }
+
+    @concurrent
+    static func value(_ ref: ElementRef) async -> String? { attribute(ref.element, kAXValueAttribute) as? String }
+
     // MARK: Acting
 
     /// Whether a control that was read earlier is still there under the same name. Counters
@@ -212,8 +304,8 @@ nonisolated enum ScreenReader {
 
     /// False when the keyboard is in something that certainly isn't a text field.
     static func takesText() -> Bool {
+        _ = patience
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.5)
         guard let focused = AX.element(attribute(system, kAXFocusedUIElementAttribute)), let role = attribute(focused, kAXRoleAttribute) as? String else { return true }
         return !["AXWebArea", "AXButton", "AXLink", "AXCheckBox", "AXRadioButton", "AXMenuButton", "AXPopUpButton", "AXImage"].contains(role)
     }
@@ -222,7 +314,12 @@ nonisolated enum ScreenReader {
     @concurrent
     static func press(_ ref: ElementRef) async -> Bool {
         AXUIElementSetMessagingTimeout(ref.element, 2)
-        if AXUIElementPerformAction(ref.element, kAXPressAction as CFString) == .success { return true }
+        switch AXUIElementPerformAction(ref.element, kAXPressAction as CFString) {
+        // No answer in time is what a button does that opens a question: the press did
+        // arrive, and a second one would answer that question.
+        case .success, .cannotComplete: return true
+        default: break
+        }
         return AXUIElementPerformAction(ref.element, kAXPickAction as CFString) == .success
     }
 
@@ -244,8 +341,8 @@ nonisolated enum ScreenReader {
 
     /// The text selected in the app you are in, when it tells.
     static func selectedText() -> String? {
+        _ = patience
         let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.5)
         guard let focused = AX.element(attribute(system, kAXFocusedUIElementAttribute)),
               let text = attribute(focused, kAXSelectedTextAttribute) as? String,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }

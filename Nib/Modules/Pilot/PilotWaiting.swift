@@ -4,7 +4,7 @@ import AppKit
 /// end by themselves, and neither does anything while the Mac is locked.
 @MainActor
 @Observable
-final class VoiceWaiting {
+final class PilotWaiting {
     private(set) var scheduled: [ScheduledCommand] = []
     private(set) var orders: [ActiveOrder] = []
 
@@ -19,14 +19,15 @@ final class VoiceWaiting {
     @ObservationIgnored private var scheduleLoop: Task<Void, Never>?
     @ObservationIgnored private var orderLoop: Task<Void, Never>?
 
-    static let scheduledKey = "voice.scheduled"
-    static let ordersKey = "voice.orders"
+    static let scheduledKey = "pilot.scheduled"
+    static let ordersKey = "pilot.orders"
     /// Later than this and it isn't what you meant any more.
     static let grace: TimeInterval = 120
     static let checkInterval: Duration = .milliseconds(2500)
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        PilotSettings.moveOldSettings(in: defaults)
         scheduled = Self.load([ScheduledCommand].self, Self.scheduledKey, defaults) ?? []
         orders = (Self.load([ActiveOrder].self, Self.ordersKey, defaults) ?? []).filter { $0.isActive(at: .now) }
     }

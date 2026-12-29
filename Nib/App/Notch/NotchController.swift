@@ -50,8 +50,8 @@ final class NotchController {
         var detail: String?
         var tone: StatusTone
         var notice: Notice?
-        /// Wider, for a spoken sentence; stays until the Voice section ends it.
-        var isVoice = false
+        /// Wider, for a spoken sentence; stays until the Pilot section ends it.
+        var isPilot = false
     }
 
     static let openDelay: Duration = .milliseconds(35)
@@ -87,7 +87,8 @@ final class NotchController {
 
     init(model: AppModel) {
         self.model = model
-        self.selectedSection = UserDefaults.standard.string(forKey: Self.selectedSectionKey) ?? ""
+        let stored = UserDefaults.standard.string(forKey: Self.selectedSectionKey) ?? ""
+        self.selectedSection = stored == "voice" ? "pilot" : stored
         if let screen = NotchGeometry.preferredScreen() {
             geometry = NotchGeometry.from(screen)
         } else {
@@ -126,8 +127,10 @@ final class NotchController {
                 self?.showPeek(Peek(title: title, detail: detail, tone: .attention, notice: notice))
             case .taskFinished(let title, let detail, let notice):
                 self?.showPeek(Peek(title: title, detail: detail, tone: .good, notice: notice))
-            case .voice(let line):
-                self?.showVoice(line)
+            case .pilot(let line):
+                self?.showPilot(line)
+            case .mascotAway(let isAway):
+                self?.isMascotAway = isAway
             case .actionFailed(let reason):
                 // The open panel shows this as a toast; closed, it would go unseen.
                 self?.showPeek(Peek(title: reason, detail: nil, tone: .attention, notice: nil))
@@ -158,7 +161,7 @@ final class NotchController {
         let wing = closedWing
         switch phase {
         case .closed: return geometry.closedSize(wing: wing)
-        case .peeking: return geometry.peekSize(wing: wing, hovered: isPeekHovered || peek?.isVoice == true)
+        case .peeking: return geometry.peekSize(wing: wing, hovered: isPeekHovered || peek?.isPilot == true)
         case .scene: return geometry.sceneSize
         case .open: return geometry.openSize
         }
@@ -185,21 +188,24 @@ final class NotchController {
     /// The mascot comes out beside the closed notch only when something worth seeing
     /// happens: a recording, a loaded model, something that needs you.
     var showsMascotWhenClosed: Bool { leadStatus != nil }
+    /// Out on the screen with Pilot: beside the notch only the sign stays.
+    private(set) var isMascotAway = false
 
     nonisolated static func lead(of statuses: [NotchStatus]) -> NotchStatus? {
         statuses.first { $0.activity == .recording }
+            ?? statuses.first { $0.activity == .piloting }
             ?? statuses.first { $0.activity == .serving }
             ?? statuses.first { $0.tone >= .attention && $0.moduleID == "alerts" }
             ?? statuses.first { $0.tone >= .attention }
     }
 
-    /// While recording, a healthy loaded model folds into the purple recording mark; it
-    /// comes back as its own green mark when the recording stops.
+    /// While recording or piloting, a healthy loaded model folds into that mark; it comes
+    /// back as its own green mark afterwards.
     nonisolated static func remaining(_ statuses: [NotchStatus], lead: NotchStatus?) -> [NotchStatus] {
         let others = statuses.filter { status in
             guard let lead else { return true }
             if status.id == lead.id { return false }
-            if lead.activity == .recording, status.activity == .serving, status.tone == .good { return false }
+            if lead.activity == .recording || lead.activity == .piloting, status.activity == .serving, status.tone == .good { return false }
             return true
         }
         return deduplicated(others, lead: lead)
@@ -221,6 +227,7 @@ final class NotchController {
         let activity = statuses.compactMap(\.activity).max()
         switch activity {
         case .recording: return .studio
+        case .piloting: return .cockpit
         case .serving: return .server
         default: break
         }
@@ -243,6 +250,7 @@ final class NotchController {
         panel?.acceptsKeyboard = true
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
+        model.events.post(.panelShown(true))
     }
 
     func open(section: String? = nil) {
@@ -257,6 +265,7 @@ final class NotchController {
         panel?.acceptsKeyboard = true
         panel?.ignoresMouseEvents = false
         model.mascot.isPanelVisible = true
+        model.events.post(.panelShown(true))
         // After the first frame of the animation, so opening never waits on the disk.
         Task { [weak self] in
             self?.model.permissions.refresh()
@@ -278,6 +287,7 @@ final class NotchController {
         phase = .closed
         isPinned = false
         model.mascot.isPanelVisible = false
+        model.events.post(.panelShown(false))
         model.registry.returnBorrowed()
         guard let panel else { return }
         panel.ignoresMouseEvents = true
@@ -301,15 +311,15 @@ final class NotchController {
         if !isPeekHovered { endPeek(after: Self.peekDuration) }
     }
 
-    /// What the Voice section hears or does. The line follows along until it is over.
-    private func showVoice(_ line: VoiceLine?) {
+    /// What the Pilot section hears or does. The line follows along until it is over.
+    private func showPilot(_ line: PilotLine?) {
         guard let line else {
-            if peek?.isVoice == true { endPeek() }
+            if peek?.isPilot == true { endPeek() }
             return
         }
         guard !isExpanded else { return }
         peekTask?.cancel()
-        peek = Peek(title: line.text, detail: line.detail, tone: line.tone, isVoice: true)
+        peek = Peek(title: line.text, detail: line.detail, tone: line.tone, isPilot: true)
         phase = .peeking
     }
 
@@ -348,7 +358,7 @@ final class NotchController {
 
     /// The message line itself, below the notch strip.
     private func updatePeekHover(at point: CGPoint) {
-        guard phase == .peeking, peek?.isVoice != true else { return }
+        guard phase == .peeking, peek?.isPilot != true else { return }
         let hovered = geometry.screenRect(for: shapeSize).contains(point)
             && point.y < geometry.screenFrame.maxY - geometry.notchSize.height
         guard hovered != isPeekHovered else { return }

@@ -49,7 +49,7 @@ final class AppModel {
         idleMonitor = IdleMonitor(events: events)
         registry = ModuleRegistry(modules: [
             ClipboardModule(),
-            VoiceModule(),
+            PilotModule(),
             AppShortcutsModule(),
             FocusTimerModule(),
             SystemStatsModule(),

@@ -1,0 +1,195 @@
+import Foundation
+
+/// A step as it can be done again later: what it was about by name, not by number.
+nonisolated struct RecordedStep: Equatable, Codable, Sendable {
+    enum Action: Equatable, Codable, Sendable {
+        case click(ClickKind)
+        /// A checkbox: how it was left, so doing it again doesn't turn it back.
+        case set(Bool)
+        case type(String)
+        case press(KeyPress, times: Int)
+        case scroll(SpokenDirection)
+        case open(String)
+        case menu([String])
+    }
+
+    var action: Action
+    var appName: String
+    var bundleID: String?
+    /// The thing it was about: its name, its kind, and which one of several with that name.
+    var label = ""
+    var kind: ElementKind?
+    var ordinal = 1
+
+    init?(_ step: AgentStep, in view: AgentView) {
+        appName = view.snapshot.appName
+        bundleID = view.snapshot.bundleID
+        var number: Int?
+        switch step {
+        case .click(.element(let target), let click):
+            action = .click(click)
+            number = target
+        case .click(.named(let name), let click):
+            action = .click(click)
+            label = name
+        case .set(let target, let isOn):
+            action = .set(isOn)
+            number = target
+        case .type(let text, let into):
+            action = .type(text)
+            number = into
+        case .press(let key, let times): action = .press(key, times: times)
+        case .scroll(let direction, _): action = .scroll(direction)
+        case .open(let what): action = .open(what)
+        case .menu(let path): action = .menu(path)
+        case .click(.spot, _), .drag, .wait, .look, .say, .note, .ask, .show, .answer, .done, .fail: return nil
+        }
+        guard let number else { return }
+        guard let element = view.element(number) else { return nil }
+        if case .click(.single) = action, element.kind == .checkbox, let isOn = element.isOn { action = .set(!isOn) }
+        label = element.label
+        kind = element.kind
+        ordinal = 1 + view.snapshot.elements.prefix(element.id).count { $0.kind == element.kind && $0.label == element.label && !$0.frame.isEmpty }
+    }
+
+    /// The same step on today's screen; nil when the thing isn't there.
+    func step(in view: AgentView) -> AgentStep? {
+        func find() -> Int? {
+            let same = view.table.ids.enumerated().filter { view.snapshot.elements[$0.element].kind == kind && view.snapshot.elements[$0.element].label == label && view.snapshot.elements[$0.element].isEnabled }
+            if same.indices.contains(ordinal - 1) { return same[ordinal - 1].offset + 1 }
+            if same.count == 1 { return same[0].offset + 1 }
+            guard same.isEmpty, !label.isEmpty else { return nil }
+            // A counter or date in the name may have moved on: one clear match is fine.
+            let close = view.table.ids.enumerated().filter { view.snapshot.elements[$0.element].kind == kind && ElementMatcher.score(label, view.snapshot.elements[$0.element].label) >= 0.9 }
+            return close.count == 1 ? close[0].offset + 1 : nil
+        }
+        switch action {
+        case .click(let click):
+            if let number = find() { return .click(.element(number), click) }
+            return kind == nil && !label.isEmpty ? .click(.named(label), click) : nil
+        case .set(let isOn): return find().map { .set($0, isOn) }
+        case .type(let text):
+            if kind == nil { return .type(text, into: nil) }
+            return find().map { .type(text, into: $0) }
+        case .press(let key, let times): return .press(key, times: times)
+        case .scroll(let direction): return .scroll(direction, over: nil)
+        case .open(let what): return .open(what)
+        case .menu(let path): return .menu(path)
+        }
+    }
+
+    /// Belongs to an app that should be in front.
+    var needsApp: Bool {
+        if case .open = action { return false }
+        return true
+    }
+}
+
+/// A task you keep under a name.
+nonisolated struct Routine: Identifiable, Equatable, Codable, Sendable {
+    var id = UUID()
+    var name: String
+    /// The task in your words: what a model goes by when a step no longer fits.
+    var request: TaskRequest
+    var steps: [RecordedStep]
+    var created = Date.now
+    var lastRun: Date?
+}
+
+/// Runs a routine's steps as they were recorded. It is a mind like any other, so every step
+/// goes through the same checks; it just needs no model. When something isn't where it was,
+/// it hands over to the real one.
+@MainActor
+final class RoutineMind: AgentMind {
+    private var steps: [RecordedStep]
+    private let next: (any AgentMind)?
+    private(set) var hasHandedOver = false
+    /// The view of this turn: the loop's prompt has it as text, a routine needs the thing itself.
+    var view: () -> AgentView
+
+    init(_ routine: Routine, next: (any AgentMind)?, view: @escaping () -> AgentView) {
+        steps = routine.steps
+        self.next = next
+        self.view = view
+    }
+
+    var screenLimit: Int { hasHandedOver ? next?.screenLimit ?? 9000 : 60_000 }
+    var seesPictures: Bool { hasHandedOver && next?.seesPictures == true }
+    var isCompact: Bool { hasHandedOver && next?.isCompact == true }
+    var isReplay: Bool { !hasHandedOver }
+
+    func plan(system: String, user: String, picture: Data?, maxLines: Int) -> AsyncThrowingStream<String, Error> {
+        if hasHandedOver, let next { return next.plan(system: system, user: user, picture: picture, maxLines: maxLines) }
+        let (stream, output) = AsyncThrowingStream.makeStream(of: String.self)
+        defer { output.finish() }
+        guard let recorded = steps.first else {
+            output.yield("done \"\"")
+            return stream
+        }
+        let now = view()
+        if recorded.needsApp, let app = recorded.bundleID, app != now.snapshot.bundleID {
+            output.yield("open \(PlanLine.quote(recorded.appName))")
+            return stream
+        }
+        if let step = recorded.step(in: now), let line = PlanLine.line(for: step) {
+            steps.removeFirst()
+            misses = 0
+            output.yield(line)
+            return stream
+        }
+        // A page may still be loading.
+        misses += 1
+        if misses <= 3 {
+            output.yield("wait 2")
+            return stream
+        }
+        if next != nil {
+            hasHandedOver = true
+            output.yield("note \(PlanLine.quote("the recorded steps no longer fit from “\(recorded.label)” on"))")
+        } else {
+            output.yield("fail \(PlanLine.quote("“\(recorded.label)” isn't there any more"))")
+        }
+        return stream
+    }
+
+    private var misses = 0
+}
+
+nonisolated extension PlanLine {
+    static func quote(_ text: String) -> String {
+        "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: "\\t") + "\""
+    }
+
+    /// A step written the way a model would.
+    static func line(for step: AgentStep) -> String? {
+        func target(_ target: AgentTarget) -> String {
+            switch target {
+            case .element(let number): "\(number)"
+            case .named(let name): quote(name)
+            case .spot(let x, let y): "@ \(x) \(y)"
+            }
+        }
+        switch step {
+        case .click(let about, let kind): return "\(kind == .single ? "click" : kind.rawValue) \(target(about))"
+        case .set(let number, let isOn): return "set \(number) \(isOn ? "on" : "off")"
+        case .type(let text, let into): return "type \(into.map { "\($0) " } ?? "")\(quote(text))"
+        case .press(let key, let times):
+            let names: [KeyModifier: String] = [.command: "cmd", .option: "alt", .control: "ctrl", .shift: "shift"]
+            let modifiers = KeyModifier.allCases.filter(key.modifiers.contains).compactMap { names[$0] }
+            return "press \((modifiers + [key.key]).joined(separator: "+"))" + (times > 1 ? " \(times)x" : "")
+        case .scroll(let direction, let over): return "scroll \(direction.rawValue)" + (over.map { " \($0)" } ?? "")
+        case .drag(let from, let to): return "drag \(from) \(to)"
+        case .open(let what): return "open \(quote(what))"
+        case .menu(let path): return "menu \(quote(path.joined(separator: " > ")))"
+        case .wait(let seconds): return "wait \(seconds)"
+        case .look: return "look"
+        case .say(let text): return "say \(quote(text))"
+        case .note(let text): return "note \(quote(text))"
+        case .ask(let text): return "ask \(quote(text))"
+        case .show(let number, let text): return "show \(number) \(quote(text))"
+        case .answer(let text): return "answer \(quote(text))"
+        case .done(let text): return "done \(quote(text))"
+        case .fail(let text): return "fail \(quote(text))"
+        }
+    }
+}

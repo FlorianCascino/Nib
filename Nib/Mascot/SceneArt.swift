@@ -9,6 +9,8 @@ enum NibScene: String, Sendable, CaseIterable {
     case server
     /// Wearing headphones at a mic while Murmur records.
     case studio
+    /// At the wheel, eyes on the road, while Pilot listens or works.
+    case cockpit
     /// Asleep in bed.
     case bedroom
 }
@@ -67,6 +69,42 @@ enum SceneArt {
     ]
     static let moon = [".yy", "y..", "y..", ".yy"]
 
+    /// The windscreen, with a road that comes closer.
+    static let windscreen = [
+        [
+            ".kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.",
+            "k...................................sk",
+            "k.....s..............................k",
+            "k....................s...............k",
+            "k....................................k",
+            "k............................s.......k",
+            "k....................................k",
+        ],
+        [
+            ".kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.",
+            "k....s...............................k",
+            "k...................................sk",
+            "k...................s................k",
+            "k....................................k",
+            "k..............................s.....k",
+            "k....................................k",
+        ],
+    ]
+
+    static let dashboard = [
+        "KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK",
+        "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "kkgkykkkkkkkkkkkkkkkkkkkkkkkkkkclclckk",
+        "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkllclclkk",
+    ]
+    static let wheel = [
+        "..wwwwww..",
+        ".w......w.",
+        "w..wwww..w",
+        "ww.wyyw.ww",
+        ".wwwwwwww.",
+    ]
+
     /// How many prop frames a scene cycles through.
     static func propFrames(_ scene: NibScene) -> Int {
         switch scene {
@@ -100,6 +138,11 @@ enum SceneArt {
                 .stamping(mic, atX: 11, y: 12)
                 .stamping(soundBars(t), atX: 34, y: 10)
             if t == 0 { canvas = canvas.stamping(["rr", "rr"], atX: 3, y: 2) }
+        case .cockpit:
+            canvas = canvas.stamping(windscreen[t], atX: 5, y: 1)
+                .stamping(mascot.rows, atX: 16, y: 3)
+                .stamping(dashboard, atX: 5, y: 16)
+                .stamping(wheel, atX: t == 0 ? 19 : 20, y: 13)
         case .bedroom:
             canvas = canvas.stamping(moon, atX: 40, y: 1)
                 .stamping(mascot.rows, atX: 16, y: 3)

@@ -4,8 +4,8 @@ import Testing
 
 private let apps = ["Google Chrome", "Claude", "Microsoft Teams", "Microsoft Word", "Finder", "Slack", "Visual Studio Code"]
 
-private func parse(_ text: String) -> [VoiceCommand]? { CommandParser(apps: apps).parse(text) }
-private func one(_ text: String) -> VoiceCommand? {
+private func parse(_ text: String) -> [PilotCommand]? { CommandParser(apps: apps).parse(text) }
+private func one(_ text: String) -> PilotCommand? {
     let commands = parse(text)
     return commands?.count == 1 ? commands?.first : nil
 }
@@ -176,7 +176,7 @@ private func one(_ text: String) -> VoiceCommand? {
     @Test func survivesSaving() throws {
         let command = try #require(one("over tien minuten klik op het vinkje bij rapport in Chrome"))
         let data = try JSONEncoder().encode(command)
-        #expect(try JSONDecoder().decode(VoiceCommand.self, from: data) == command)
+        #expect(try JSONDecoder().decode(PilotCommand.self, from: data) == command)
     }
 
     @Test func appNames() {
@@ -187,7 +187,7 @@ private func one(_ text: String) -> VoiceCommand? {
     }
 }
 
-private extension VoiceCommand {
+private extension PilotCommand {
     func isStandingOrder(topic: String, app: String?, every: Bool) -> Bool {
         self == .standingOrder(StandingOrder(topic: topic, app: app, everyTime: every))
     }

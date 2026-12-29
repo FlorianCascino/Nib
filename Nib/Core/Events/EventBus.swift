@@ -57,12 +57,16 @@ enum AppEvent: Equatable, Sendable {
     /// You removed a notification, or opened the app it came from, at the notch.
     case noticeRemoved(id: UUID)
     case noticeOpened(id: UUID)
-    /// What the Voice section hears or does right now, shown under the notch. Nil ends it.
-    case voice(VoiceLine?)
+    /// What the Pilot section hears or does right now, shown under the notch. Nil ends it.
+    case pilot(PilotLine?)
+    /// Nib is out on the screen, so the notch shows no second one.
+    case mascotAway(Bool)
+    /// Nib's panel opened or closed, with Nib in it.
+    case panelShown(Bool)
 }
 
 /// One line under the notch while you talk to Nib.
-struct VoiceLine: Equatable, Sendable {
+struct PilotLine: Equatable, Sendable {
     var text: String
     var detail: String?
     var tone: StatusTone

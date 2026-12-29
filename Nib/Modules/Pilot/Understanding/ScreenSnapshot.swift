@@ -17,6 +17,13 @@ nonisolated struct ScreenElement: Equatable, Sendable, Identifiable {
     var canPress = false
     /// First element after everything inside this one.
     var end: Int = 0
+    /// What is in a field, or chosen in a pop-up. Never of a password field.
+    var value: String?
+    var isFocused = false
+    /// A password field: never read, never typed in.
+    var isSecure = false
+    /// A dialog, sheet or alert: what is in it comes first.
+    var isDialog = false
 
     var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
 }
@@ -27,11 +34,30 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
     var appName = ""
     var bundleID: String?
     var pid: Int32 = 0
+    var windowTitle = ""
+    /// The address of the page in front, in a browser.
+    var address: String?
     var elements: [ScreenElement] = []
     /// False when reading stopped at the time or size limit.
     var isComplete = true
+    /// False when the app gave no answer: it is still starting, or busy.
+    var isAnswering = true
+    /// False for an app that only has its menus.
+    var hasWindow = true
 
     var actionable: [ScreenElement] { elements.filter { $0.kind.isActionable && !$0.frame.isEmpty } }
+
+    /// Whether a list made of this screen still holds for `now`: the same things to press in
+    /// the same order, whatever they contain. A key of a calculator that turns from "AC"
+    /// into "C" doesn't matter; a question on top does.
+    func hasSameControls(as now: ScreenSnapshot) -> Bool {
+        guard pid == now.pid, appName == now.appName, windowTitle == now.windowTitle, address == now.address, now.isAnswering, isComplete, now.isComplete,
+              elements.count(where: \.isDialog) == now.elements.count(where: \.isDialog) else { return false }
+        let old = actionable, new = now.actionable
+        guard !old.isEmpty, old.count == new.count else { return false }
+        let renamed = zip(old, new).count { $0.label != $1.label }
+        return zip(old, new).allSatisfy { $0.kind == $1.kind } && renamed <= min(2, old.count / 8)
+    }
 
     /// Names worth telling the speech recogniser about, so it hears "Approve" and not "a proof".
     func vocabulary(limit: Int = 100) -> [String] {
@@ -44,6 +70,21 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
             if result.count == limit { break }
         }
         return result
+    }
+
+    /// The sentences on the screen, without buttons and menus: what there was to read.
+    func gist(limit: Int) -> String {
+        var lines: [String] = []
+        var length = 0
+        var seen: Set<String> = []
+        for element in elements where element.kind == .text && element.label.count > 14 && !element.frame.isEmpty {
+            guard !ScreenTable.givesOrders(element.label), seen.insert(element.label).inserted else { continue }
+            let line = String(element.label.prefix(300))
+            guard length + line.count <= limit else { break }
+            lines.append(line)
+            length += line.count
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// All text inside an element, up to `limit` characters. Nil when there is more.

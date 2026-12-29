@@ -62,7 +62,7 @@ struct NotchView: View {
 // MARK: - Closed
 
 /// Left wing: Nib peeks out from behind the notch with a small sign of what he's doing
-/// (sound bars while recording, a server with blinking lights while a model is loaded,
+/// (sound bars while recording, a pointer while Pilot works, a server with blinking lights while a model is loaded,
 /// "!" when something needs you), in that status's colour. Right wing: the other dots,
 /// tucked against the notch.
 private struct ClosedNotchContent: View {
@@ -76,7 +76,7 @@ private struct ClosedNotchContent: View {
                 if let lead = controller.leadStatus {
                     HStack(spacing: 4) {
                         LeadGlyph(status: lead)
-                        SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette)
+                        if !controller.isMascotAway { SpriteView(frame: closedFrame, pixelSize: 1, palette: .silhouette) }
                     }
                     .padding(.trailing, 6)
                     .fixedSize()
@@ -140,6 +140,11 @@ private struct LeadGlyph: View {
                 }
             }
             .animation(.easeInOut(duration: 0.45), value: tick)
+        case .piloting?:
+            // A pointer with a spark: Nib is at the wheel. Nothing like Murmur's bars.
+            Image(systemName: tick % 2 == 0 ? "cursorarrow.rays" : "cursorarrow")
+                .font(.system(size: 11, weight: .semibold))
+                .contentTransition(.identity)
         case .serving?:
             VStack(spacing: 1.5) {
                 ForEach(0..<3, id: \.self) { index in
@@ -295,7 +300,7 @@ private struct PeekLine: View {
         }
         .lineLimit(1)
         // While you talk, the newest words stay in view.
-        .truncationMode(peek.isVoice ? .head : .tail)
+        .truncationMode(peek.isPilot ? .head : .tail)
         .padding(.horizontal, Spacing.m)
         .frame(height: NotchGeometry.peekLineHeight)
         .accessibilityElement(children: controller.isPeekHovered ? .contain : .combine)

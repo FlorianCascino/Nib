@@ -1,0 +1,125 @@
+import Foundation
+
+/// What Pilot keeps between starts: what was done, routines and things to remember. One
+/// file on this Mac that you can empty from the section. Text that was typed isn't in it.
+@MainActor
+@Observable
+final class PilotStore {
+    nonisolated struct Contents: Codable, Equatable, Sendable {
+        var entries: [PilotEntry] = []
+        var routines: [Routine] = []
+        var notes: [PilotNote] = []
+
+        init() {}
+
+        /// One list that can't be read doesn't take the others with it.
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            entries = (try? values.decode([PilotEntry].self, forKey: .entries)) ?? []
+            routines = (try? values.decode([Routine].self, forKey: .routines)) ?? []
+            notes = (try? values.decode([PilotNote].self, forKey: .notes)) ?? []
+        }
+    }
+
+    private(set) var contents = Contents()
+    @ObservationIgnored private let file: URL?
+    @ObservationIgnored private var saving: Task<Void, Never>?
+
+    nonisolated static let lifetime: TimeInterval = 30 * 86_400
+    nonisolated static let maximumEntries = 300
+
+    /// - Parameter file: nil keeps everything in memory, for tests.
+    init(file: URL? = Persistence.storeURL.deletingLastPathComponent().appending(path: "pilot.json")) {
+        self.file = file
+        guard let file, let data = try? Data(contentsOf: file) else { return }
+        if let read = try? JSONDecoder().decode(Contents.self, from: data) {
+            contents = read
+            contents.entries = Self.kept(read.entries, now: .now)
+        } else {
+            // Unreadable: put it aside rather than write over it.
+            try? FileManager.default.removeItem(at: file.appendingPathExtension("unreadable"))
+            try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unreadable"))
+        }
+    }
+
+    var entries: [PilotEntry] { contents.entries }
+    var routines: [Routine] { contents.routines }
+    var notes: [PilotNote] { contents.notes }
+
+    nonisolated static func kept(_ entries: [PilotEntry], now: Date) -> [PilotEntry] {
+        Array(entries.filter { now.timeIntervalSince($0.date) < lifetime }.prefix(maximumEntries))
+    }
+
+    func add(_ entry: PilotEntry) {
+        contents.entries.insert(entry, at: 0)
+        contents.entries = Self.kept(contents.entries, now: .now)
+        save()
+    }
+
+    func remove(entry id: UUID) { contents.entries.removeAll { $0.id == id }; save() }
+    func clearEntries() { contents.entries.removeAll(); save() }
+
+    /// A routine with the same name is replaced.
+    func keep(_ routine: Routine) {
+        contents.routines.removeAll { SpokenText.normalize($0.name) == SpokenText.normalize(routine.name) }
+        contents.routines.insert(routine, at: 0)
+        save()
+    }
+
+    func ran(_ id: UUID) {
+        guard let index = contents.routines.firstIndex(where: { $0.id == id }) else { return }
+        contents.routines[index].lastRun = .now
+        save()
+    }
+
+    func remove(routine id: UUID) { contents.routines.removeAll { $0.id == id }; save() }
+
+    func remember(_ text: String, app: String?) {
+        guard !contents.notes.contains(where: { $0.text == text && $0.app == app }) else { return }
+        contents.notes.insert(PilotNote(text: String(text.prefix(300)), app: app), at: 0)
+        save()
+    }
+
+    func remove(note id: UUID) { contents.notes.removeAll { $0.id == id }; save() }
+
+    /// What to tell a model about an app, and in general.
+    func notes(for app: String) -> [String] { contents.notes.filter { $0.app == app }.map(\.text) }
+    var generalNotes: [String] { contents.notes.filter { $0.app == nil }.map(\.text) }
+
+    /// Written a moment later and off the main thread, so a task never waits for the disk.
+    private func save() {
+        guard let file else { return }
+        saving?.cancel()
+        saving = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self else { return }
+            await Self.write(self.contents, to: file)
+        }
+    }
+
+    /// For when Nib quits.
+    func saveNow() {
+        guard let file, saving != nil else { return }
+        saving?.cancel()
+        saving = nil
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? JSONEncoder().encode(contents).write(to: file, options: [.atomic])
+    }
+
+    @concurrent
+    private static func write(_ contents: Contents, to file: URL) async {
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(contents) else { return }
+        try? data.write(to: file, options: [.atomic])
+        // Only for you, like your mail.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+}
+
+/// Something you asked Nib to remember, in general or for one app.
+nonisolated struct PilotNote: Identifiable, Codable, Equatable, Sendable {
+    var id = UUID()
+    var text: String
+    var app: String?
+    var date = Date.now
+}

@@ -20,6 +20,9 @@ nonisolated struct LlamaModel: Identifiable, Equatable, Sendable {
     /// What the loaded model takes now (weights, context, compute), when the router measured it.
     var effectiveMemory: Int64?
 
+    /// Whether it takes pictures; nil when the server doesn't tell.
+    var seesPictures: Bool?
+
     var isSleeping: Bool { status == "sleeping" }
     /// Loaded, loading or sleeping: it has a process.
     var isRunning: Bool { isLoaded || isLoading || isSleeping }
@@ -197,7 +200,8 @@ nonisolated enum LlamaServer {
                               path: entry["path"] as? String,
                               currentContext: contextArgument(arguments) ?? (entry["context_length"] as? NSNumber)?.intValue,
                               memory: LlamaMemoryProfile.parse(entry["memory"] as? [String: Any]),
-                              effectiveMemory: LlamaMemoryProfile.effectiveBytes(entry["memory"] as? [String: Any]))
+                              effectiveMemory: LlamaMemoryProfile.effectiveBytes(entry["memory"] as? [String: Any]),
+                              seesPictures: ((entry["architecture"] as? [String: Any])?["input_modalities"] as? [String])?.contains("image"))
         }
     }
 

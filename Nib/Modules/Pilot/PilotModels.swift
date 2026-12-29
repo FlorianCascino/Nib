@@ -1,12 +1,19 @@
 import Foundation
 
 /// Something you said and what came of it.
-nonisolated struct VoiceEntry: Identifiable, Equatable, Sendable {
-    let id = UUID()
+nonisolated struct PilotEntry: Identifiable, Codable, Equatable, Sendable {
+    var id = UUID()
     var date = Date.now
     var spoken: String
     var result: String
     var tone: StatusTone
+    /// For a task: what was done, step by step.
+    var steps: [StepRecord]?
+    var mode: PilotMode?
+    /// Seconds it took.
+    var duration: Double?
+    /// The model that did the thinking.
+    var engine: String?
 }
 
 /// A command for later: "klik om half vier op het vinkje".
@@ -14,7 +21,7 @@ nonisolated struct ScheduledCommand: Identifiable, Codable, Equatable, Sendable 
     var id = UUID()
     var date: Date
     var spoken: String
-    var commands: [VoiceCommand]
+    var commands: [PilotCommand]
     /// The app that was in front when you said it.
     var bundleID: String?
     var appName: String
@@ -37,19 +44,23 @@ nonisolated struct ActiveOrder: Identifiable, Codable, Equatable, Sendable {
     func isActive(at now: Date) -> Bool { usesLeft > 0 && now < until }
 }
 
-/// The Voice section's settings, in UserDefaults.
+/// The Pilot section's settings, in UserDefaults.
 @MainActor
 @Observable
-final class VoiceSettings {
+final class PilotSettings {
     enum Key {
-        static let language = "voice.language"
-        static let dictateKey = "voice.dictateKey"
-        static let commandKey = "voice.commandKey"
-        static let askFirst = "voice.askBeforeRisky"
-        static let tidy = "voice.tidyDictation"
-        static let thinker = "voice.textModel"
-        static let pointer = "voice.pointingModel"
-        static let lookAtScreen = "voice.readScreenPicture"
+        static let language = "pilot.language"
+        static let dictateKey = "pilot.dictateKey"
+        static let commandKey = "pilot.commandKey"
+        static let askFirst = "pilot.askBeforeRisky"
+        static let tidy = "pilot.tidyDictation"
+        static let thinker = "pilot.textModel"
+        static let pointer = "pilot.pointingModel"
+        static let lookAtScreen = "pilot.readScreenPicture"
+        static let mode = "pilot.mode"
+        static let speaks = "pilot.speaksAnswers"
+        static let microphone = "pilot.microphone"
+        static let companion = "pilot.companion"
     }
 
     static let languages: [(id: String, name: String)] = [
@@ -71,18 +82,48 @@ final class VoiceSettings {
     /// Read words off a picture of the window when an app names nothing itself.
     var lookAtScreen: Bool { didSet { defaults.set(lookAtScreen, forKey: Key.lookAtScreen) } }
 
+    /// What a task does unless you say otherwise.
+    var mode: PilotMode { didSet { defaults.set(mode.rawValue, forKey: Key.mode) } }
+    /// Read answers aloud with the voice of macOS.
+    var speaks: Bool { didSet { defaults.set(speaks, forKey: Key.speaks) } }
+    /// The microphone to listen with; empty is the one macOS uses.
+    var microphone: String { didSet { defaults.set(microphone, forKey: Key.microphone) } }
+    /// Nib flies along over the screen while it works.
+    var showsCompanion: Bool { didSet { defaults.set(showsCompanion, forKey: Key.companion) } }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard, preferredLanguages: [String] = Locale.preferredLanguages) {
         self.defaults = defaults
+        Self.moveOldSettings(in: defaults)
         language = defaults.string(forKey: Key.language) ?? Self.defaultLanguage(preferredLanguages)
         dictateKey = defaults.string(forKey: Key.dictateKey).flatMap(HoldKey.init) ?? .rightCommand
         commandKey = defaults.string(forKey: Key.commandKey).flatMap(HoldKey.init) ?? .rightOption
         askFirst = defaults.object(forKey: Key.askFirst) as? Bool ?? true
         tidy = defaults.bool(forKey: Key.tidy)
         thinker = LocalReasoner.Choice(stored: defaults.string(forKey: Key.thinker))
-        pointer = LocalReasoner.Choice(stored: defaults.string(forKey: Key.pointer) ?? "off")
+        pointer = LocalReasoner.Choice(stored: defaults.string(forKey: Key.pointer) ?? "automatic")
         lookAtScreen = defaults.object(forKey: Key.lookAtScreen) as? Bool ?? true
+        mode = defaults.string(forKey: Key.mode).flatMap(PilotMode.init) ?? .act
+        speaks = defaults.bool(forKey: Key.speaks)
+        microphone = defaults.string(forKey: Key.microphone) ?? ""
+        showsCompanion = defaults.object(forKey: Key.companion) as? Bool ?? true
+    }
+
+    /// Up to 0.12 this section was called Voice. Takes its settings along, once.
+    static func moveOldSettings(in defaults: UserDefaults) {
+        let marker = "pilot.movedFromVoice"
+        guard !defaults.bool(forKey: marker) else { return }
+        defaults.set(true, forKey: marker)
+        let names = ["language", "dictateKey", "commandKey", "askBeforeRisky", "tidyDictation", "textModel", "pointingModel", "readScreenPicture", "scheduled", "orders"]
+        for name in names {
+            guard let old = defaults.object(forKey: "voice.\(name)") else { continue }
+            if defaults.object(forKey: "pilot.\(name)") == nil { defaults.set(old, forKey: "pilot.\(name)") }
+            defaults.removeObject(forKey: "voice.\(name)")
+        }
+        let old = ModuleRegistry.enabledKey("voice"), new = ModuleRegistry.enabledKey("pilot")
+        if let isOn = defaults.object(forKey: old) as? Bool, defaults.object(forKey: new) == nil { defaults.set(isOn, forKey: new) }
+        defaults.removeObject(forKey: old)
     }
 
     var locale: Locale { Locale(identifier: language) }

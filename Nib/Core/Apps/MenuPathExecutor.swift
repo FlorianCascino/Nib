@@ -24,11 +24,20 @@ enum ShortcutActionError: LocalizedError, Equatable {
 }
 
 /// Presses menu items through the Accessibility API, and lists an app's menu items.
-enum MenuPathExecutor {
+nonisolated enum MenuPathExecutor {
+    @MainActor
     static func press(path: [String], in app: NSRunningApplication) throws {
+        try press(path: path, pid: app.processIdentifier)
+    }
+
+    /// The same, away from the main thread: a busy app may take its time to answer.
+    @concurrent
+    static func pressLater(path: [String], pid: pid_t) async throws { try press(path: path, pid: pid) }
+
+    private static func press(path: [String], pid: pid_t) throws {
         guard AXIsProcessTrusted() else { throw ShortcutActionError.accessibilityMissing }
         guard !path.isEmpty else { throw ShortcutActionError.emptyAction }
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let appElement = AXUIElementCreateApplication(pid)
         guard let menuBar = AX.element(AX.attribute(appElement, kAXMenuBarAttribute)) else {
             throw ShortcutActionError.noMenuBar
         }
@@ -43,15 +52,33 @@ enum MenuPathExecutor {
         if AX.bool(current, kAXEnabledAttribute) == false {
             throw ShortcutActionError.menuItemDisabled(leafTitle)
         }
-        guard AXUIElementPerformAction(current, kAXPressAction as CFString) == .success else {
-            throw ShortcutActionError.pressFailed(leafTitle)
+        switch AXUIElementPerformAction(current, kAXPressAction as CFString) {
+        // An item that opens a dialog often answers only when that is closed again.
+        case .success, .cannotComplete: return
+        default: throw ShortcutActionError.pressFailed(leafTitle)
         }
     }
 
     /// Every pressable leaf item, as title paths. Skips the Apple menu.
+    @MainActor
     static func allPaths(in app: NSRunningApplication, maxDepth: Int = 4, limit: Int = 3000) -> [[String]] {
+        allPaths(pid: app.processIdentifier, maxDepth: maxDepth, limit: limit)
+    }
+
+    /// The same, away from the main thread: Word has over a thousand menu items.
+    @concurrent
+    static func readPaths(pid: pid_t) async -> [[String]] { allPaths(pid: pid, maxDepth: 4, limit: 3000, skipsSystemMenus: true) }
+
+    /// Only the menu with this title, which is most often enough and many times quicker.
+    @concurrent
+    static func readPaths(pid: pid_t, menu title: String) async -> [[String]] { allPaths(pid: pid, maxDepth: 4, limit: 3000, skipsSystemMenus: true, only: title) }
+
+    /// macOS fills these itself, by asking other programs; reading them can hold up an app.
+    private static let systemMenus: Set<String> = ["services", "voorzieningen", "share", "deel", "delen"]
+
+    private static func allPaths(pid: pid_t, maxDepth: Int, limit: Int, skipsSystemMenus: Bool = false, only: String? = nil) -> [[String]] {
         guard AXIsProcessTrusted() else { return [] }
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let appElement = AXUIElementCreateApplication(pid)
         guard let menuBar = AX.element(AX.attribute(appElement, kAXMenuBarAttribute)) else { return [] }
         var results: [[String]] = []
 
@@ -61,6 +88,7 @@ enum MenuPathExecutor {
                 guard let title = AX.string(item, kAXTitleAttribute)?.trimmingCharacters(in: .whitespaces),
                       !title.isEmpty else { continue }
                 let path = prefix + [title]
+                if skipsSystemMenus, systemMenus.contains(normalize(title)) { continue }
                 let children = menuItems(of: item)
                 if children.isEmpty {
                     results.append(path)
@@ -72,6 +100,7 @@ enum MenuPathExecutor {
 
         for (index, topItem) in AX.children(menuBar).enumerated() where index > 0 {
             guard let title = AX.string(topItem, kAXTitleAttribute), !title.isEmpty else { continue }
+            if let only, !titlesMatch(title, only) { continue }
             walk(topItem, prefix: [title])
         }
         return results

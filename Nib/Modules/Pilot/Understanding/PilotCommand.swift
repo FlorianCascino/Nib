@@ -70,7 +70,7 @@ nonisolated struct StandingOrder: Equatable, Codable, Sendable {
 }
 
 /// One thing Nib can do for a spoken sentence.
-nonisolated indirect enum VoiceCommand: Equatable, Codable, Sendable {
+nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case click(SpokenTarget, ClickKind)
     case clickHere(ClickKind)
     case approve(topic: String?, app: String?)
@@ -87,8 +87,10 @@ nonisolated indirect enum VoiceCommand: Equatable, Codable, Sendable {
     case showGrid
     case pick(Int)
     case hide
-    case schedule(SpokenMoment, [VoiceCommand])
+    case schedule(SpokenMoment, [PilotCommand])
     case standingOrder(StandingOrder)
+    /// Something the rules don't cover, in the person's words: a model works it out.
+    case task(String)
     case yes
     case no
     case stopListening
