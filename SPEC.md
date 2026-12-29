@@ -700,13 +700,13 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 
 **Also in 0.15.0.** "Plak wat ik vanochtend uit Excel kopieerde"; the Server room shows how fast a model was the last time Pilot used it.
 
-**T93. More while you write (0.15.0).** Some ninety more everyday sentences were tried on the rules; what went to a model or did something else now works at once:
+**T93. More while you write (0.15.0).** Two more rounds of some eighty everyday sentences were tried on the rules; what went to a model or did something else now works at once:
 
 - **The app first**: "open Claude en plak de link en verstuur het", "plak de link in Claude", "kopieer dit en plak het in Slack". Nib waits until there is a text field to write in. In Mail and Notes a text starts with something new, so there it stays a task.
 - **Which link**: "de link die ik gekopieerd heb" without a verb, "plak de vorige link", "de laatste twee links", "alle links" (today's), "de link van Figma", "tussen haakjes".
 - **Other words** (`ReplacePhrase`): "vervang maandag door dinsdag" changes the last one before the cursor, "overal" all of them, "het laatste woord" and "de laatste zin" that piece. "Vijf" finds "5" too, and a capital stays a capital. The cursor goes back to where it was. A word that isn't there is said, not guessed.
-- **Small things**: "alles in hoofdletters", "maak de laatste zin vet", "sla een regel over", "laatste zin mag weg", "kopieer mijn prompt", "klaar, versturen".
-- **With a model** (`WritingTarget`): "herschrijf de laatste zin" changes only that sentence; "maak mijn prompt duidelijker" and "haal de spelfouten eruit" change the message you are writing; "voeg toe dat het vrijdag klaar moet zijn" writes one sentence after what is there. Tried with Qwen3.5 4B on 14 requests: with an example in the instructions 13 were usable, without it the old text came back.
+- **Small things**: "alles in hoofdletters", "maak de laatste zin vet", "sla een regel over", "laatste zin mag weg", "haal de link weg", "kopieer mijn prompt", "klaar, versturen". "Wat heb ik gekopieerd?" shows it.
+- **With a model** (`WritingTarget`): "herschrijf de laatste zin" changes only that sentence; "maak mijn prompt duidelijker" and "haal de spelfouten eruit" change the message you are writing; "voeg toe dat het vrijdag klaar moet zijn" writes one sentence after what is there, also in one breath: "plak de link en zeg dat hij hem moet samenvatten". "Schrijf verder" and "maak deze zin af" go on where the text stops. In a document "maak dit korter" is about what Nib wrote there last. Tried with Qwen3.5 4B on 14 requests: with an example in the instructions 13 were usable, without it the old text came back.
 
 **Left out on purpose.** Cloud models; a picture with every step; always listening for "Hé Nib"; guessing ahead with a second model (was slower where others measured it on an M1 Max; first see what T78 shows).
 

@@ -85,6 +85,17 @@ nonisolated enum TextParts {
         return []
     }
 
+    /// The last link before the cursor, or else the first one after it.
+    static func link(near cursor: Int, in text: String) -> Range<Int>? {
+        var found: [Range<Int>] = []
+        for piece in text.split(whereSeparator: \.isWhitespace) {
+            let clean = String(piece).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?()\"“”"))
+            guard let link = CopiedText.link(in: clean), let place = piece.range(of: link) else { continue }
+            found.append(place.lowerBound.utf16Offset(in: text)..<place.upperBound.utf16Offset(in: text))
+        }
+        return found.last { $0.lowerBound < cursor } ?? found.first
+    }
+
     private static func isPartOfWord(_ character: Character) -> Bool { character.isLetter || character.isNumber }
 
     private static func spellings(of said: String) -> [String] {

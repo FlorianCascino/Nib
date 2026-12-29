@@ -55,6 +55,9 @@ nonisolated enum DirectPhrase {
             return .nib(has("stop", "beeindig", "end", "klaar") ? .stopRecording : .record)
         }
 
+        if ["wat heb ik gekopieerd", "wat heb ik net gekopieerd", "wat heb ik als laatste gekopieerd", "wat staat er op mijn klembord", "wat staat er op het klembord", "wat zit er op mijn klembord", "laat zien wat ik gekopieerd heb", "laat mijn klembord zien", "toon mijn klembord", "toon klembord",
+            "what did i copy", "what is on my clipboard", "whats on my clipboard", "show my clipboard", "show me what i copied"].contains(joined) { return .nib(.copied) }
+
         // Clipboard: what isn't there any more. The rest is in WritingPhrase.
         if let first = words.first, ["plak", "paste"].contains(first), words.count > 1 {
             if only("plak", "paste", "vorige", "previous", "item", "ding", "tekst", "text", "one", "thing", "eerdere", "ervoor", "before"), has("vorige", "previous", "eerdere", "ervoor", "before") { return .nib(.paste(1)) }

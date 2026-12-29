@@ -27,6 +27,8 @@ nonisolated enum TextEdit: Equatable, Codable, Sendable {
     case wrap(String, String)
     /// What is selected, or else what was dictated last.
     case deleteLast
+    /// "Haal de link weg"
+    case removeLink
     /// "Vervang maandag door dinsdag": the last one before the cursor, or all of them.
     case replace(String, with: String, isAll: Bool)
     /// "Vervang de laatste zin door …"; nil is what is selected.
@@ -84,7 +86,7 @@ nonisolated enum WritingPhrase {
     /// Words that say nothing about what is meant.
     private static let small: Set<String> = [
         "de", "het", "een", "the", "a", "an", "mijn", "mn", "my", "dit", "deze", "die", "dat", "this", "that", "van", "of", "nu", "now", "maar", "eens", "even", "eventjes", "ff", "effe", "effen", "ook", "nog", "wel", "gewoon", "just",
-        "ik", "i", "ive", "heb", "had", "have", "net", "zojuist", "daarnet", "zonet", "please", "graag", "alsjeblieft", "nib", "wil", "want", "to", "er", "daar", "there", "it", "hem", "m", "em", "t", "je", "you", "me", "mij", "voor", "for", "me", "kun", "kan", "can",
+        "ik", "i", "ive", "heb", "had", "have", "net", "zojuist", "daarnet", "zonet", "please", "graag", "alsjeblieft", "nib", "wil", "want", "to", "er", "daar", "there", "it", "hem", "m", "em", "t", "je", "you", "me", "mij", "voor", "for", "me", "kun", "kan", "can", "kunnen", "mag", "zou", "could", "would",
     ]
     private static let copied: Set<String> = ["gekopieerd", "gekopieerde", "gekopieert", "kopieerde", "kopieer", "copied", "copy", "klembord", "clipboard", "gecopieerd", "gecopieerde", "copieerde"]
     static let kinds: [String: CopiedKind] = [
@@ -94,11 +96,11 @@ nonisolated enum WritingPhrase {
         "bestand": .file, "file": .file, "bestandje": .file,
     ]
     /// The recogniser mishears a short word at the start now and then.
-    private static let pasteVerbs: Set<String> = ["plak", "plakken", "plakt", "plakte", "geplakt", "paste", "insert"]
+    private static let pasteVerbs: Set<String> = ["plak", "plakken", "plakt", "plakte", "geplakt", "paste", "insert", "plaats", "plaatsen", "place"]
     private static let misheard: Set<String> = ["plek", "vlak", "blak", "plaque", "plack", "plag", "pak", "pakt", "klak", "past", "pace", "based"]
     private static let looseVerbs: Set<String> = ["zet", "voeg", "doe", "put", "add", "typ", "type", "drop", "stop", "gooi"]
     /// "De link die ik gekopieerd heb", "hier de link": the verb goes without saying.
-    private static let verbless: Set<String> = ["de", "het", "die", "dat", "mijn", "hier", "the", "my", "here", "gekopieerde", "copied", "gebruik", "use", "neem", "pak"]
+    private static let verbless: Set<String> = ["de", "het", "die", "dat", "mijn", "hier", "the", "my", "here", "gekopieerde", "copied", "gebruik", "use", "neem", "pak", "link", "linkje"]
     private static let places: Set<String> = ["hier", "here", "erin", "erbij", "neer", "in", "bij", "op", "on", "into", "toe", "tussen", "down", "at", "aan", "plek", "cursor", "place", "spot", "tekst", "text", "veld", "tekstveld", "vak", "field", "box", "prompt", "prom", "bericht", "message", "chat", "mail", "document", "erachter", "achter", "after"]
 
     private static func pasting(_ words: [String]) -> [PilotCommand]? {
@@ -117,9 +119,10 @@ nonisolated enum WritingPhrase {
         var signs: (String, String)?
         if take([["tussen", "haakjes"], ["in", "brackets"], ["between", "brackets"], ["in", "parentheses"]]) { signs = ("(", ")") }
         if take([["tussen", "aanhalingstekens"], ["in", "quotes"], ["between", "quotes"]]) { signs = ("“", "”") }
-        if take([["op", "een", "nieuwe", "regel"], ["op", "de", "volgende", "regel"], ["on", "a", "new", "line"], ["hier", "onder"], ["daar", "onder"], ["er", "onder"], ["eronder"], ["daaronder"], ["hieronder"], ["onder", "deze", "regel"], ["below"], ["underneath"]]) { before = [.edit(.newLine)] }
-        if take([["helemaal", "onderaan"], ["onderaan"], ["aan", "het", "einde"], ["aan", "het", "eind"], ["at", "the", "end"], ["at", "the", "bottom"]]) { before = [.edit(.go(.all, toEnd: true)), .edit(.newLine)] }
-        if take([["helemaal", "bovenaan"], ["bovenaan"], ["aan", "het", "begin"], ["at", "the", "top"], ["at", "the", "start"], ["at", "the", "beginning"]]) { before = [.edit(.go(.all, toEnd: false))]; after = [.edit(.newLine)] }
+        if take([["op", "een", "nieuwe", "regel"], ["op", "de", "volgende", "regel"], ["on", "a", "new", "line"], ["hier", "onder"], ["daar", "onder"], ["er", "onder"], ["eronder"], ["daaronder"], ["hieronder"], ["onder", "deze", "regel"], ["onder", "de", "laatste", "zin"], ["below"], ["underneath"]]) { before = [.edit(.newLine)] }
+        if take([["helemaal", "onderaan"], ["onderaan"], ["onder", "de", "tekst"], ["onder", "mijn", "tekst"], ["onder", "de", "prompt"], ["onder", "mijn", "prompt"], ["onder", "het", "bericht"], ["onder", "mijn", "bericht"], ["aan", "het", "einde"], ["aan", "het", "eind"], ["at", "the", "end"], ["at", "the", "bottom"]]) { before = [.edit(.go(.all, toEnd: true)), .edit(.newLine)] }
+        if take([["achter", "de", "laatste", "zin"], ["achter", "de", "tekst"], ["achter", "mijn", "tekst"], ["achter", "de", "prompt"], ["achter", "mijn", "prompt"], ["achteraan"], ["after", "the", "text"], ["after", "the", "last", "sentence"]]) { before = [.edit(.go(.all, toEnd: true))] }
+        if take([["helemaal", "bovenaan"], ["bovenaan"], ["boven", "de", "tekst"], ["boven", "mijn", "tekst"], ["boven", "de", "prompt"], ["aan", "het", "begin"], ["at", "the", "top"], ["at", "the", "start"], ["at", "the", "beginning"]]) { before = [.edit(.go(.all, toEnd: false))]; after = [.edit(.newLine)] }
         let isPlain = take([["zonder", "opmaak"], ["als", "platte", "tekst"], ["als", "gewone", "tekst"], ["platte", "tekst"], ["without", "formatting"], ["as", "plain", "text"], ["plain"]])
 
         let said = Set(rest)
@@ -138,15 +141,15 @@ nonisolated enum WritingPhrase {
                 if ["typ", "type"].contains(first), !isCopied, kind != .link { return nil }
                 isLoose = !isCopied && kind != .link
                 rest.removeFirst()
-            } else if verbless.contains(first), kind != nil, isCopied || (kind == .link && rest.count <= 3 && first != "gebruik" && first != "use") {
+            } else if verbless.contains(first), kind != nil || (isCopied && ["gebruik", "use", "neem", "pak"].contains(first)), isCopied || (kind == .link && rest.count <= (first == "neem" ? 4 : 3) && first != "gebruik" && first != "use") {
                 // "De link" alone may be one on the screen.
-                isLoose = !isCopied && !["hier", "here"].contains(first)
+                isLoose = !isCopied && !["hier", "here", "neem"].contains(first) && said.isDisjoint(with: ["erin", "erbij"])
                 rest.removeAll { ["gebruik", "use", "neem", "pak"].contains($0) }
             } else {
                 return nil
             }
         }
-        let known = small.union(copied).union(pasteVerbs).union(places).union(["wat", "what", "adres", "address", "e", "alles", "everything", "inhoud", "contents", "stuk", "stukje", "laatste", "last", "latest", "nieuwste", "newest", "huidige", "current", "eerder", "earlier", "straks", "item", "ding", "thing"])
+        let known = small.union(copied).union(pasteVerbs).union(places).union(["wat", "what", "adres", "address", "e", "alles", "everything", "inhoud", "contents", "stuk", "stukje", "laatste", "last", "latest", "nieuwste", "newest", "huidige", "current", "eerder", "earlier", "straks", "item", "ding", "thing", "staat", "zit", "is", "whats", "keer", "weer", "opnieuw", "again", "once", "more", "over"])
         let left = rest.filter { !known.contains($0) && kinds[$0] == nil }
         if let signs {
             before.append(.type(signs.0))
@@ -261,6 +264,8 @@ nonisolated enum WritingPhrase {
         }
         let joined = words.joined(separator: " ")
         if lastWords.contains(joined) { return [.edit(.deleteLast)] }
+        // "Haal de link weg": out of the text you are writing, or else it is a task.
+        if let way = words.first, ["haal", "verwijder", "wis", "schrap", "delete", "remove"].contains(way), words.contains(where: { ["link", "linkje", "url"].contains($0) }), words.dropFirst().allSatisfy({ ["de", "die", "het", "dat", "laatste", "the", "that", "last", "link", "linkje", "url", "weg", "eruit", "uit", "tekst", "mijn", "prompt", "bericht", "weer", "maar"].contains($0) }) { return [.edit(.removeLink)] }
         if ["maak het veld leeg", "maak dit veld leeg", "maak het vak leeg", "maak leeg", "leeg het veld", "clear the field", "begin opnieuw met schrijven"].contains(joined) { return [.edit(.part(.delete, .all, 1))] }
         guard let first = words.first, let way = ways[first] else { return nil }
         // "Was" only sounds like "wis" in front of a piece of text.
@@ -380,6 +385,9 @@ nonisolated enum WritingPhrase {
         default: return nil
         }
     }
+
+    /// "Typ dubbele punt" is the sign, not the words.
+    static func sign(_ name: String) -> String? { signs[SpokenText.words(name).joined(separator: " ")] }
 
     private static let signs: [String: String] = {
         var table: [String: String] = [:]

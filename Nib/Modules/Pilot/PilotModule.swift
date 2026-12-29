@@ -686,7 +686,8 @@ final class PilotModule: AssistantModule {
         if lines.count == 1, mode == .act, !live.isRunning {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(250))
-                self?.understand(first.text, reading: nil)
+                // The whole sentence: "op de achtergrond" and "laat zien" say how.
+                self?.understand(text.trimmingCharacters(in: .whitespacesAndNewlines), reading: nil)
             }
             return
         }

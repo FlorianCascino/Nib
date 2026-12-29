@@ -15,6 +15,11 @@ nonisolated enum PilotRoute: Equatable, Sendable {
             self = .phrase(phrase)
             return
         }
+        // "Laat zien wat ik gekopieerd heb" isn't about being shown how.
+        if case .nib(.copied)? = DirectPhrase.parse(CommandParser.withoutPoliteness(SpokenText.words(text))) {
+            self = .commands([.nib(.copied)])
+            return
+        }
         // Showing and rehearsing are for tasks: a rule would just do it.
         let request = TaskRequest(sentence: text, mode: mode)
         if mode == .act, request.mode == .act, !request.isInBackground, let commands = parser.parse(text) {

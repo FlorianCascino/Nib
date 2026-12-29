@@ -161,6 +161,14 @@ extension PilotRunner {
         return pasted(name)
     }
 
+    /// Several things you copied. They aren't one copy themselves, so the clipboard goes back
+    /// to what it was.
+    func putTogether(_ text: String, app: NSRunningApplication?) async -> Outcome {
+        let kept = context.paste.keep()
+        let count = text.split(separator: "\n").count
+        return await place(text, in: app ?? frontApp(), kept: kept, done: count > 1 ? say("\(count) regels geplakt", "Pasted \(count) lines") : say("Geplakt: \(Self.short(text))", "Pasted: \(Self.short(text))"))
+    }
+
     /// "Kijk naar" + a link: with a space in between.
     private func spaceBefore(_ name: String) async {
         if CopiedText.isLink(name), spaced(name) != name { await input.type(" ") }
@@ -209,16 +217,19 @@ extension PilotRunner {
 
         let (link, copied) = copiedPart(for: ClipboardMention(request))
         let target = WritingTarget(request)
-        var selected = target == .adding ? nil : ScreenReader.selectedText()
+        var selected = target.comesAfter ? nil : ScreenReader.selectedText()
         // White space around a sentence stays where it is.
         var tail = ""
         var before: String?
         switch target {
         case .new: break
-        case .adding:
+        case .adding, .goingOn:
             // Over a selection it would take its place.
             if WritingField.focused()?.selectedText != nil { _ = await input.press(KeyPress(key: "right")) }
             before = WritingField.focused()?.before(2000)
+            if target == .goingOn, before?.contains(where: \.isLetter) != true {
+                return .failed(say("Nib ziet geen tekst voor de cursor om mee verder te gaan", "Nib sees no text in front of the cursor to go on with"))
+            }
         case .part(let part, let count):
             if selected == nil {
                 guard let field = WritingField.focused(), field.isText, !field.isPlaceholder else { return .failed(Self.nothingSelected) }
@@ -233,6 +244,8 @@ extension PilotRunner {
             if selected == nil { selected = await copiedSelection() }
             // Nothing selected in the message or prompt you are writing: all of it.
             if selected == nil { selected = await wholeField(of: app) }
+            // In a document: what Nib wrote there last.
+            if selected == nil { selected = await lastWritten() }
             if selected == nil {
                 giveBack()
                 return .failed(Self.nothingSelected)
@@ -241,11 +254,8 @@ extension PilotRunner {
 
         var order = PromptRequest.order(request, link: link)
         if selected != nil, let copied { order += "\nThe copied text that the request is about:\n<text>\n\(copied)\n</text>" }
-        var guidance = [PromptRequest.guidance(for: request), style()].compactMap(\.self)
-        if target == .adding {
-            order = WritingTarget.addingOrder(order, after: before)
-            guidance.append(WritingTarget.addingGuidance(for: request))
-        }
+        if target.comesAfter { order = WritingTarget.addingOrder(order, after: before) }
+        let guidance = [target.comesAfter ? nil : PromptRequest.guidance(for: request), style(), target.guidance(for: request)].compactMap(\.self)
         onProgress?("Writing on this Mac…", .busy)
         do {
             var result = PromptRequest.withoutPreamble(try await reasoner.write(order, text: selected ?? copied, with: settings.thinker, guidance: guidance.joined(separator: "\n")))
@@ -254,7 +264,7 @@ extension PilotRunner {
                 return .failed("Stopped")
             }
             if let link { result = ClipboardMention.text(result, with: link) }
-            if target == .adding {
+            if target.comesAfter {
                 result = WritingTarget.onlyNew(result, after: before)
                 if let field = WritingField.focused(), let text = field.text, let cursor = field.selection?.lowerBound, let range = TextParts.range(.sentence, at: cursor, in: text) {
                     let last = TextParts.text(range, of: text)
@@ -262,7 +272,7 @@ extension PilotRunner {
                 }
             }
             let done = selected == nil ? say("Geschreven", "Written") : say("Aangepast. ⌘Z haalt de oude tekst terug", "Changed. ⌘Z brings the old text back")
-            return await place(target == .adding && selected == nil ? spaced(result) : result + tail, in: app, kept: kept, done: done)
+            return await place(target.comesAfter && selected == nil ? spaced(result) : result + tail, in: app, kept: kept, done: done)
         } catch {
             giveBack()
             return .failed(error.localizedDescription)
@@ -312,6 +322,26 @@ extension PilotRunner {
         return text
     }
 
+    /// Selects and gives what Nib wrote or typed last, when it still stands before the cursor.
+    private func lastWritten() async -> String? {
+        guard let last = lastTyped, last.text.count > 15, !CopiedText.isLink(last.text), last.pid == frontApp()?.processIdentifier, Date.now.timeIntervalSince(last.at) < 900,
+              let field = WritingField.focused(), field.isText, let text = field.text, let cursor = field.selection?.lowerBound else { return nil }
+        let length = last.text.utf16.count
+        guard cursor >= length, cursor <= text.utf16.count, TextParts.text((cursor - length)..<cursor, of: text) == last.text, await field.select((cursor - length)..<cursor, expecting: last.text) else { return nil }
+        return last.text
+    }
+
+    /// Takes the last link before the cursor out of the text.
+    private func removeLink(_ field: WritingField?) async -> Outcome {
+        guard let field, field.isText, let text = field.text, let cursor = field.selection?.lowerBound, let range = TextParts.link(near: cursor, in: text) else { return .failed(Self.notWriting) }
+        let link = TextParts.text(range, of: text)
+        // The space in front goes along.
+        let start = range.lowerBound > 0 && TextParts.text((range.lowerBound - 1)..<range.lowerBound, of: text) == " " ? range.lowerBound - 1 : range.lowerBound
+        guard await delete(start..<range.upperBound, TextParts.text(start..<range.upperBound, of: text), field) else { return .failed(Self.nothingSelected) }
+        if cursor >= range.upperBound { field.place(cursor - (range.upperBound - start)) }
+        return .done(say("Weggehaald: \(Self.short(link))", "Taken away: \(Self.short(link))"))
+    }
+
     // MARK: Small changes
 
     func edit(_ edit: TextEdit, app: NSRunningApplication?) async -> Outcome {
@@ -342,6 +372,8 @@ extension PilotRunner {
             return await place(open + selected + close, in: app ?? frontApp(), kept: kept, done: say("Gedaan", "Done"))
         case .deleteLast:
             return await deleteLast(field)
+        case .removeLink:
+            return await removeLink(field)
         case .part(let way, let part, let count):
             return await change(way, part, count, field)
         case .replace(let old, let new, let isAll):

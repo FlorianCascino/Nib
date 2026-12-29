@@ -36,11 +36,32 @@ final class QuickAskController: NSObject, NSWindowDelegate {
         panel.setFrameOrigin(NSPoint(x: room.midX - Self.size.width / 2, y: room.minY + room.height * 0.68 - Self.size.height / 2))
         self.panel = panel
         panel.makeKeyAndOrderFront(nil)
+        giveKeyboard(to: panel)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53, let self, event.window === self.panel else { return event }
             self.hide()
             return nil
         }
+    }
+
+    /// The field asks for the keyboard as it appears, but that can be before this window has
+    /// it. Once more when it does, or what you type goes nowhere.
+    private func giveKeyboard(to panel: KeyPanel) {
+        Task { [weak self, weak panel] in
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard let self, let panel, self.panel === panel, let content = panel.contentView else { return }
+                if panel.firstResponder is NSText { return }
+                if !panel.isKeyWindow { panel.makeKey() }
+                if let field = Self.field(in: content) { panel.makeFirstResponder(field) }
+            }
+        }
+    }
+
+    private static func field(in view: NSView) -> NSView? {
+        if view is NSTextField || view is NSTextView, view.acceptsFirstResponder { return view }
+        for part in view.subviews { if let found = field(in: part) { return found } }
+        return nil
     }
 
     func hide() {
@@ -74,6 +95,7 @@ private struct QuickAskView: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
         .onAppear { mode = module.settings.mode }
     }
 

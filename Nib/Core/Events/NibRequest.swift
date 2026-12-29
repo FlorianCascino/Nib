@@ -19,6 +19,8 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
     /// The latest links (or other texts) together, each on its own line, in the order they
     /// were copied. `skip` leaves out the newest ones; `count` 0 is all of today's.
     case pasteSeveral(CopiedKind?, skip: Int, count: Int)
+    /// What was copied last, to look at.
+    case copied
     /// What came in and is still there.
     case alerts
     /// The app or page of the newest alert, or of the one that has these words.
@@ -30,7 +32,7 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
     case actionPoints
 
     /// The reply is something to read.
-    var isQuestion: Bool { self == .alerts || self == .decisions || self == .actionPoints }
+    var isQuestion: Bool { self == .copied || self == .alerts || self == .decisions || self == .actionPoints }
 
     /// Whether all of these words, as they were understood, are somewhere in the text.
     static func names(_ words: [String], _ parts: String?...) -> Bool {
@@ -44,7 +46,7 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
         case .focus, .rest, .pauseTimer, .resumeTimer, .stopTimer: "Focus"
         case .stayAwake, .letSleep: "Awake"
         case .record, .stopRecording, .actionPoints: "Murmur"
-        case .paste, .pasteAbout, .pasteSeveral: "Clipboard"
+        case .paste, .pasteAbout, .pasteSeveral, .copied: "Clipboard"
         case .alerts, .openAlert: "Alerts"
         case .decisions, .decide: "Project Office"
         }

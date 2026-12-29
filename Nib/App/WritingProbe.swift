@@ -122,6 +122,17 @@ enum WritingProbe {
             await say("plak de link tussen haakjes")
             check("\(place) between brackets", "Zie hier (https://example.com/twee)")
 
+            await say("haal de link weg")
+            out("\(field().contains("http") ? "FAIL" : "OK  ") \(place) link taken out: \(field())")
+            await empty()
+            await copy(link)
+            await say("plak de link en zeg dat hij hem moet samenvatten")
+            check("\(place) paste and say", "\(link) Vat hem samen.")
+            await empty()
+            await runner.input.type("Door de regen")
+            await say("schrijf verder")
+            check("\(place) going on", "Door de regen gaat het niet door.")
+
             await empty()
             await copy(link)
             await say("Schrijf een prompt die de link die ik gekopieerd heb samenvat")
@@ -138,7 +149,7 @@ enum WritingProbe {
             let open = Process()
             open.executableURL = URL(filePath: "/usr/bin/open")
             open.arguments = arguments
-            try? open.run()
+            if app != "Electron" { try? open.run() } // started by the script
             try? await Task.sleep(for: .seconds(app == "TextEdit" ? 4 : 9))
             for turn in 0..<20 where runner.frontApp()?.localizedName != app || (app == "TextEdit" && WritingField.focused() == nil) {
                 if runner.frontApp()?.localizedName == app, app == "TextEdit" {
@@ -150,7 +161,7 @@ enum WritingProbe {
                 try? await Task.sleep(for: .seconds(3))
             }
             if app != "TextEdit" {
-                for name in ["Bericht", "Opsteller"] {
+                for name in app == "Electron" ? ["Prompt"] : ["Bericht", "Opsteller"] {
                     await say("klik op het veld \(name)")
                     await round("\(app) \(name)")
                     await runner.input.type("Dit moet weg")
@@ -257,6 +268,7 @@ enum WritingProbe {
         quick.toggle()
         try? await Task.sleep(for: .seconds(1))
         result(front() == "Safari", "quick field leaves the app in front", front())
+        for window in NSApp.windows where window.isVisible && window is KeyPanel { out("   panel key \(window.isKeyWindow), responder \(window.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "-")") }
         await runner.input.type("open TextEdit")
         try? await Task.sleep(for: .milliseconds(500))
         picture("quick")

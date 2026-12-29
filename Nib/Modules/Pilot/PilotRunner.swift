@@ -192,8 +192,13 @@ final class PilotRunner {
     /// Until the app in front has a text field with the keyboard, at most six seconds, or two
     /// when it doesn't tell what has the keyboard.
     private func waitForField() async {
+        var asked: pid_t?
         for turn in 0..<60 {
             if isStopped { return }
+            if let front = frontApp(), front.processIdentifier != asked {
+                asked = front.processIdentifier
+                ScreenReader.wake(front)
+            }
             if let field = WritingField.focused() {
                 if field.isText { return }
             } else if turn >= 20 { return }
@@ -237,7 +242,10 @@ final class PilotRunner {
             let reply = NibReply(isDutch: isDutch)
             context.events.post(.asked(request, reply))
             // Something to paste goes the same way as the clipboard itself.
-            if let content = reply.content { return await put(content, named: content.plainText ?? "", app: app) }
+            if let content = reply.content {
+                if case .pasteSeveral = request, let text = content.plainText { return await putTogether(text, app: app) }
+                return await put(content, named: content.plainText ?? "", app: app)
+            }
             guard let text = reply.text else { return .failed("The \(request.section) section is off. Turn it on in Settings → Modules.") }
             if let action = reply.action {
                 return askFirst(text) {

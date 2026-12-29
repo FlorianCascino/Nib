@@ -101,6 +101,14 @@ nonisolated enum ScreenReader {
         return AXUIElementSetAttributeValue(app, name as CFString, kCFBooleanTrue) != .success
     }
 
+    /// The same for an app that was opened just now, so it tells what has the keyboard.
+    static func wake(_ app: NSRunningApplication) {
+        _ = patience
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.6)
+        _ = wake(element, bundleID: app.bundleIdentifier)
+    }
+
     private static func readOnce(_ app: AXUIElement, _ target: Target, budget: TimeInterval, limit: Int, wholePage: Bool = false) -> ScreenReading {
         var walker = Walker(deadline: ProcessInfo.processInfo.systemUptime + budget, limit: limit, wholePage: wholePage)
         walker.reading.isWholePage = wholePage

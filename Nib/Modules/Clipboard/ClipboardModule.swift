@@ -69,6 +69,16 @@ final class ClipboardModule: AssistantModule {
                 found = (item, content)
                 break
             }
+        case .copied:
+            func line(_ item: ClipItem) -> String {
+                let text = (item.pasteContent.plainText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+                return text.isEmpty ? (reply.isDutch ? "Een afbeelding" : "A picture") : text.count > 160 ? "\(text.prefix(159))…" : text
+            }
+            let items = store.allItems().prefix(3).map(line)
+            guard let latest = items.first else { return reply.answer("Er is nog niets gekopieerd", "Nothing was copied yet", isGood: false) }
+            let earlier = items.dropFirst().map { "• \($0)" }.joined(separator: "\n")
+            reply.answer(latest + (earlier.isEmpty ? "" : "\n\nDaarvoor:\n" + earlier), latest + (earlier.isEmpty ? "" : "\n\nBefore that:\n" + earlier))
+            return
         case .pasteSeveral(let kind, let skip, let count):
             var texts: [String] = []
             for item in store.allItems() {
