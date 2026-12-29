@@ -9,7 +9,6 @@ name: Build
 on:
   push:
     branches: [main, "claude/**"]
-    paths-ignore: ["scripts/**", ".github/workflows/office.yml"]
   workflow_dispatch:
 
 permissions:
