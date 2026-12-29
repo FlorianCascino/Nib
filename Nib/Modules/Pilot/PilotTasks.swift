@@ -119,6 +119,10 @@ final class PilotTasks {
             else if request.file != nil { unread = file.lastPathComponent }
         }
 
+        // "Vat samen wat ik gekopieerd heb", "stuur Anna de link die ik gekopieerd heb"
+        let copied = SafetyGate.isPrivate(runner.frontApp()?.bundleIdentifier) ? nil : Self.copied(for: request)
+        if document == nil, request.isQuestion, let copied { document = AgentDocument(name: "what was copied", text: copied) }
+
         let hands = MacHands(runner: runner, context: context, settings: settings, reasoner: reasoner)
         hands.onSay = { [weak self] text in self?.say(text) }
         hands.onPause = { [weak self] isPaused in
@@ -141,7 +145,7 @@ final class PilotTasks {
                 loop.context = AgentLoop.Context(appNotes: { [notes = store.notes] app in notes.filter { $0.app == app }.map(\.text) },
                                                  remembered: store.generalNotes, today: Self.today(),
                                                  selection: SafetyGate.isPrivate(runner.frontApp()?.bundleIdentifier) ? nil : ScreenReader.selectedText(),
-                                                 document: document, prepared: reading == nil ? nil : prepared)
+                                                 copied: document == nil ? copied : nil, document: document, prepared: reading == nil ? nil : prepared)
                 loop.onPhase = { [weak self] phase in
                     self?.live.phase = switch phase {
                     case .looking: .looking
@@ -170,6 +174,15 @@ final class PilotTasks {
         if runner.isStopped, case .failed = result { result = .stopped }
         if isFromMemory, routine != nil { live.engine = live.engine == "Routine" ? "the steps of last time" : live.engine }
         finish(request, result, recorded, routine: isFromMemory ? nil : routine, pace: pace)
+    }
+
+    /// The copied text, when the task speaks of it. A password manager marks what it copies;
+    /// that stays out.
+    private static func copied(for request: TaskRequest) -> String? {
+        let mention = ClipboardMention(request.text)
+        let board = NSPasteboard.general
+        guard mention != .none, board.types?.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) != true, let text = board.string(forType: .string) else { return nil }
+        return mention == .link ? CopiedText.link(in: text) : text
     }
 
     private func mind(for request: TaskRequest, routine: Routine?, hands: MacHands) async throws -> any AgentMind {

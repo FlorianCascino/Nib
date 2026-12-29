@@ -119,7 +119,7 @@ struct PilotPlanningTests {
         #expect(parser.parse("Keur het besluit over Solaria goed") == [.nib(.decide(approve: true, about: ["solaria"]))])
         #expect(parser.parse("Draai mijn opdracht Factuur") == [.shortcut("Factuur")])
         #expect(parser.parse("Plak het in het Engels") == [.pasteChanged("Plak het in het Engels")])
-        #expect(parser.parse("plak dit") == nil || parser.parse("plak dit") == [.press(KeyPress(key: "v", modifiers: [.command]), times: 1)])
+        #expect(parser.parse("plak dit") == [.paste(PasteOrder())])
         #expect(PilotPhrase("Draai de laatste taak terug") == .undoTask)
         #expect(PilotPhrase("undo the last task") == .undoTask)
         #expect(PilotPhrase("maak dat ongedaan") == nil)

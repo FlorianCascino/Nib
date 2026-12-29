@@ -141,7 +141,7 @@ nonisolated enum CommandLineTool {
 }
 
 /// Commands from the Shortcuts app.
-nonisolated enum ShortcutRunner {
+nonisolated enum ShortcutsApp {
     @concurrent
     static func names() async -> [String] {
         (CommandLineTool.run("/usr/bin/shortcuts", ["list"]) ?? "").split(separator: "\n").map(String.init)

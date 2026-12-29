@@ -104,6 +104,8 @@ final class AgentLoop {
         var remembered: [String] = []
         var today = ""
         var selection: String?
+        /// What is on the clipboard, when the task speaks of it.
+        var copied: String?
         var document: AgentDocument?
         /// The screen the model has already read while the person was talking.
         var prepared: Prepared?
@@ -185,7 +187,7 @@ final class AgentLoop {
         // A long text leaves less room for the screen, which matters less then.
         let document = context.document?.cut(to: mind.isCompact ? 3000 : max(mind.chatLimit * 6 / 10, 12_000))
         let screenLimit = document == nil ? mind.screenLimit : min(mind.screenLimit, 2500)
-        var seen = Self.numbers(in: [request.text, context.selection ?? "", document?.text ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
+        var seen = Self.numbers(in: [request.text, context.selection ?? "", context.copied ?? "", document?.text ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
 
         while !isStopped {
             guard looks < limits.turns, steps < limits.steps else { return .failed(inTheirLanguage("Dit duurde te veel stappen, dus ik ben gestopt", "This took too many steps, so I stopped")) }
@@ -221,7 +223,7 @@ final class AgentLoop {
 
             let turn = AgentPrompt.Turn(request: request, record: record, feedback: feedback, passage: passage, view: view,
                                         appNotes: context.appNotes(view.snapshot.appName), remembered: context.remembered,
-                                        openApps: hands.openApps, document: document, selection: context.selection, carried: carried, today: context.today)
+                                        openApps: hands.openApps, document: document, selection: context.selection, copied: context.copied, carried: carried, today: context.today)
             feedback = nil
             passage = nil
             prepare(turn, isSameApp: isSameApp)

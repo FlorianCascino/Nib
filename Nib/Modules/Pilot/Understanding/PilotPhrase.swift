@@ -53,6 +53,6 @@ nonisolated enum PilotPhrase: Equatable, Sendable {
         return clean.prefix(1).uppercased() + clean.dropFirst()
     }
 
-    private static let repeats: Set<String> = ["doe dat nog een keer", "doe dat nog eens", "nog een keer", "nog eens", "doe het nog een keer", "herhaal dat", "do that again", "again", "do it again", "repeat that"]
+    private static let repeats: Set<String> = ["doe dat nog een keer", "doe dat nog eens", "nog een keer", "nog eens", "doe het nog een keer", "herhaal dat", "opnieuw", "doe het opnieuw", "probeer het opnieuw", "probeer het nog eens", "try again", "do that again", "again", "do it again", "repeat that"]
     private static let asksNotes: Set<String> = ["wat heb je onthouden", "wat onthoud je", "what do you remember", "what did you remember"]
 }

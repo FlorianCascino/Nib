@@ -107,7 +107,7 @@ struct DirectPhraseTests {
         ("start a focus session for 50 minutes", .focus(minutes: 50)), ("Focus anderhalf uur", .focus(minutes: 90)), ("Stop de timer", .stopTimer), ("pauzeer de focustimer", .pauseTimer), ("hervat de timer", .resumeTimer),
         ("neem een pauze van 10 minuten", .rest(minutes: 10)), ("Houd mijn Mac wakker", .stayAwake(minutes: nil)), ("hou de mac twee uur wakker", .stayAwake(minutes: 120)), ("keep my mac awake for an hour", .stayAwake(minutes: 60)),
         ("houd mijn Mac niet meer wakker", .letSleep), ("start een opname", .record), ("Start een opname in Murmur", .record), ("stop de opname", .stopRecording), ("neem deze vergadering op", .record),
-        ("plak het vorige item", .paste(1)), ("plak het derde item", .paste(2)), ("Plak wat ik uit Excel kopieerde", .pasteAbout(["excel"])), ("plak wat ik net gekopieerd had", .paste(1)),
+        ("plak het vorige item", .paste(1)), ("plak het derde item", .paste(2)), ("Plak wat ik uit Excel kopieerde", .pasteAbout(["excel"], nil)),
     ])
     func sections(_ sentence: String, _ request: NibRequest) { #expect(parser.parse(sentence) == [.nib(request)], "\(sentence)") }
 

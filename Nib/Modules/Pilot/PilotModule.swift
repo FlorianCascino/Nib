@@ -41,6 +41,13 @@ final class PilotModule: AssistantModule {
     @ObservationIgnored private var subscription: EventSubscription?
     @ObservationIgnored private var reading: Task<ScreenReading, Never>?
     @ObservationIgnored private var talk: Task<Void, Never>?
+    /// What was dictated and what was asked in between, when the command key was held along.
+    @ObservationIgnored private var parts: [(isOrder: Bool, text: String)] = []
+    @ObservationIgnored private var cutting: Task<Void, Never>?
+    /// The command key is down while dictating.
+    @ObservationIgnored private var isOrdering = false
+    /// Words have come in since the key went down.
+    @ObservationIgnored private var hasHeard = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var lineTask: Task<Void, Never>?
     @ObservationIgnored private var silence: Task<Void, Never>?
@@ -75,6 +82,7 @@ final class PilotModule: AssistantModule {
         }
         keys.onOutput = { [weak self] output in self?.keyChanged(output) }
         keys.onEscape = { [weak self] in self?.escape() }
+        keys.keepsThroughClicks = { [weak self] in self.map { $0.hasHeard && ($0.mode == .commanding || $0.mode == .dictating) } ?? false }
         applyKeys()
         keys.start()
         waiting.onDue = { [weak self] command in await self?.runDue(command) }
@@ -132,12 +140,31 @@ final class PilotModule: AssistantModule {
         if !settings.showsCompanion { runner?.overlay.dropCompanion() }
     }
 
-    func applyKeys() { keys.keys = [settings.dictateKey, settings.commandKey] }
+    func applyKeys() {
+        var all: Set<HoldKey> = [settings.dictateKey, settings.commandKey]
+        if settings.commandKey == .rightOption { all.insert(.leftOption) }
+        keys.keys = all
+    }
 
     // MARK: Keys
 
     private func keyChanged(_ output: HoldKeyMachine.Output) {
+        let output = settings.leftOptionToo ? output.asRightOption : output
         switch output {
+        case .began(.leftOption):
+            pointAtRightKey()
+        case .ended(.leftOption), .cancelled(.leftOption):
+            break
+        case .joined(let key):
+            // Dictating, and now something to do in between.
+            guard mode == .dictating, isCommandKey(key), !isOrdering else { return }
+            cut(isOrder: false)
+            isOrdering = true
+            show("Say what to do, then let go of \(key.title)", tone: .live)
+        case .left(let key):
+            guard isOrdering, isCommandKey(key) else { return }
+            cut(isOrder: true)
+            isOrdering = false
         case .began(let key):
             guard mode != .handsFree else { return }
             begin(key == settings.commandKey ? .commanding : .dictating)
@@ -158,6 +185,27 @@ final class PilotModule: AssistantModule {
         case .wait:
             break
         }
+    }
+
+    /// Along with the dictation key either ⌥ will do: there it can't mean anything else.
+    private func isCommandKey(_ key: HoldKey) -> Bool { key == settings.commandKey || (key == .leftOption && settings.commandKey == .rightOption) }
+
+    /// Settles what was said with the keys as they were.
+    private func cut(isOrder: Bool) {
+        let before = cutting
+        cutting = Task { [weak self] in
+            await before?.value
+            guard let text = await self?.listener.cut(), !text.isEmpty, !Task.isCancelled else { return }
+            self?.parts.append((isOrder, text))
+        }
+    }
+
+    /// The left ⌥ was held: that isn't the one. Said a few times at most.
+    private func pointAtRightKey() {
+        let shown = UserDefaults.standard.integer(forKey: "pilot.leftOptionHints")
+        guard mode == .idle, !isWorking, !live.isRunning, shown < 4 else { return }
+        UserDefaults.standard.set(shown + 1, forKey: "pilot.leftOptionHints")
+        show(settings.speaksDutch ? "Houd de rechter ⌥ ingedrukt, naast de pijltjes. Of zet de linker aan in Settings → Pilot" : "Hold the right ⌥, next to the arrow keys. Or turn on the left one in Settings → Pilot", tone: .attention, for: .seconds(5))
     }
 
     /// Esc stops whatever Nib is doing; it still reaches the app you are in.
@@ -187,6 +235,10 @@ final class PilotModule: AssistantModule {
         self.mode = mode
         lastError = nil
         hasWarmed = false
+        hasHeard = false
+        isOrdering = false
+        parts = []
+        cutting = nil
         show("Listening…", tone: .live)
         prepareReading()
         talk = Task { [weak self] in
@@ -220,7 +272,7 @@ final class PilotModule: AssistantModule {
         guard mode != .idle else { return }
         let handsFree = mode == .handsFree
         do {
-            try await listener.start(locale: settings.locale, hints: mode == .dictating ? [] : Self.commandWords, handsFree: handsFree, microphone: settings.microphone) { [weak self] update in
+            try await listener.start(locale: settings.locale, hints: mode == .dictating ? (settings.ordersInDictation ? Self.writingWords : []) : Self.commandWords, handsFree: handsFree, microphone: settings.microphone) { [weak self] update in
                 self?.heard(update)
             }
         } catch is CancellationError {
@@ -236,6 +288,7 @@ final class PilotModule: AssistantModule {
         if update.isPhraseDone {
             phrase(update.text)
         } else if !update.text.isEmpty {
+            hasHeard = true
             if !isWorking, !live.isRunning { show(update.text, tone: .live) }
             if mode == .commanding { warmUp(for: update.text) }
         }
@@ -255,16 +308,25 @@ final class PilotModule: AssistantModule {
     private func finish() {
         let finished = mode
         let reading = reading
+        let cutting = cutting, wasOrdering = isOrdering
         mode = .idle
+        isOrdering = false
         Task { [weak self] in
             guard let self else { return }
+            await cutting?.value
             let text = await self.listener.finish()
+            if finished == .dictating, cutting != nil {
+                let all = self.parts + (text.isEmpty ? [] : [(wasOrdering, text)])
+                self.parts = []
+                self.dictated(all)
+                return
+            }
             guard !text.isEmpty else {
                 self.show(nil)
                 return
             }
             if finished == .dictating {
-                self.dictated(text)
+                self.dictated([(false, text)])
             } else {
                 self.understand(text, reading: await reading?.value)
             }
@@ -273,6 +335,10 @@ final class PilotModule: AssistantModule {
 
     private func cancelListening() {
         mode = .idle
+        isOrdering = false
+        cutting?.cancel()
+        cutting = nil
+        parts = []
         reading = nil
         Task { [listener] in await listener.cancel() }
         show(nil)
@@ -342,17 +408,40 @@ final class PilotModule: AssistantModule {
         return CommandParser(apps: running)
     }
 
-    private func dictated(_ text: String) {
+    /// Types what was dictated and does what was asked in between, in that order.
+    private func dictated(_ parts: [(isOrder: Bool, text: String)]) {
         guard let runner else { return }
+        var pieces: [DictationScript.Piece] = []
+        var last: String?
+        for (index, part) in parts.enumerated() {
+            if !part.isOrder {
+                pieces += settings.ordersInDictation ? DictationScript.pieces(part.text) : [.text(part.text)]
+            } else if let commands = parser.parse(TaskRequest.withoutName(part.text)), commands.allSatisfy(CommandParser.canWait) {
+                pieces.append(.commands(commands))
+            } else if index == parts.count - 1 {
+                last = part.text
+            } else {
+                show("“\(part.text)” can only be done afterwards", tone: .attention, for: .seconds(3))
+            }
+        }
+        guard !pieces.isEmpty else {
+            if let last { understand(last, reading: nil) } else { show(nil) }
+            return
+        }
+        let spoken = parts.map(\.text).joined(separator: " ")
+        runner.isDutch = SpokenLanguage.isDutch(spoken)
         isWorking = true
+        let before = work
+        let mine = stops
         work = Task { [weak self] in
-            if self?.settings.tidy == true { self?.show("Tidying up…", tone: .busy) }
-            guard let final = await runner.tidied(text) else {
-                self?.finished(.failed("Stopped"), spoken: text)
+            await before?.value // one thing at a time
+            guard self?.stops == mine else {
+                self?.isWorking = false
                 return
             }
-            let outcome = await runner.type(final)
-            self?.finished(outcome, spoken: final, isDictation: true)
+            let outcome = await runner.dictate(pieces)
+            self?.finished(outcome, spoken: spoken, isDictation: true)
+            if let last, self?.stops == mine { self?.understand(last, reading: nil) }
         }
     }
 
@@ -615,6 +704,9 @@ final class PilotModule: AssistantModule {
         case .click(let target, _): return !target.phrase.isEmpty
         case .open, .menu, .approve: return SpokenText.words(spoken).count >= 3
         case .write: return reason == PilotRunner.nothingSelected
+        // "Verwijder alles" in a list, "verstuur" where there is no button, "voeg de foto toe".
+        case .edit: return reason == PilotRunner.notWriting
+        case .paste(let order): return order.isLoose
         default: return false
         }
     }
@@ -858,8 +950,12 @@ final class PilotModule: AssistantModule {
     }
 
     /// Words the recogniser should expect in a command, whatever is on screen.
+    /// What may be said in the middle of a dictation.
+    static let writingWords = ["plak de link", "plak de link die ik gekopieerd heb", "nieuwe regel", "nieuwe alinea", "wis dat"]
+
     static let commandWords = [
         "klik op", "druk op", "vinkje", "knop", "approve", "keur goed", "geef toestemming", "toets", "enter", "escape", "command", "option", "control", "shift",
+        "plak de link", "plak de link die ik gekopieerd heb", "gekopieerd", "klembord", "plak dit", "nieuwe regel", "nieuwe alinea", "wis de laatste zin", "verstuur", "schrijf een prompt",
         "scroll omlaag", "scroll omhoog", "muis", "raster", "toon nummers", "typ", "open", "dubbelklik", "mergen", "merge", "pull request", "tab",
     ]
 

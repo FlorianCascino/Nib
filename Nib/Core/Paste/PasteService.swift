@@ -1,24 +1,6 @@
 import AppKit
 import CoreGraphics
 
-/// Something that can be put on the pasteboard.
-nonisolated enum PasteContent: Equatable, Sendable {
-    case text(String)
-    case rich(plain: String, rtf: Data?, html: Data?)
-    case image(Data)
-    case files([URL])
-
-    /// Plain-text version, if there is one.
-    var plainText: String? {
-        switch self {
-        case .text(let text): text
-        case .rich(let plain, _, _): plain
-        case .files(let urls): urls.map(\.path).joined(separator: "\n")
-        case .image: nil
-        }
-    }
-}
-
 /// A single key press to synthesize.
 struct KeyStroke: Codable, Hashable, Sendable {
     var keyCode: UInt16
@@ -107,6 +89,44 @@ final class PasteService {
         postKeyStroke(.commandV, to: nibHasKeyboard ? target?.processIdentifier : nil)
         events.post(.pasted)
         return true
+    }
+
+    // MARK: Leaving the clipboard as it was
+
+    /// Everything on the clipboard, to put back after Nib used it for a moment.
+    struct Kept {
+        fileprivate var items: [[(type: NSPasteboard.PasteboardType, data: Data)]] = []
+    }
+
+    /// Nil when there is too much to hold on to.
+    func keep() -> Kept? {
+        var kept = Kept()
+        var size = 0
+        for item in NSPasteboard.general.pasteboardItems ?? [] {
+            var parts: [(type: NSPasteboard.PasteboardType, data: Data)] = []
+            for type in item.types {
+                guard let data = item.data(forType: type) else { continue }
+                size += data.count
+                guard size < 60_000_000 else { return nil }
+                parts.append((type, data))
+            }
+            kept.items.append(parts)
+        }
+        return kept
+    }
+
+    /// Puts back what was there, unless something else was copied since Nib's own write.
+    func putBack(_ kept: Kept?, ifStill count: Int? = nil) {
+        let pasteboard = NSPasteboard.general
+        guard let kept, pasteboard.changeCount == count ?? lastWriteChangeCount else { return }
+        pasteboard.clearContents()
+        let items = kept.items.filter { !$0.isEmpty }.map { parts in
+            let item = NSPasteboardItem()
+            for part in parts { item.setData(part.data, forType: part.type) }
+            return item
+        }
+        if !items.isEmpty { pasteboard.writeObjects(items) }
+        lastWriteChangeCount = pasteboard.changeCount
     }
 
     /// Synthesizes one key press, for whatever has the keyboard or for one process.

@@ -176,9 +176,9 @@ private struct PilotNowPage: View {
     }
 
     static func phrases(dutch: Bool) -> [String] {
-        dutch ? ["Wat staat er morgen in mijn agenda?", "Zet de afspraak uit deze mail in mijn agenda", "Zoek het voorstel van vorige week", "Vat deze pagina samen",
+        dutch ? ["Wat staat er morgen in mijn agenda?", "Zet de afspraak uit deze mail in mijn agenda", "Zoek het voorstel van vorige week", "Plak de link die ik gekopieerd heb",
                  "Laat zien waar ik de donkere modus aanzet", "Elke werkdag om half negen open Outlook en Teams", "Als Murmur klaar is, zet de actiepunten in Herinneringen"]
-            : ["What's on my calendar tomorrow?", "Put the appointment in this mail in my calendar", "Find the proposal from last week", "Summarise this page",
+            : ["What's on my calendar tomorrow?", "Put the appointment in this mail in my calendar", "Find the proposal from last week", "Paste the link I copied",
                "Show me where to turn on dark mode", "Every workday at half past eight open Outlook and Teams", "When Murmur is done, put the action items in Reminders"]
     }
 
@@ -656,6 +656,12 @@ struct PilotSettingsView: View {
             Section("Keys") {
                 keyPicker("Hold to dictate", $settings.dictateKey, other: settings.commandKey)
                 keyPicker("Hold to give a command", $settings.commandKey, other: settings.dictateKey)
+                if settings.commandKey == .rightOption {
+                    Toggle("The left ⌥ works too", isOn: $settings.leftOptionToo)
+                }
+                Toggle("While dictating, “paste the link” and “new line” do that", isOn: $settings.ordersInDictation)
+                Text("Dictating and something to do in between? Hold ⌥ along with it, say it, and let go of ⌥. For example “paste the link I copied” or “delete the last sentence”.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Tap the command key twice to listen hands-free, once to say yes to a question. Esc stops everything. Claude's Quick write uses right ⌘ and right ⌥ too: turn one of the two off, or choose other keys here.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -745,7 +751,7 @@ struct PilotSettingsView: View {
 
     private func keyPicker(_ title: String, _ selection: Binding<HoldKey>, other: HoldKey) -> some View {
         Picker(title, selection: selection) {
-            ForEach(HoldKey.allCases.filter { $0 == .none || $0 != other }) { Text($0.title).tag($0) }
+            ForEach(HoldKey.allCases.filter { $0 != .leftOption && ($0 == .none || $0 != other) }) { Text($0.title).tag($0) }
         }
     }
 

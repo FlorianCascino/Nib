@@ -6,6 +6,8 @@ import AppKit
 final class HoldKeyMonitor {
     var onOutput: ((HoldKeyMachine.Output) -> Void)?
     var onEscape: (() -> Void)?
+    /// While words are coming in, a click puts the cursor somewhere; it doesn't end the talking.
+    var keepsThroughClicks: (() -> Bool)?
 
     var keys: Set<HoldKey> {
         get { machine.keys }
@@ -44,6 +46,7 @@ final class HoldKeyMonitor {
             // Keys and clicks from Nib itself aren't yours: they stop nothing.
             if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == InputDriver.signature { return }
             if event.type == .keyDown, event.keyCode == 53 { onEscape?() }
+            if event.type != .keyDown, keepsThroughClicks?() == true { return }
             deliver(machine.interrupted())
         }
     }
@@ -53,7 +56,7 @@ final class HoldKeyMonitor {
         if case .wait(let key) = output {
             waiting?.cancel()
             waiting = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(HoldKeyMachine.holdDelay))
+                try? await Task.sleep(for: .seconds(HoldKeyMachine.delay(for: key)))
                 guard !Task.isCancelled, let self, let next = self.machine.heldLongEnough(key) else { return }
                 self.onOutput?(next)
             }

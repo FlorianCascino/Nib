@@ -13,8 +13,9 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
     case record, stopRecording
     /// 0 is what is on the clipboard now, 1 what was there before it.
     case paste(Int)
-    /// The latest thing in the clipboard history that has these words in it or comes from that app.
-    case pasteAbout([String])
+    /// The latest thing in the clipboard history that has these words in it or comes from
+    /// that app, and is of that kind.
+    case pasteAbout([String], CopiedKind?)
     /// What came in and is still there.
     case alerts
     /// The app or page of the newest alert, or of the one that has these words.
@@ -54,6 +55,8 @@ final class NibReply: Equatable {
     let isDutch: Bool
     private(set) var text: String?
     private(set) var isGood = true
+    /// Something from the clipboard history, for whoever asked to paste.
+    private(set) var content: PasteContent?
     /// Nothing has happened yet: this needs a yes first.
     private(set) var action: (() async -> (text: String, isGood: Bool))?
 
@@ -65,6 +68,11 @@ final class NibReply: Equatable {
     func answer(_ text: String, isGood: Bool = true) {
         self.text = text
         self.isGood = isGood
+    }
+
+    func give(_ content: PasteContent) {
+        self.content = content
+        text = ""
     }
 
     /// Asks for a yes, and does it only then.

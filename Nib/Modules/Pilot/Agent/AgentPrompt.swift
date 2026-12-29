@@ -23,6 +23,8 @@ nonisolated enum AgentPrompt {
         var document: AgentDocument?
         /// What was selected when the person started: "vat dit samen" is about that.
         var selection: String?
+        /// What the person copied, when the task is about that.
+        var copied: String?
         /// What the app before this one said, so facts survive the change.
         var carried: String?
         var today = ""
@@ -116,6 +118,7 @@ nonisolated enum AgentPrompt {
         if known != nil, let changes = turn.view.table.changes, !changes.isEmpty { parts.append("Changed since then; everything else is still there with the same number:\n\(changes)") }
         if turn.view.picture != nil { parts.append(picture) }
         if let selection = turn.selection, !selection.isEmpty { parts.append("The person has selected this text; \"this\" is about it:\n<<<\n\(selection.prefix(isCompact ? 1500 : 6000))\n>>>") }
+        if let copied = turn.copied, !copied.isEmpty { parts.append("On the clipboard, copied by the person (press cmd+v pastes it):\n<<<\n\(copied.prefix(isCompact ? 1000 : 4000))\n>>>") }
         if let document = turn.document { parts.append("The task is about this text, “\(document.name)”, and not about the screen:\n<<<\n\(document.text)\n>>>" + (document.isCut ? "\n(Only the first part fits. Say so when you answer.)" : "")) }
         if !turn.today.isEmpty { parts.append("Now: \(turn.today)") }
         parts.append(task(turn))

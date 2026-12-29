@@ -55,16 +55,17 @@ nonisolated enum DirectPhrase {
             return .nib(has("stop", "beeindig", "end", "klaar") ? .stopRecording : .record)
         }
 
-        // Clipboard
+        // Clipboard: what isn't there any more. The rest is in WritingPhrase.
         if let first = words.first, ["plak", "paste"].contains(first), words.count > 1 {
             if only("plak", "paste", "vorige", "previous", "item", "ding", "tekst", "text", "one", "thing", "eerdere", "ervoor", "before"), has("vorige", "previous", "eerdere", "ervoor", "before") { return .nib(.paste(1)) }
             for (index, name) in [["tweede", "second"], ["derde", "third"], ["vierde", "fourth"], ["vijfde", "fifth"]].enumerated() where !said.isDisjoint(with: name) {
                 if said.subtracting(name).subtracting(small).subtracting(["plak", "paste", "item", "ding", "one", "thing", "laatste", "last"]).isEmpty { return .nib(.paste(index + 1)) }
             }
-            // "Plak wat ik vanochtend uit Excel kopieerde", "plak dat adres van net"
+            // "Plak wat ik vanochtend uit Excel kopieerde", "plak de link die ik uit Slack gekopieerd heb"
             if has("kopieerde", "gekopieerd", "copied") {
-                let about = words.dropFirst().filter { !small.contains($0) && !["wat", "what", "kopieerde", "gekopieerd", "copied", "heb", "had", "have", "uit", "from", "net", "vanochtend", "vanmiddag", "gisteren", "earlier", "this", "morning", "yesterday", "straks", "daarnet", "eerder", "over", "about", "tekst", "text"].contains($0) }
-                return about.isEmpty ? .nib(.paste(1)) : .nib(.pasteAbout(about))
+                let kind = words.lazy.compactMap { WritingPhrase.kinds[$0] }.first
+                let about = words.dropFirst().filter { !small.contains($0) && WritingPhrase.kinds[$0] == nil && !["wat", "what", "kopieerde", "gekopieerd", "copied", "heb", "had", "have", "uit", "from", "net", "vanochtend", "vanmiddag", "gisteren", "earlier", "this", "morning", "yesterday", "straks", "daarnet", "eerder", "over", "about", "tekst", "text", "hier", "here", "erin"].contains($0) }
+                return .nib(about.isEmpty && kind == nil ? .paste(1) : .pasteAbout(about, kind))
             }
         }
 

@@ -31,12 +31,14 @@ final class PilotRunner {
     /// The language to answer in, from what was said.
     var isDutch = false
 
-    private let context: ModuleContext
-    private let settings: PilotSettings
-    private let reasoner: LocalReasoner
+    let context: ModuleContext
+    let settings: PilotSettings
+    let reasoner: LocalReasoner
     private let live: PilotLive
     private var pending: Pending?
     private(set) var isStopped = false
+    /// What Nib typed or pasted last, for "wis dat".
+    var lastTyped: (text: String, pid: pid_t?, at: Date)?
     /// What was said to the question on screen.
     private var reply: Reply?
 
@@ -183,7 +185,7 @@ final class PilotRunner {
         return .done(results.count == 1 ? results[0] : "\(results.count) steps done")
     }
 
-    private func perform(_ command: PilotCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
+    func perform(_ command: PilotCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
         switch command {
         case .click(let target, let kind):
             return await click(target, kind, app: app, known: known)
@@ -216,9 +218,10 @@ final class PilotRunner {
         case .write(let request):
             return await write(request)
         case .nib(let request):
-            if case .paste = request, let app { await context.paste.activate(app) }
             let reply = NibReply(isDutch: isDutch)
             context.events.post(.asked(request, reply))
+            // Something to paste goes the same way as the clipboard itself.
+            if let content = reply.content { return await put(content, named: content.plainText ?? "", app: app) }
             guard let text = reply.text else { return .failed("The \(request.section) section is off. Turn it on in Settings → Modules.") }
             if let action = reply.action {
                 return askFirst(text) {
@@ -238,6 +241,16 @@ final class PilotRunner {
             return await find(request)
         case .pasteChanged(let request):
             return await pasteChanged(request)
+        case .paste(let order):
+            return await paste(order, app: app)
+        case .edit(let change):
+            return await edit(change, app: app)
+        case .send:
+            return await send(app: app)
+        case .pageLink(let use, let browser):
+            return await pageLink(use, browser: browser, app: app)
+        case .openCopied:
+            return await openCopied()
         case .shortcut(let name):
             return await runShortcut(name)
         case .showNumbers:
@@ -264,7 +277,7 @@ final class PilotRunner {
     }
 
     /// Shows what would happen; a yes does it.
-    private func askFirst(_ question: String, _ action: @escaping () async -> Outcome) -> Outcome {
+    func askFirst(_ question: String, _ action: @escaping () async -> Outcome) -> Outcome {
         pending = .confirm(action)
         return .question("\(question) Say yes, or tap \(settings.commandKey.title)")
     }
@@ -313,26 +326,11 @@ final class PilotRunner {
         }
     }
 
-    private func pasteChanged(_ request: String) async -> Outcome {
-        guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't write here") }
-        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return .failed(isDutch ? "Er staat geen tekst op het klembord" : "There is no text on the clipboard") }
-        let app = frontApp()
-        onProgress?("Writing on this Mac…", .busy)
-        do {
-            let result = try await reasoner.write(request + (isDutch ? " (verander de tekst zo; geef alleen de nieuwe tekst)" : " (change the text like that; give only the new text)"), text: text, with: settings.thinker)
-            guard !isStopped else { return .failed("Stopped") }
-            guard await context.paste.paste(.text(result), plainText: true, into: app) else { return .failed("Copied. Allow Accessibility so Nib can paste it.") }
-            return .done("Pasted, changed as you asked")
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-    }
-
     private func runShortcut(_ name: String) async -> Outcome {
-        let names = await ShortcutRunner.names()
+        let names = await ShortcutsApp.names()
         guard let match = AgendaKeeper.match(name, in: names) else { return .failed(isDutch ? "Er is geen opdracht “\(name)” in de app Opdrachten" : "There is no shortcut called “\(name)”") }
         onProgress?("Running “\(match)”…", .busy)
-        guard let result = await ShortcutRunner.run(match) else { return .failed("“\(match)” didn't finish") }
+        guard let result = await ShortcutsApp.run(match) else { return .failed("“\(match)” didn't finish") }
         let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty || text.count > 1500 ? .done("Ran “\(match)”") : .answer(text)
     }
@@ -622,65 +620,6 @@ final class PilotRunner {
                   let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.width > 100, frame.height > 80 else { continue }
             return frame
-        }
-        return nil
-    }
-
-    // MARK: Text
-
-    func type(_ text: String) async -> Outcome {
-        guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't type here") }
-        // Without a text field, letters would be shortcuts.
-        guard ScreenReader.takesText() else {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            return .failed("No text field is active, so the text is on the clipboard")
-        }
-        await input.type(text)
-        return .done("Typed “\(text.prefix(40))\(text.count > 40 ? "…" : "")”")
-    }
-
-    /// Dictated text with punctuation fixed by the local model; the text itself when that
-    /// fails, nil after Esc.
-    func tidied(_ text: String) async -> String? {
-        prepare()
-        guard settings.tidy, text.count > 12 else { return text }
-        let request = "Fix punctuation, capitals and obvious recognition mistakes. Remove hesitations such as uh. Change no other words."
-        let answer = try? await reasoner.write(request, text: text, with: settings.thinker)
-        if isStopped { return nil }
-        guard let better = answer,
-              // A model that starts answering or shortening isn't tidying.
-              Double(better.count) > 0.6 * Double(text.count), Double(better.count) < 1.5 * Double(text.count) else { return text }
-        return better
-    }
-
-    static let nothingSelected = "Select the text first, then say it again"
-
-    private func write(_ request: String) async -> Outcome {
-        guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't write here") }
-        let app = frontApp()
-        let pointsAtText = !Set(SpokenText.words(request)).isDisjoint(with: ["dit", "dat", "deze", "this", "that", "it", "tekst", "text", "selectie", "selection"])
-        var selected = ScreenReader.selectedText()
-        if selected == nil, pointsAtText { selected = await copiedSelection() }
-        if selected == nil, pointsAtText { return .failed(Self.nothingSelected) }
-        onProgress?("Writing on this Mac…", .busy)
-        do {
-            let result = try await reasoner.write(request, text: selected, with: settings.thinker)
-            guard !isStopped else { return .failed("Stopped") }
-            guard await context.paste.paste(.text(result), plainText: true, into: app) else { return .failed("Copied. Allow Accessibility so Nib can paste it.") }
-            return .done(selected == nil ? "Written" : "Changed. ⌘Z brings the old text back.")
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-    }
-
-    /// For apps that don't tell what is selected: copy it.
-    private func copiedSelection() async -> String? {
-        let before = NSPasteboard.general.changeCount
-        _ = await input.press(KeyPress(key: "c", modifiers: [.command]))
-        for _ in 0..<10 {
-            try? await Task.sleep(for: .milliseconds(40))
-            if NSPasteboard.general.changeCount != before { return NSPasteboard.general.string(forType: .string) }
         }
         return nil
     }
