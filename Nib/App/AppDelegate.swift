@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notch = NotchController(model: model)
         notch.start()
         self.notch = notch
+        if CommandLine.arguments.contains("--pilot-probe") { Task { await PilotProbe.run(model) } } // TEMPORARY
     }
 
     func applicationWillTerminate(_ notification: Notification) {
