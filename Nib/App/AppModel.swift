@@ -75,7 +75,6 @@ final class AppModel {
         registry.startAll(context: context)
         updater.start()
         idleMonitor.start()
-        WritingProbe.start(self)
         if let storeError {
             toasts.show("Couldn't open the history store, using a temporary one: \(storeError.localizedDescription)", style: .error, duration: .seconds(8))
         }
