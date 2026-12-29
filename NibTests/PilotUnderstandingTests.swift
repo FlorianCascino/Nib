@@ -351,6 +351,12 @@ private struct ScreenBuilder {
         #expect(Approvals.check(mergeOrder, in: screen.snapshot) == .leave(reason: "It also mentions “delete”"))
     }
 
+    /// An order given beforehand is no yes to paying.
+    @Test func leavesPayingToYou() {
+        let screen = question("Wil je €40 betalen aan KPN?", ["Akkoord", "Weigeren"])
+        #expect(Approvals.check(StandingOrder(topic: "betalen", everyTime: true), in: screen.snapshot) == .leave(reason: "It also mentions “betalen”"))
+    }
+
     @Test func anOfferIsNotAQuestion() {
         let screen = question("This branch has no conflicts. Merging can be performed automatically.", ["Merge pull request"])
         #expect(Approvals.check(mergeOrder, in: screen.snapshot) == .nothing)
@@ -384,5 +390,16 @@ private struct ScreenBuilder {
         #expect(Risk.care(label: "Delete", score: 1, askFirst: false) == .go)
         #expect(Risk.care(label: "Approve", score: 0.8, askFirst: true) == .ask)
         #expect(Risk.care(label: "Verwijderen", score: 0.87, askFirst: false) == .ask)
+    }
+
+    /// Settings promises it: named exactly or not, with the countdown on or off.
+    @Test(arguments: ["Betalen", "Betaal nu", "Pay €40", "Place order", "Bestelling plaatsen", "Onderteken", "Sign document", "Betaling bevestigen", "Buy now", "Afrekenen"])
+    func payingWaitsForAYes(label: String) {
+        for askFirst in [true, false] { #expect(Risk.care(label: label, score: 1, askFirst: askFirst) == .ask) }
+    }
+
+    @Test(arguments: ["Sign in", "Sign up", "Sign out", "Read how to pay your taxes in four easy steps"])
+    func readingAndSigningInDont(label: String) {
+        #expect(Risk.care(label: label, score: 1, askFirst: true) != .ask)
     }
 }

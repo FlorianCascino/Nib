@@ -206,7 +206,7 @@ final class MacHands: AgentHands {
             if case .found(let id, let score) = ElementMatcher(snapshot: reading.snapshot).find(SpokenTarget(phrase: name)), score >= 0.85 {
                 // The gate only knew the name; the thing itself may be something to be careful with.
                 let element = reading.snapshot.elements[id]
-                if Risk.word(in: element.label) != nil {
+                if Risk.binds(element.label) || Risk.word(in: element.label) != nil {
                     guard await confirm("Click “\(element.label.prefix(40))”?", step: .click(about, kind), in: view) else { return .failed("the person said no") }
                 }
                 return await runner.act(on: id, in: reading, kind) ? .did : .gone

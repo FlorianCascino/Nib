@@ -523,7 +523,7 @@ A model Nib loaded itself in the Llama app's router is unloaded after 5 minutes 
 
 **T56. The section.** Right ⌘ held = dictate at the cursor. Right ⌥ held = command; tapped twice = hands-free, which ends after 3 quiet minutes; tapped once = yes. Esc stops everything. What Nib hears and does shows under the notch. Panel: state and "Listen hands-free", the one thing that still needs doing (Accessibility, microphone, language), examples, what is waiting, what was done.
 
-**T57. Care.** Named exactly: done at once. A name with a hard-to-undo word (delete, send, pay, merge, publish…): a 3-second countdown with a ring round the button (setting, on). Guessed by Nib or a model: shown, and only pressed after yes. Several matches: numbers, say one.
+**T57. Care.** Named exactly: done at once. A name with a hard-to-undo word (delete, send, merge, publish…): a 3-second countdown with a ring round the button (setting, on). Guessed by Nib or a model: shown, and only pressed after yes. Several matches: numbers, say one.
 
 **T58. Models on demand.** `LocalReasoner`: `choose` (picks a number from the names on screen, so it can't invent a button), `write` (rewrite the selection or write at the cursor), `locate` (a point in a window picture). Choices in Settings: Apple's model, off, or a model in the Llama app. What a model chose always asks first.
 
@@ -624,6 +624,9 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 - "Zoek op hoeveel …" ended with "done" without the number.
 
 **T71. Release 0.13.0.**
+
+**T72. Paying waits for a yes, also when you name the button (0.13.1).** "Klik op betalen" is a direct command and only counted down, while Settings promises a yes. Now a button or menu item that pays, orders, transfers or signs always asks (`Risk.binds`), whatever the setting, and a standing order never answers a question about paying. "Sign in" and long texts don't count.
+*Accept:* `RiskTests.payingWaitsForAYes`, `leavesPayingToYou`.
 
 **Left out on purpose.** Models in the cloud and their keys; other systems than macOS; letting other programs drive Pilot (a way in for anything running on the Mac); drawing on the screen.
 
