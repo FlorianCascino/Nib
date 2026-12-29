@@ -63,7 +63,8 @@ final class MacHands: AgentHands {
         var picture: Data?
         let isPoor = now.snapshot.actionable.count < 4
         if withPicture || isPoor, settings.lookAtScreen, ScreenText.isAllowed, !SafetyGate.isPrivate(app.bundleIdentifier),
-           let area = PilotRunner.windowFrame(of: app), let image = await runner.overlay.whileInvisible({ await ScreenText.picture(of: area) }) {
+           let window = PilotRunner.windowFrame(of: app), let shot = await ScreenText.picture(of: window) {
+            let (image, area) = (shot.image, shot.area)
             pictureArea = area
             // An app that names nothing: the words in its picture, as things to press.
             if isPoor {

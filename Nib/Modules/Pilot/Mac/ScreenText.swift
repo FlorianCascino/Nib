@@ -1,5 +1,5 @@
 import AppKit
-import ScreenCaptureKit
+@preconcurrency import ScreenCaptureKit
 import Vision
 
 /// The second way to find something: read the words in a picture of the window, with the
@@ -9,9 +9,30 @@ nonisolated enum ScreenText {
 
     static func askPermission() { CGRequestScreenCaptureAccess() }
 
-    /// A picture of a part of the screen, in points with the origin at the top left.
-    static func picture(of area: CGRect) async -> CGImage? {
-        try? await SCScreenshotManager.captureImage(in: area)
+    struct Picture: Sendable {
+        var image: CGImage
+        /// What it shows, in points with the origin at the top left.
+        var area: CGRect
+    }
+
+    /// A picture of a part of the screen, without Nib in it: the notch repeats what you
+    /// said, and Nib would find those words and click itself.
+    @concurrent
+    static func picture(of area: CGRect) async -> Picture? {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else { return nil }
+        func shared(_ display: SCDisplay) -> CGRect { display.frame.intersection(area) }
+        guard let display = content.displays.max(by: { shared($0).width * shared($0).height < shared($1).width * shared($1).height }) else { return nil }
+        let part = shared(display)
+        guard part.width > 1, part.height > 1 else { return nil }
+        let nib = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+        let filter = SCContentFilter(display: display, excludingApplications: nib, exceptingWindows: [])
+        let configuration = SCStreamConfiguration()
+        configuration.sourceRect = part.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+        configuration.width = Int(part.width * CGFloat(filter.pointPixelScale))
+        configuration.height = Int(part.height * CGFloat(filter.pointPixelScale))
+        configuration.showsCursor = false
+        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration) else { return nil }
+        return Picture(image: image, area: part)
     }
 
     /// Lines of text in the picture as elements a target can be matched against.

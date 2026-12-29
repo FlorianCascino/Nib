@@ -143,7 +143,8 @@ final class PilotRunner {
 
     /// Where something is in a picture of the window: by its words, else by the pointing model.
     func findInPicture(_ name: String, app: NSRunningApplication) async -> CGRect? {
-        guard settings.lookAtScreen, ScreenText.isAllowed, let area = Self.windowFrame(of: app), let image = await overlay.whileInvisible({ await ScreenText.picture(of: area) }) else { return nil }
+        guard settings.lookAtScreen, ScreenText.isAllowed, let window = Self.windowFrame(of: app), let picture = await ScreenText.picture(of: window) else { return nil }
+        let (image, area) = (picture.image, picture.area)
         let words = await ScreenText.read(image, in: area)
         if case .found(let id, _) = ElementMatcher(snapshot: words).find(SpokenTarget(phrase: name)) { return words.elements[id].frame }
         guard let model = await reasoner.pointer(for: settings.pointer), let jpeg = ScreenText.jpeg(image, longestSide: 1600),
@@ -460,8 +461,9 @@ final class PilotRunner {
     /// Reads the words in the window's picture, then lets the pointing model look for the
     /// thing itself. What it finds is always shown first: such a model is often wrong.
     private func lookAtPicture(for target: SpokenTarget, _ kind: ClickKind, app: NSRunningApplication?) async -> Outcome? {
-        guard settings.lookAtScreen, ScreenText.isAllowed, target.near == nil, let app = named(target.app) ?? app ?? frontApp(),
-              let area = Self.windowFrame(of: app), let image = await overlay.whileInvisible({ await ScreenText.picture(of: area) }) else { return nil }
+        guard settings.lookAtScreen, ScreenText.isAllowed, target.near == nil, target.desired == nil, let app = named(target.app) ?? app ?? frontApp(),
+              let window = Self.windowFrame(of: app), let picture = await ScreenText.picture(of: window) else { return nil }
+        let (image, area) = (picture.image, picture.area)
         let words = await ScreenText.read(image, in: area)
         switch ElementMatcher(snapshot: words).find(SpokenTarget(phrase: target.phrase, ordinal: target.ordinal)) {
         case .found(let id, let score):

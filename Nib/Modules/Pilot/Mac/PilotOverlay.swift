@@ -126,15 +126,6 @@ final class PilotOverlay {
         panels = []
     }
 
-    /// Out of the way for a picture of the window.
-    func whileInvisible<T>(_ work: () async -> T) async -> T {
-        guard !panels.isEmpty else { return await work() }
-        panels.forEach { $0.alphaValue = 0 }
-        try? await Task.sleep(for: .milliseconds(35))
-        defer { panels.forEach { $0.alphaValue = 1 } }
-        return await work()
-    }
-
     private func update(keepsFade: Bool = false, _ change: () -> Void) {
         if !keepsFade { fade?.cancel() }
         change()
