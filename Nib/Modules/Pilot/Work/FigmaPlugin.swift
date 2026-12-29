@@ -370,7 +370,8 @@ nonisolated enum FigmaPlugin {
         }
         case 'group': {
           const nodes = chosen(place).map(whole).filter(function (node) { return node.type !== 'CONNECTOR' && node.type !== 'SECTION'; });
-          const section = newSection(texts[0]), wide = columns(nodes.length);
+          // It may have been made just before, still empty.
+          const section = fresh.concat(made).find(function (node) { return node.type === 'SECTION' && !node.removed && node.name === texts[0] && !node.children.length; }) || newSection(texts[0]), wide = columns(nodes.length);
           const width = Math.max.apply(null, nodes.map(function (node) { return node.width; })), height = Math.max.apply(null, nodes.map(function (node) { return node.height; }));
           nodes.forEach(function (node, index) {
             section.appendChild(node);

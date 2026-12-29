@@ -198,7 +198,7 @@ nonisolated enum WorkLanguage {
         var rest = line.dropFirst(name.count).trimmingCharacters(in: CharacterSet(charactersIn: " \t:"))
         name = ["color": "colour", "formula": "cell", "row": "rows", "paragraph": "add", "stickies": "sticky", "finished": "done", "failed": "fail"][name] ?? name
         guard let verb = WorkOrder.Verb(rawValue: name), isKnown(verb, app) else { return nil }
-        let texts: [String]
+        var texts: [String]
         if let quote = rest.firstIndex(where: { "\"“”".contains($0) }) {
             texts = rest[quote...].matches(of: /[“”"]((?:[^“”"\\]|\\.)*)(?:[“”"]|$)/).map { unescaped(String($0.1)).trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             rest = rest[..<quote].trimmingCharacters(in: .whitespaces)
@@ -207,6 +207,8 @@ nonisolated enum WorkLanguage {
         } else {
             texts = []
         }
+        // Small models go round in circles there.
+        if verb == .flow { texts = texts.reduce(into: []) { if !$0.contains($1) { $0.append($1) } } }
         let order = WorkOrder(verb, rest.trimmingCharacters(in: CharacterSet(charactersIn: " ,:")), texts)
         return order.ends || isValid(order, in: app) ? order : nil
     }

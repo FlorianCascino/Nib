@@ -78,7 +78,7 @@ struct PilotWorkTrials {
         var right = 0, tried = 0
         for (index, trial) in WorkTrial.all.enumerated() where only.isEmpty || only.contains(index + 1) {
             let hands = SimWork(trial.page)
-            hands.replies[.calc] = .good("14071")
+            hands.replies[.calc] = .good(trial.sentence.contains("hoogste") ? "April" : "14071")
             let desk = WorkDesk(app: trial.page.app, request: TaskRequest(sentence: trial.sentence), hands: hands, limit: 14000) { chat, grammar, _ in Self.ask(server, chat, grammar) }
             desk.source = trial.source
             let started = Date.now

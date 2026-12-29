@@ -294,6 +294,18 @@ struct PilotDeskTests {
         #expect(hands.orders == [WorkOrder(.text, "1.2", ["More customers\nLower costs"]), WorkOrder(.text, "1.1", ["Revenue"])])
     }
 
+    @Test func remindsOfStickiesLeftOut() async {
+        let hands = SimWork(WorkPage(app: .figma, items: (1...6).map { .init(id: String($0), kind: "sticky yellow", text: "Idee \($0)") }))
+        let (_, chats) = await run("groepeer deze op thema", hands, "group 1,3 \"Prijs\"\ngroup 2,4,6 \"Tijd\"\ndone \"Klaar\"", "group 5 \"Overig\"\ndone \"Klaar\"")
+        #expect(chats.count == 2)
+        #expect(chats.last?.last?.text.contains("Not in a group yet: 5") == true)
+        #expect(hands.orders.map(\.verb) == [.group, .group, .group])
+    }
+
+    @Test func aFlowSaysThingsOnce() {
+        #expect(WorkLanguage.parse("flow \"Kies\" \"Betaal\" \"Kies\" \"Betaal\"", in: .figma)?.texts == ["Kies", "Betaal"])
+    }
+
     @Test func doesNotWriteStickiesAgain() async {
         let hands = SimWork(WorkPage(app: .figma, items: [.init(id: "1", kind: "sticky", text: "Te duur"), .init(id: "2", kind: "sticky", text: "Prijs is onduidelijk")]))
         let (_, chats) = await run("groepeer deze op thema", hands, "sticky yellow \"Te duur\" \"Prijs is onduidelijk\"", "group 1,2 \"Prijs\"\ndone \"Klaar\"")
@@ -414,6 +426,6 @@ struct PilotWorkRouteTests {
         #expect(PromptRequest.guidance(for: "Schrijf een prompt voor Figma Make voor een inlogscherm")?.contains("Doel, Context") == true)
         #expect(PromptRequest.guidance(for: "write a prompt for a clickable booking app")?.contains("Goal, Context") == true)
         #expect(PromptRequest.guidance(for: "Schrijf een prompt om deze link te vertalen")?.contains("Figma") == false)
-        #expect(PromptRequest.guidance(for: "Schrijf een prompt om de knop groter te maken", isForMake: true)?.contains("Doel, Context") == true)
+        #expect(PromptRequest.guidance(for: "Schrijf een prompt om de knop groter te maken", isForMake: true)?.contains("everything else has to stay") == true)
     }
 }

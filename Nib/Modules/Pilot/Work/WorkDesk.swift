@@ -47,6 +47,8 @@ final class WorkDesk {
     /// How many changes were made, for taking them back.
     private(set) var changes = 0
     private(set) var pace = ModelSpeed()
+    /// The numbers of what was put in a group, as the page has them now.
+    private var grouped: Set<Int> = []
 
     var source: AgentDocument?
     var remembered: [String] = []
@@ -74,7 +76,8 @@ final class WorkDesk {
         var numbers = WorkNumbers(count: Self.count(page))
         var chat: [ChatMessage] = [.system(WorkPrompt.system(app)),
                                    .user(WorkPrompt.opening(page, task: request.text, isQuestion: request.isQuestion, source: source, remembered: remembered, previous: previous, today: today, limit: limit))]
-        var done: [String] = [], ordered = 0, empty = 0
+        var done: [String] = [], ordered = 0, empty = 0, isReminded = false
+        grouped = []
         for turn in 0..<limits.turns {
             var results: [String] = [], problems: [String] = [], answer = "", ending: WorkOrder?, isCut = false, hasWork = false
             onThinking?(true)
@@ -102,6 +105,11 @@ final class WorkDesk {
             }
             if isStopped { return .stopped }
 
+            // Grouping isn't finished while some are still loose.
+            if ending?.verb == .done, app == .figma, !isReminded, let left = loose(in: page) {
+                isReminded = true
+                problems.append("Not in a group yet: \(left). Put each of them in a group that fits, or in one of their own")
+            }
             if let ending, problems.isEmpty || turn == limits.turns - 1 {
                 switch ending.verb {
                 case .hands where changes == 0: return .hands
@@ -125,6 +133,7 @@ final class WorkDesk {
             var now: String?
             if changes > 0, let fresh = try? await hands.read() {
                 page = fresh
+                grouped = []
                 numbers = WorkNumbers(count: Self.count(page))
                 now = page.text(limit: min(limit / 3, 6000))
             }
@@ -164,12 +173,23 @@ final class WorkDesk {
                 if order.verb == .calc, reply.isGood { step.text += " → \(reply.text.prefix(60))" }
                 onStep?(step)
                 if !reply.isGood { problems.append("\(line.prefix(120)): \(reply.text)") }
-                else if order.changes { changes += 1; done.append(step.text) }
+                else if order.changes {
+                    changes += 1
+                    done.append(step.text)
+                    if order.verb == .group { grouped.formUnion(order.numbers) }
+                }
                 else { results.append("\(order.texts.first ?? order.place) → \(reply.text)") }
                 return nil
             }
         }
         return changes > 0 ? .done(summary(done)) : .failed(SpokenLanguage.isDutch(request.text) ? "Dat lukte niet na een paar keer proberen" : "That didn't work after a few tries")
+    }
+
+    /// The stickies that no group took, when some were grouped.
+    private func loose(in page: WorkPage) -> String? {
+        guard !grouped.isEmpty else { return nil }
+        let left = page.items.filter { $0.kind.hasPrefix("sticky") && $0.group.isEmpty }.compactMap { Int($0.id) }.filter { !grouped.contains($0) }
+        return left.isEmpty || left.count > page.items.count / 2 ? nil : left.map(String.init).joined(separator: ", ")
     }
 
     // MARK: What is there already

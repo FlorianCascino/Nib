@@ -15,7 +15,7 @@ nonisolated enum OfficeScript {
         let target = NSAppleEventDescriptor(bundleIdentifier: app.bundleID)
         guard let address = target.aeDesc else { return true }
         // -600: it isn't running yet, so the script itself will ask.
-        return AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, true) != OSStatus(errAEEventNotPermitted)
+        return withExtendedLifetime(target) { AEDeterminePermissionToAutomateTarget(address, typeWildCard, typeWildCard, true) != OSStatus(errAEEventNotPermitted) }
     }
 
     /// Reads the script in, once for each version of Nib and of the app. Takes a second.
