@@ -27,6 +27,13 @@ struct OfficeHandsTests {
         #expect(OfficeHands.steps(WorkOrder(.slide, "end", ["Titel", "Punt"])) == 1)
     }
 
+    /// What the test in Settings tries is what a model may write.
+    @Test(arguments: [WorkApp.word, .powerpoint]) func testsRealOrders(_ app: WorkApp) {
+        let known = Set(WorkLanguage.words(app).map(\.verb))
+        #expect(OfficeCheck.orders(app).count > 20)
+        #expect(known.isSubset(of: OfficeCheck.orders(app).map(\.verb)))
+    }
+
     /// Reads the scripts in with the words of the app that is on this Mac; opens nothing.
     @Test(arguments: [WorkApp.word, .powerpoint, .excel])
     func scriptsAreInOrder(_ app: WorkApp) async throws {

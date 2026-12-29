@@ -6,6 +6,8 @@ struct PilotWorkSection: View {
     @State private var problem: String?
     @State private var states: [WorkApp: String] = [:]
     @State private var checking: WorkApp?
+    @State private var testing: WorkApp?
+    @State private var progress = ""
 
     private var office: [WorkApp] { WorkApp.allCases.filter { $0.isOffice && WorkPlaces.isInstalled($0) } }
 
@@ -18,6 +20,10 @@ struct PilotWorkSection: View {
                     if checking == app { ProgressView().controlSize(.small) }
                     else if let state = states[app] { Text(state).foregroundStyle(state == Self.allowed ? Color.secondary : Color.orange) }
                     else { Button("Allow…") { allow(app) }.help("macOS asks once whether Nib may work in \(app.name)") }
+                    if testing == app { Text(progress).monospacedDigit().foregroundStyle(.secondary) }
+                    else if !OfficeCheck.orders(app).isEmpty {
+                        Button("Test…") { test(app) }.disabled(testing != nil).help("Tries everything once in a new document, closes it without saving and copies a report")
+                    }
                 }
             }
             if !office.isEmpty {
@@ -46,6 +52,24 @@ struct PilotWorkSection: View {
         Task {
             states[app] = await OfficeScript.isAllowed(app) ? Self.allowed : "Not allowed"
             checking = nil
+        }
+    }
+
+    private func test(_ app: WorkApp) {
+        problem = nil
+        progress = ""
+        testing = app
+        Task {
+            let isRunning = WorkPlaces.running(app) != nil
+            if let place = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleID) {
+                _ = try? await NSWorkspace.shared.openApplication(at: place, configuration: NSWorkspace.OpenConfiguration())
+                try? await Task.sleep(for: .seconds(isRunning ? 1 : 6))
+            }
+            let result = await OfficeCheck.run(app) { done, all in progress = "\(done) of \(all)" }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(result.report, forType: .string)
+            problem = "\(app.name): \(result.summary). The report is on your clipboard."
+            testing = nil
         }
     }
 

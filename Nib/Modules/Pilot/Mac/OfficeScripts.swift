@@ -281,6 +281,13 @@ nonisolated enum OfficeScripts {
             set theWords to my splitText(thePlace, " ")
             tell application "Microsoft Word"
                 set aDocument to active document
+                -- Only the document of Nib's own test, which was never saved.
+                if theVerb is "close" then
+                    if name of aDocument is not thePlace then error "Another document is in front"
+                    if path of aDocument is not in {"", missing value} then error "This document was saved before"
+                    close aDocument saving no
+                    return "Closed"
+                end if
                 if theVerb is "add" then
                     set aNumber to 0
                     if thePlace is not "0" then set aNumber to my paragraphNumber(thePlace)
@@ -710,6 +717,13 @@ nonisolated enum OfficeScripts {
                 end if
 
                 if theVerb is "count" then return aTotal as text
+                -- Only the presentation of Nib's own test, which was never saved.
+                if theVerb is "close" then
+                    if name of active presentation is not thePlace then error "Another presentation is in front"
+                    if path of active presentation is not in {"", missing value} then error "This presentation was saved before"
+                    close active presentation saving no
+                    return "Closed"
+                end if
                 if theVerb is "undo" then
                     undo active presentation times (thePlace as integer)
                     if (count of theTexts) is 0 then return "Undone"
