@@ -73,6 +73,7 @@ final class AppModel {
             }
         })
         registry.startAll(context: context)
+        WritingProbe.start(self)
         updater.start()
         idleMonitor.start()
         if let storeError {
