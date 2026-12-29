@@ -200,13 +200,13 @@ nonisolated enum OfficeScripts {
             return firstOne
         end addAfter
 
-        on show(aNumber)
+        on bringUp(aNumber)
             tell application "Microsoft Word"
                 try
                     select (create range active document start (start of content of text object of paragraph aNumber of active document) end (start of content of text object of paragraph aNumber of active document))
                 end try
             end tell
-        end show
+        end bringUp
 
         on textRange(aNumber)
             tell application "Microsoft Word"
@@ -223,7 +223,7 @@ nonisolated enum OfficeScripts {
                     set aNumber to 0
                     if thePlace is not "0" then set aNumber to my paragraphNumber(thePlace)
                     set aNew to my addAfter(aNumber, theTexts, style normal)
-                    my show(aNew)
+                    my bringUp(aNew)
                     return "Paragraph " & aNew
                 end if
                 if theVerb is "heading" then
@@ -234,7 +234,7 @@ nonisolated enum OfficeScripts {
                         set aSpot to (end of content of text object of paragraph aNew of aDocument) - 1
                         select (create range aDocument start aSpot end aSpot)
                     else
-                        my show(aNew)
+                        my bringUp(aNew)
                     end if
                     return "Paragraph " & aNew
                 end if
@@ -346,7 +346,7 @@ nonisolated enum OfficeScripts {
                                 if my levelOf(outline level of paragraph anIndex of aDocument) is not "" or not (isStrict as boolean) then
                                     set aText to content of text object of paragraph anIndex of aDocument
                                     if aText contains aName then
-                                        my show(anIndex)
+                                        my bringUp(anIndex)
                                         return my tidy(aText)
                                     end if
                                 end if
@@ -1101,7 +1101,7 @@ nonisolated enum OfficeScripts {
                     return my addressOf(get resize aStart row size (count of theRows) column size columnCount)
                 end if
                 if theVerb is "calc" then return my numberText(evaluate name (item 1 of theTexts))
-                if theVerb is "total" or theVerb is "count" then return my total(theVerb, theWords, theTexts)
+                if theVerb is "total" or theVerb is "count" then return my summed(theVerb, theWords, theTexts)
                 if theVerb is "go" then
                     select my theRange(thePlace)
                     return thePlace
@@ -1289,7 +1289,7 @@ nonisolated enum OfficeScripts {
             return my theRange(aSpot)
         end named
 
-        on total(theVerb, theWords, theTexts)
+        on summed(theVerb, theWords, theTexts)
             set aSpot to item 1 of theWords
             set aKind to item 2 of theWords
             tell application "Microsoft Excel"
@@ -1304,7 +1304,7 @@ nonisolated enum OfficeScripts {
                 else if aSpot is "selection" then
                     set aRange to selection
                     if (count of rows of aRange) is 1 and (count of columns of aRange) is 1 then
-                        if ((string value of aRange) as text) is "" then return my total(theVerb, {"above", aKind, my addressOf(aRange)}, theTexts)
+                        if ((string value of aRange) as text) is "" then return my summed(theVerb, {"above", aKind, my addressOf(aRange)}, theTexts)
                         set aRange to my usedPart(entire column of aRange)
                     end if
                 else
@@ -1328,7 +1328,7 @@ nonisolated enum OfficeScripts {
                 set formula of aTarget to "=" & aKind & "(" & anAddress & ")"
                 return my addressOf(aTarget) & ": " & my numberText(value of aTarget)
             end tell
-        end total
+        end summed
 
         on addChart(theWords, theTexts)
             tell application "Microsoft Excel"

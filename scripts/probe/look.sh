@@ -1,14 +1,64 @@
-# Tries Nib's scripts in the real Office apps on this throwaway Mac, without an account.
+# Tries Nib's scripts in one real Office app on this throwaway Mac, without an account.
 pic() { screencapture -x /tmp/p.png; sips -Z 1000 -s format jpeg -s formatOptions 40 /tmp/p.png --out /tmp/shot.jpg >/dev/null && echo "PIC $(base64 -i /tmp/shot.jpg | tr -d '\n')" | fold -w 4000; }
-for app in Word Excel Powerpoint; do defaults write com.microsoft.$app kSubUIAppCompletedFirstRunSetup1507 -bool true; done
-for key in kFREIntelligenceServicesConsentV2Key kFREEnterpriseTelemetryInfoKey HasUserSeenFREDialog HasUserSeenEnterpriseFREDialog DefaultsToLocalOpenSave; do defaults write com.microsoft.office $key -bool true; done
-defaults write com.microsoft.office OfficeAutoSignIn -bool false
-defaults write com.microsoft.office ShowWhatsNewOnLaunch -bool false
+case $1 in word) NAME="Microsoft Word"; ID=com.microsoft.Word;; excel) NAME="Microsoft Excel"; ID=com.microsoft.Excel;; powerpoint) NAME="Microsoft PowerPoint"; ID=com.microsoft.Powerpoint;; esac
+defaults write $ID kSubUIAppCompletedFirstRunSetup1507 -bool true
+for place in com.microsoft.office; do
+  for key in kFREIntelligenceServicesConsentV2Key kFREEnterpriseTelemetryInfoKey HasUserSeenFREDialog HasUserSeenEnterpriseFREDialog DefaultsToLocalOpenSave; do defaults write $place $key -bool true; done
+  for key in OfficeAutoSignIn ShowWhatsNewOnLaunch OfficeExperiencesAnalyzingContentPreference OfficeExperiencesDownloadingContentPreference ConnectedOfficeExperiencesPreference OptionalConnectedExperiencesPreference; do defaults write $place $key -bool false; done
+  defaults write $place DiagnosticDataTypePreference -string ZeroDiagnosticData
+done
 defaults write com.microsoft.autoupdate2 AcknowledgedDataCollectionPolicy RequiredDataOnly
+defaults write com.microsoft.autoupdate2 HowToCheck Manual
+pkill -f "Microsoft AutoUpdate"
 DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-for target in com.microsoft.Word com.microsoft.Excel com.microsoft.Powerpoint; do for client in /bin/bash /usr/bin/osascript /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
-  sqlite3 "$DB" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) values ('kTCCServiceAppleEvents','$client',1,2,3,1,0,'$target',0)" || true
-done; done
+for client in /bin/bash /usr/bin/osascript /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
+  sqlite3 "$DB" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) values ('kTCCServiceAppleEvents','$client',1,2,3,1,0,'$ID',0)" || true
+done
+
+echo "━━ every mistake in the script"
+part() { awk -v name="$1" '$0 ~ "private static let " name " = #\"\"\"" {on=1; next} on && /"""#/ {exit} on' Nib/Modules/Pilot/Mac/OfficeScripts.swift; }
+{ part common; part $1; } > /tmp/try.applescript
+for n in $(seq 1 25); do
+  osacompile -o /tmp/try.scpt /tmp/try.applescript 2> /tmp/err && { echo "compiles after $((n - 1)) lines left out"; break; }
+  cat /tmp/err; line=$(sed -nE 's/.*applescript:([0-9]+): .*/\1/p' /tmp/err | head -1); [ -n "$line" ] || break
+  sed -n "${line}p" /tmp/try.applescript; sed -i '' "${line}s/^/--/" /tmp/try.applescript
+done
+
+echo "━━ first start"
+open -b $ID; sleep 20
+for n in 1 2 3 4 5 6; do
+  perl -e 'alarm shift; exec @ARGV' 40 osascript - "$NAME" <<'A'
+on run argv
+  set out to ""
+  tell application "System Events" to tell process (item 1 of argv)
+    repeat with w in windows
+      set out to out & "window: " & (name of w) & linefeed
+      repeat with b in (every button of w)
+        try
+          set out to out & "   " & (name of b) & linefeed
+        end try
+      end repeat
+      try
+        repeat with b in (entire contents of w)
+          try
+            if role of b is "AXButton" then
+              set t to (name of b) as text
+              if t is in {"Next", "Don't Send Optional Data", "Don’t send optional data", "Don't send optional data", "Don’t Send Optional Data", "Done", "Continue", "Skip", "Skip for now", "Not now", "Not Now", "Close", "Get started"} then
+                click b
+                return out & "pressed " & t
+              end if
+            end if
+          end try
+        end repeat
+      end try
+    end repeat
+  end tell
+  return out & "nothing to press"
+end run
+A
+  sleep 4; [ $n = 2 ] && pic
+done
+pic
 bash scripts/office-check.sh $1 > /tmp/out.txt 2>&1 & check=$!
 sleep 60; pic; wait $check
 cat /tmp/out.txt
