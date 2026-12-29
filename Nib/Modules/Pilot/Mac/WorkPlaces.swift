@@ -10,8 +10,10 @@ final class WorkPlaces {
     /// What Nib did last in a document, to take it back.
     struct Trace {
         var app: WorkApp
-        /// How many steps ⌘Z needs in Word and PowerPoint.
+        /// How many steps ⌘Z needs in Word and PowerPoint at least, and what was in the
+        /// document before the first.
         var steps: Int
+        var before: String?
         /// Excel forgets what others did: the sheets as they were.
         var sheets: [String] = []
         var date = Date.now
@@ -73,7 +75,7 @@ final class WorkPlaces {
         guard let last = trace else { return false }
         trace = nil
         switch last.app {
-        case .word, .powerpoint: _ = try await OfficeScript.run(last.app, ["undo", String(last.steps)])
+        case .word, .powerpoint: try await OfficeScript.undo(last.app, steps: last.steps, to: last.before)
         case .excel:
             guard !last.sheets.isEmpty else { throw OfficeScript.Problem(text: "Excel doesn’t remember what Nib did, so this can’t be taken back") }
             for sheet in last.sheets.reversed() { try await OfficeScript.restore(sheet) }

@@ -67,15 +67,50 @@ nonisolated enum OfficeScripts {
             return theCells
         end cellsOf
 
+        -- What is in the document, without what is selected or in front.
+        on contentsOnly(aRecord)
+            set theLines to {}
+            repeat with aLine in my splitText(aRecord, linefeed)
+                if (aLine as text) starts with "item" then set end of theLines to aLine as text
+            end repeat
+            return my joinTexts(theLines, linefeed)
+        end contentsOnly
+
+        on fileText(aPath)
+            try
+                return read (POSIX file aPath) as «class utf8»
+            on error number -39 -- empty
+                return ""
+            end try
+        end fileText
+
+        on writeFile(aPath, someText)
+            set aFile to open for access (POSIX file aPath) with write permission
+            set eof aFile to 0
+            write someText to aFile as «class utf8»
+            close access aFile
+        end writeFile
+
+        -- "keep <file> <order…>": first writes down what is in the document, to get back to.
+        on withoutKeep(theArguments, isOpen)
+            if item 1 of theArguments is not "keep" then return theArguments
+            set aRecord to ""
+            if isOpen then set aRecord to my contentsOnly(my readAll())
+            my writeFile(item 2 of theArguments, aRecord)
+            return items 3 thru -1 of theArguments
+        end withoutKeep
+
         """#
 
     private static let word = #"""
         on run argv
-            set theVerb to item 1 of argv
+            tell application "Microsoft Word" to set isOpen to (count of documents) > 0
+            set theOrder to my withoutKeep(argv, isOpen)
+            set theVerb to item 1 of theOrder
             set thePlace to ""
-            if (count of argv) > 1 then set thePlace to item 2 of argv
+            if (count of theOrder) > 1 then set thePlace to item 2 of theOrder
             set theTexts to {}
-            if (count of argv) > 2 then set theTexts to items 3 thru -1 of argv
+            if (count of theOrder) > 2 then set theTexts to items 3 thru -1 of theOrder
             tell application "Microsoft Word"
                 if theVerb is "new" or (count of documents) is 0 then
                     if theVerb is "read" then return "name" & theTab & "No document yet"
@@ -171,6 +206,30 @@ nonisolated enum OfficeScripts {
             end tell
         end paragraphNumber
 
+        -- Word can swallow a text without a word about it, in a document that is read-only.
+        on putText(aSpot, aText)
+            if aText is "" then return
+            tell application "Microsoft Word"
+                set aLength to end of content of text object of active document
+                insert text aText at (create range active document start aSpot end aSpot)
+                if (end of content of text object of active document) is not aLength then return
+                set content of (create range active document start aSpot end aSpot) to aText
+                if (end of content of text object of active document) is not aLength then return
+            end tell
+            error "Word doesn't take any text here. Is this document read-only?"
+        end putText
+
+        on putCursor(aSpot)
+            tell application "Microsoft Word"
+                try
+                    select (create range active document start aSpot end aSpot)
+                on error
+                    set selection start of selection to aSpot
+                    set selection end of selection to aSpot
+                end try
+            end tell
+        end putCursor
+
         -- New paragraphs after paragraph `aNumber`, 0 for the top. Gives the number of the first one.
         on addAfter(aNumber, someTexts, aStyle)
             set aText to my joinTexts(someTexts, return)
@@ -181,19 +240,19 @@ nonisolated enum OfficeScripts {
                 if aNumber > 0 then
                     set oldText to content of text object of paragraph aNumber of aDocument
                     if oldText is return and (aNumber is aTotal) then
-                        insert text aText at (create range aDocument start (start of content of text object of paragraph aNumber of aDocument) end (start of content of text object of paragraph aNumber of aDocument))
+                        my putText(start of content of text object of paragraph aNumber of aDocument, aText)
                         set firstOne to aNumber
                     else
                         set aSpot to end of content of text object of paragraph aNumber of aDocument
                         if aNumber is aTotal then
-                            insert text (return & aText) at (create range aDocument start (aSpot - 1) end (aSpot - 1))
+                            my putText(aSpot - 1, return & aText)
                         else
-                            insert text (aText & return) at (create range aDocument start aSpot end aSpot)
+                            my putText(aSpot, aText & return)
                         end if
                         set firstOne to aNumber + 1
                     end if
                 else
-                    insert text (aText & return) at (create range aDocument start 0 end 0)
+                    my putText(0, aText & return)
                     set firstOne to 1
                 end if
                 repeat with anIndex from firstOne to firstOne + (count of someTexts) - 1
@@ -206,7 +265,7 @@ nonisolated enum OfficeScripts {
         on bringUp(aNumber)
             tell application "Microsoft Word"
                 try
-                    select (create range active document start (start of content of text object of paragraph aNumber of active document) end (start of content of text object of paragraph aNumber of active document))
+                    my putCursor(start of content of text object of paragraph aNumber of active document)
                 end try
             end tell
         end bringUp
@@ -235,7 +294,7 @@ nonisolated enum OfficeScripts {
                     set aNew to my addAfter(aNumber, theTexts, my builtin("heading" & item 2 of theWords))
                     if thePlace starts with "here" then
                         set aSpot to (end of content of text object of paragraph aNew of aDocument) - 1
-                        select (create range aDocument start aSpot end aSpot)
+                        my putCursor(aSpot)
                     else
                         my bringUp(aNew)
                     end if
@@ -331,16 +390,30 @@ nonisolated enum OfficeScripts {
                 end if
                 if theVerb is "undo" then
                     undo aDocument times (thePlace as integer)
+                    if (count of theTexts) is 0 then return "Undone"
+                    -- One order can be several steps: on until everything is as it was.
+                    set aGoal to my fileText(item 1 of theTexts)
+                    set extraSteps to 0
+                    considering case
+                        repeat while my contentsOnly(my readAll()) is not aGoal
+                            if extraSteps ≥ 30 then
+                                redo aDocument times extraSteps
+                                return "Partly"
+                            end if
+                            undo aDocument times 1
+                            set extraSteps to extraSteps + 1
+                        end repeat
+                    end considering
                     return "Undone"
                 end if
                 if theVerb is "go" then
                     if thePlace is "start" then
-                        select (create range aDocument start 0 end 0)
+                        my putCursor(0)
                     else if thePlace is "end" then
-                        set aSpot to (end of content of text object of aDocument) - 1
-                        select (create range aDocument start aSpot end aSpot)
+                        my putCursor((end of content of text object of aDocument) - 1)
                     else if thePlace starts with "page " then
-                        select (navigate (text object of aDocument) to goto a page item position absolute count ((item 2 of theWords) as integer))
+                        set aSpot to navigate (text object of aDocument) to goto a page item position absolute count ((item 2 of theWords) as integer)
+                        my putCursor(start of content of aSpot)
                     else
                         set aName to thePlace
                         if (count of theTexts) > 0 then set aName to item 1 of theTexts
@@ -372,7 +445,7 @@ nonisolated enum OfficeScripts {
                     if theVerb is "font" then
                         set name of aFont to item 1 of theTexts
                     else if theVerb is "colour" then
-                        set color of aFont to my hexColour(item -1 of theWords)
+                        my giveColour(aFont, item -1 of theWords)
                     else if thePlace is "up" then
                         grow font aFont
                     else if thePlace is "down" then
@@ -386,17 +459,23 @@ nonisolated enum OfficeScripts {
             error "Word can't do “" & theVerb & "”"
         end doOrder
 
-        on hexColour(aName)
-            if aName is "red" then return {192, 0, 0}
-            if aName is "blue" then return {0, 90, 190}
-            if aName is "green" then return {0, 130, 60}
-            if aName is "orange" then return {230, 120, 0}
-            if aName is "yellow" then return {240, 190, 0}
-            if aName is "purple" then return {110, 50, 160}
-            if aName is "gray" then return {118, 118, 118}
-            if aName is "white" then return {255, 255, 255}
-            return {0, 0, 0}
-        end hexColour
+        on giveColour(aFont, aName)
+            tell application "Microsoft Word"
+                if aName is "orange" then
+                    set color of aFont to {230, 120, 0}
+                    return
+                end if
+                set anIndex to black
+                if aName is "red" then set anIndex to red
+                if aName is "blue" then set anIndex to blue
+                if aName is "green" then set anIndex to green
+                if aName is "yellow" then set anIndex to dark yellow
+                if aName is "purple" then set anIndex to violet
+                if aName is "gray" then set anIndex to gray50
+                if aName is "white" then set anIndex to white
+                set color index of aFont to anIndex
+            end tell
+        end giveColour
 
         on addTable(aNumber, someRows)
             set columnCount to 1
@@ -430,11 +509,13 @@ nonisolated enum OfficeScripts {
 
     private static let powerpoint = #"""
         on run argv
-            set theVerb to item 1 of argv
+            tell application "Microsoft PowerPoint" to set isOpen to (count of presentations) > 0
+            set theOrder to my withoutKeep(argv, isOpen)
+            set theVerb to item 1 of theOrder
             set thePlace to ""
-            if (count of argv) > 1 then set thePlace to item 2 of argv
+            if (count of theOrder) > 1 then set thePlace to item 2 of theOrder
             set theTexts to {}
-            if (count of argv) > 2 then set theTexts to items 3 thru -1 of argv
+            if (count of theOrder) > 2 then set theTexts to items 3 thru -1 of theOrder
             tell application "Microsoft PowerPoint"
                 if theVerb is "new" or (count of presentations) is 0 then
                     if theVerb is not "new" and theVerb is not "read" and theVerb is not "slide" and theVerb is not "cover" then error "There is no presentation open"
@@ -631,6 +712,20 @@ nonisolated enum OfficeScripts {
                 if theVerb is "count" then return aTotal as text
                 if theVerb is "undo" then
                     undo active presentation times (thePlace as integer)
+                    if (count of theTexts) is 0 then return "Undone"
+                    -- One order can be several steps: on until everything is as it was.
+                    set aGoal to my fileText(item 1 of theTexts)
+                    set extraSteps to 0
+                    considering case
+                        repeat while my contentsOnly(my readAll()) is not aGoal
+                            if extraSteps ≥ 30 then
+                                redo active presentation times extraSteps
+                                return "Partly"
+                            end if
+                            undo active presentation times 1
+                            set extraSteps to extraSteps + 1
+                        end repeat
+                    end considering
                     return "Undone"
                 end if
                 if theVerb is "present" then
@@ -900,7 +995,11 @@ nonisolated enum OfficeScripts {
                     end repeat
                     set end of theRows to my joinTexts(rowFormulas, character id 31)
                 end repeat
-                return my joinTexts({name of active workbook, name of active sheet, my addressOf(aUsed), my joinTexts(theRows, character id 30)}, character id 29)
+                set chartCount to 0
+                try
+                    set chartCount to count of chart objects of active sheet
+                end try
+                return my joinTexts({name of active workbook, name of active sheet, my addressOf(aUsed), my joinTexts(theRows, character id 30), chartCount as text}, character id 29)
             end tell
         end snapshot
 
@@ -919,6 +1018,12 @@ nonisolated enum OfficeScripts {
                 else
                     set formula of range (item 3 of theParts) of aSheet to theRows
                 end if
+                -- The charts that came after.
+                try
+                    repeat with anIndex from (count of chart objects of aSheet) to ((item 5 of theParts) as integer) + 1 by -1
+                        delete chart object anIndex of aSheet
+                    end repeat
+                end try
             end tell
             return "Restored"
         end restore
@@ -999,8 +1104,37 @@ nonisolated enum OfficeScripts {
                 return aLine
             end if
             if aValue is missing value then return ""
+            -- 12000 and not 1.2E+4.
+            if class of aValue is real then
+                if aValue mod 1 is 0 and aValue < 500000000 and aValue > -500000000 then return (aValue as integer) as text
+            end if
             return my tidy(aValue as text)
         end numberText
+
+        -- Excel gives numbers when asked, but no text and no cell, as INDEX does.
+        on outcome(aFormula)
+            set aBody to text 2 thru -1 of aFormula
+            tell application "Microsoft Excel"
+                try
+                    set aValue to evaluate name aFormula
+                    if class of aValue is in {real, integer, date, boolean, text} then return my numberText(aValue)
+                end try
+                try
+                    set isWrong to (evaluate name ("=ISERROR(" & aBody & ")")) as boolean
+                on error
+                    set isWrong to true
+                end try
+                if isWrong then error "Excel can't work out " & aFormula
+                if (evaluate name ("=ISNUMBER(" & aBody & ")")) as boolean then return my numberText(evaluate name ("=(" & aBody & ")+0"))
+                set aCount to (evaluate name ("=LEN(" & aBody & ")")) as integer
+                if aCount > 150 then set aCount to 150
+                set aText to ""
+                repeat with anIndex from 1 to aCount
+                    set aText to aText & (character id ((evaluate name ("=UNICODE(MID(" & aBody & "," & anIndex & ",1))")) as integer))
+                end repeat
+                return my tidy(aText)
+            end tell
+        end outcome
 
         on listOf(aThing, rowCount, columnCount)
             if rowCount is 1 and columnCount is 1 then return {{aThing}}
@@ -1050,6 +1184,35 @@ nonisolated enum OfficeScripts {
             end tell
             return my joinTexts(theLines, linefeed)
         end readAll
+
+        -- Excel's own way ends in an alert that waits for a click.
+        on swapText(oldText, newText)
+            set aTotal to 0
+            tell application "Microsoft Excel"
+                set aUsed to used range of active sheet
+                set rowCount to count of rows of aUsed
+                set columnCount to count of columns of aUsed
+                if rowCount * columnCount > 60000 then error "This sheet is too large for that. Use Edit → Find → Replace"
+                set theFormulas to my listOf(formula of aUsed, rowCount, columnCount)
+                set theValues to my listOf(value of aUsed, rowCount, columnCount)
+                repeat with r from 1 to rowCount
+                    set rowFormulas to item r of theFormulas
+                    repeat with c from 1 to columnCount
+                        set aText to (item c of rowFormulas) as text
+                        if aText contains oldText then
+                            set aChange to my joinTexts(my splitText(aText, oldText), newText)
+                            if aChange is not aText then
+                                if class of item c of item r of theValues is text and aChange is not "" and "0123456789+-.,(" contains character 1 of aChange then set aChange to "'" & aChange
+                                set formula of cell c of row r of aUsed to aChange
+                                set aTotal to aTotal + 1
+                            end if
+                        end if
+                    end repeat
+                end repeat
+            end tell
+            if aTotal is 0 then error "“" & oldText & "” isn't on this sheet"
+            return aTotal as text
+        end swapText
 
         on tableRange()
             tell application "Microsoft Excel"
@@ -1119,7 +1282,7 @@ nonisolated enum OfficeScripts {
                     end repeat
                     return my addressOf(get resize aStart row size (count of theRows) column size columnCount)
                 end if
-                if theVerb is "calc" then return my numberText(evaluate name (item 1 of theTexts))
+                if theVerb is "calc" then return my outcome(item 1 of theTexts)
                 if theVerb is "total" or theVerb is "count" then return my summed(theVerb, theWords, theTexts)
                 if theVerb is "go" then
                     select my theRange(thePlace)
@@ -1159,6 +1322,13 @@ nonisolated enum OfficeScripts {
                         set headerRow to first row index of aTable
                     end if
                     set lastRow to (first row index of aTable) + (count of rows of aTable) - 1
+                    -- A total under the table stays there.
+                    if theVerb is "sort" and lastRow > headerRow + 2 then
+                        set aLook to (formula of range (aColumn & lastRow) of active sheet) as text
+                        set aLabel to (string value of cell 1 of row (count of rows of aTable) of aTable) as text
+                        if (aLook contains "SUM(" or aLook contains "SUBTOTAL(" or aLook contains "AVERAGE(") and ((formula of range (aColumn & (lastRow - 1)) of active sheet) as text) does not contain "(" then set aLabel to "Total"
+                        if aLabel starts with "Tota" then set lastRow to lastRow - 1
+                    end if
                     set aTable to range (my columnLetter(first column index of aTable) & headerRow & ":" & my columnLetter((first column index of aTable) + (count of columns of aTable) - 1) & lastRow) of active sheet
                     if columnIndex < first column index of aTable or columnIndex > (first column index of aTable) + (count of columns of aTable) - 1 then error "Column " & aColumn & " isn't in the table"
                     if theVerb is "sort" then
@@ -1295,8 +1465,7 @@ nonisolated enum OfficeScripts {
                     return my addressOf(aRange)
                 end if
                 if theVerb is "replace" then
-                    replace (used range of active sheet) what (item 1 of theTexts) replacement (item 2 of theTexts)
-                    return "Replaced"
+                    return my swapText(item 1 of theTexts, item 2 of theTexts)
                 end if
             end tell
             error "Excel can't do “" & theVerb & "”"
@@ -1368,6 +1537,13 @@ nonisolated enum OfficeScripts {
                 set aUsed to used range of active sheet
                 set aLeft to (left position of aUsed) + (width of aUsed) + 30
                 set aTop to top of aRange
+                -- Under the ones that are there already.
+                try
+                    repeat with anIndex from 1 to count of chart objects of active sheet
+                        set aSpot to (top of chart object anIndex of active sheet) + (height of chart object anIndex of active sheet) + 15
+                        if aSpot > aTop then set aTop to aSpot
+                    end repeat
+                end try
                 set anObject to make new chart object at active sheet with properties {left position:aLeft, top:aTop, width:480, height:290}
                 set aChart to chart of anObject
                 set source data aChart source aRange

@@ -58,12 +58,35 @@ nonisolated enum OfficeScript {
         return text
     }
 
-    /// Too long for an argument, so through a file that only you can read and that is gone right after.
     static func restore(_ snapshot: String) async throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "nib-\(UUID().uuidString).txt")
-        guard FileManager.default.createFile(atPath: file.path, contents: Data(snapshot.utf8), attributes: [.posixPermissions: 0o600]) else { return }
+        let file = try note(snapshot)
         defer { try? FileManager.default.removeItem(at: file) }
         _ = try await run(.excel, ["restore", file.path], seconds: 60)
+    }
+
+    /// The order, and what was in the document before it.
+    static func keeping(_ app: WorkApp, _ arguments: [String]) async throws -> (text: String, before: String?) {
+        let file = try note("")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let text = try await run(app, ["keep", file.path] + arguments, seconds: 60)
+        return (text, try? String(contentsOf: file, encoding: .utf8))
+    }
+
+    /// Takes back `steps` in Word or PowerPoint, and on until the document is as it was.
+    static func undo(_ app: WorkApp, steps: Int, to before: String?) async throws {
+        guard let before else { return _ = try await run(app, ["undo", String(steps)]) }
+        let file = try note(before)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard try await run(app, ["undo", String(steps), file.path], seconds: 60) != "Partly" else {
+            throw Problem(text: "Not everything could be taken back. Look at the document, and press ⌘Z for the rest")
+        }
+    }
+
+    /// Too long for an argument, so through a file that only you can read and that is gone right after.
+    private static func note(_ text: String) throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appending(path: "nib-\(UUID().uuidString).txt")
+        guard FileManager.default.createFile(atPath: file.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600]) else { throw Problem(text: "No room for a temporary file") }
+        return file
     }
 
     /// "…: execution error: There is no slide 9; there are 4 (-2700)" → the part a person wants.
@@ -118,6 +141,7 @@ final class OfficeHands: WorkHands {
     private let ask: (String) async -> Bool
     /// For taking it back.
     private var steps = 0
+    private var before: String?
     private var sheets: [String] = []
     private var isSheetKnown = false
 
@@ -132,7 +156,10 @@ final class OfficeHands: WorkHands {
         if isNew { _ = try await OfficeScript.run(app, ["new"]) }
     }
 
-    func read() async throws -> WorkPage { WorkPage(app: app, record: try await OfficeScript.run(app, ["read"], seconds: 60)) }
+    func read() async throws -> WorkPage {
+        let record = try await OfficeScript.run(app, ["read"], seconds: 60)
+        return WorkPage(app: app, record: app == .excel ? ExcelNumber.plain(record) : record)
+    }
 
     func perform(_ order: WorkOrder) async -> WorkReply {
         if app == .excel, order.changes, !isSheetKnown {
@@ -140,8 +167,14 @@ final class OfficeHands: WorkHands {
             if let sheet = await OfficeScript.snapshot() { sheets.append(sheet) }
         }
         do {
-            let text = try await OfficeScript.run(app, Self.arguments(order, in: app), seconds: 60)
-            if order.changes { steps += Self.steps(order, in: app) }
+            let arguments = Self.arguments(order, in: app)
+            var text = ""
+            if app != .excel, order.changes, steps == 0 {
+                (text, before) = try await OfficeScript.keeping(app, arguments)
+            } else {
+                text = try await OfficeScript.run(app, arguments, seconds: 60)
+            }
+            if order.changes { steps += Self.steps(order) }
             // Another sheet is in front now.
             if order.verb == .sheet { isSheetKnown = false }
             return .good(app == .excel ? ExcelNumber.plain(text) : text)
@@ -150,10 +183,16 @@ final class OfficeHands: WorkHands {
 
     func confirm(_ question: String) async -> Bool { await ask(question) }
 
-    var trace: WorkPlaces.Trace? { steps > 0 ? WorkPlaces.Trace(app: app, steps: steps, sheets: sheets) : nil }
+    var trace: WorkPlaces.Trace? { steps > 0 ? WorkPlaces.Trace(app: app, steps: steps, before: before, sheets: sheets) : nil }
 
-    /// How many steps ⌘Z needs for one order: a slide with a title and points is three.
-    static func steps(_ order: WorkOrder, in app: WorkApp) -> Int { 1 }
+    /// How many steps ⌘Z needs for one order at least. What it is more than that shows from
+    /// the text of the document, but not when only the look of it changed.
+    static func steps(_ order: WorkOrder) -> Int {
+        guard order.verb == .style else { return 1 }
+        let ends = (order.place.split(separator: " ").first ?? "").split(separator: "-").compactMap { Int($0) }
+        guard let first = ends.first, let last = ends.last, last > first else { return 1 }
+        return last - first + 1
+    }
 
     static func arguments(_ order: WorkOrder, in app: WorkApp) -> [String] {
         var texts = order.texts

@@ -20,6 +20,13 @@ struct OfficeHandsTests {
         #expect(OfficeHands.arguments(WorkOrder(.text, "2", ["1.250,50"]), in: .word) == ["text", "2", "1.250,50"])
     }
 
+    @Test func countsWhatUndoNeeds() {
+        #expect(OfficeHands.steps(WorkOrder(.style, "3-7 bullets")) == 5)
+        #expect(OfficeHands.steps(WorkOrder(.style, "3 heading2")) == 1)
+        #expect(OfficeHands.steps(WorkOrder(.style, "selection heading2")) == 1)
+        #expect(OfficeHands.steps(WorkOrder(.slide, "end", ["Titel", "Punt"])) == 1)
+    }
+
     /// Reads the scripts in with the words of the app that is on this Mac; opens nothing.
     @Test(arguments: [WorkApp.word, .powerpoint, .excel])
     func scriptsAreInOrder(_ app: WorkApp) async throws {

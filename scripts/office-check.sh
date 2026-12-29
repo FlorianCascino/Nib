@@ -34,15 +34,11 @@ try() {
   local took=$(perl -MTime::HiRes=time -e "printf '%.2f', time - $started")
   if [ $code -eq 0 ]; then echo "   ok   $took  $* → $result"; else echo "   BAD  $took  $* → $result"; BAD=$((BAD + 1)); fi
 }
-# How many times undo it takes to get back to where it was.
+# Does something, and takes it back the way Nib does.
 back() {
-  local before; before=$(say read); try "$@" || return
-  local n; for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
-    [ "$(front)" = "$MINE" ] || { echo "   STOP: another document is in front"; return; }
-    say undo 1 >/dev/null
-    if [ "$(say read)" = "$before" ]; then echo "        undo × $n"; return; fi
-  done
-  echo "        undo: not back after 12"
+  local goal="$WORK/goal.txt"; : > "$goal"
+  try keep "$goal" "$@" || return
+  try undo 1 "$goal"
 }
 
 begin() {
@@ -97,7 +93,7 @@ excel() {
   try rows A1 "Maand | Omzet | Kosten | Status" "Januari | 12000 | 9000 | Open" "Februari | 15000.5 | 9500 | Dicht" "Maart | 9000 | 8800 | Open" "April | 21000 | 12000 | Open"
   try cell E1 Winst; try fill E2:E5 "=B2-C2"; try cell G1 "2026-12-31"; try cell G2 "12%"; try cell G3 "'0612345678"
   say read | sed 's/^/        /'
-  try snapshot; try calc "" "=SUM(B2:B5)"; try calc "" "=INDEX(A2:A5,MATCH(MAX(B2:B5),B2:B5,0))"; try calc "" "=SUM(B2:B5)*1000"; try count "B2:B5 AVERAGE"; try count "? SUM" Omzet
+  try snapshot; try calc "" "=SUM(B2:B5)"; try calc "" "=INDEX(A2:A5,MATCH(MAX(B2:B5),B2:B5,0))"; try calc "" "=SUM(B2:B5)*1000"; try calc "" '=A2&" x"'; try calc "" "=C3"; try calc "" "=1/0"; try calc "" '=TEXT(G1,"yyyy")'; try count "B2:B5 AVERAGE"; try count "? SUM" Omzet
   try go B2; try total "above SUM B6"; try count "selection SUM"; try sort "B down"; try sort "? up" Maand; try filter D Open; try filter "?" ">100" Omzet; try filter off
   try format "B2:B6 euro"; try format "? euro" Kosten; try format "1:1 header"; try format "G2 percent"; try mark "E2:E5 red" "<3000"; try mark "D2:D5 green" "Open"; try mark "A1 yellow" all
   try insert "row 3"; try delete "row 3"; try insert "column C"; try delete "column C"; try delete "column ?" Status; try freeze row; try width; try chart "column A1:B5" "Omzet per maand"; try chart "pie selection"
