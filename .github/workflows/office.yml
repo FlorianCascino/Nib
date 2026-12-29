@@ -12,7 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         app: [powerpoint, excel]
-    runs-on: macos-26
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

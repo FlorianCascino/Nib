@@ -1128,12 +1128,14 @@ nonisolated enum OfficeScripts {
                 if (evaluate name ("=ISNUMBER(" & aBody & ")")) as boolean then return my numberText(evaluate name ("=(" & aBody & ")+0"))
                 set aCount to (evaluate name ("=LEN(" & aBody & ")")) as integer
                 if aCount > 150 then set aCount to 150
-                set aText to ""
+                set theNumbers to {}
                 repeat with anIndex from 1 to aCount
-                    set aText to aText & (character id ((evaluate name ("=UNICODE(MID(" & aBody & "," & anIndex & ",1))")) as integer))
+                    set end of theNumbers to (evaluate name ("=UNICODE(MID(" & aBody & "," & anIndex & ",1))")) as integer
                 end repeat
-                return my tidy(aText)
             end tell
+            if theNumbers is {} then return ""
+            -- Not between "tell" and "end tell": a character is something else to Excel.
+            return my tidy(character id theNumbers)
         end outcome
 
         on listOf(aThing, rowCount, columnCount)
