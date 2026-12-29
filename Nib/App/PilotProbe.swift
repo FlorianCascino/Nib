@@ -177,6 +177,8 @@ enum PilotProbe {
     /// The whole section with a real local model, by typing tasks as you would.
     static func real(_ model: AppModel) async {
         guard let pilot = model.registry.modules.compactMap({ $0 as? PilotModule }).first else { return }
+        pilot.settings.thinker = .llama("unsloth/Qwen3.5-4B-GGUF:Q4_K_M")
+        print("ENGINE \((try? await pilot.reasoner.engine(for: pilot.settings.thinker, .heavy))?.name ?? "none")")
         print("ENGINE \((try? await pilot.reasoner.engine(for: .automatic, .heavy))?.name ?? "none") apple=\(LocalReasoner.isAppleModelReady) \(LocalReasoner.appleModelProblem ?? "")")
         pilot.settings.askFirst = false
         for sentence in (ProcessInfo.processInfo.environment["TASKS"] ?? "").components(separatedBy: "|") where !sentence.isEmpty {
