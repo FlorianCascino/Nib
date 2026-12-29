@@ -63,6 +63,10 @@ enum AppEvent: Equatable, Sendable {
     case mascotAway(Bool)
     /// Nib's panel opened or closed, with Nib in it.
     case panelShown(Bool)
+    /// Murmur has the words, and the summary when it makes one, of a new recording.
+    case recordingFinished(title: String, notes: String)
+    /// The notes of a meeting, for Pilot to take the action points out of.
+    case actionPoints(title: String, notes: String)
     /// Pilot asks another section to do something. The section answers at once in the reply.
     case asked(NibRequest, NibReply)
 }

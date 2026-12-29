@@ -126,6 +126,19 @@ final class SimMac: AgentHands {
             return actions[id]
         }
         switch step {
+        case .event(let title, let start, let minutes):
+            guard let moment = WrittenMoment(start), moment.hasTime else { return .failed("write the moment as 2026-12-30 10:00") }
+            events.append("event \(title) \(start)")
+            let parts = Calendar.current.dateComponents([.day, .month, .year, .hour, .minute], from: moment.date)
+            func two(_ number: Int?) -> String { String(format: "%02d", number ?? 0) }
+            state["eventSaved"] = "\(title) \(two(parts.day))-\(two(parts.month))-\(parts.year ?? 0) \(two(parts.hour)):\(two(parts.minute))"
+            state["eventMinutes"] = String(minutes)
+            return .did
+        case .remind(let text, let due):
+            if let due, WrittenMoment(due) == nil { return .failed("write the moment as 2026-12-30 10:00") }
+            events.append("remind \(text)" + (due.map { " \($0)" } ?? ""))
+            state["reminders"] = [state["reminders"], text].compactMap { $0 }.joined(separator: "\n")
+            return .did
         case .click(let target, let kind):
             var found: Widget?
             switch target {
@@ -198,6 +211,10 @@ final class SimMac: AgentHands {
         return true
     }
     func waitForPerson() async {}
+    func planned(from: String, days: Int) async -> String? {
+        events.append("agenda \(from) \(days)")
+        return state["planned"] ?? "Thursday 7 January\n09:00–10:00 Teamoverleg\nFriday 8 January\n14:00–14:30 Tandarts"
+    }
 }
 
 // MARK: - Apps

@@ -192,10 +192,33 @@ private struct PilotNowPage: View {
                         SectionIconButton(systemImage: "xmark", help: "Don't do this") { module.waiting.remove(order.id) }
                     }
                 }
+                ForEach(module.waiting.repeating) { command in
+                    PilotCard(symbol: "arrow.clockwise", title: command.spoken,
+                              detail: command.isOn ? "\(command.repeats.title) at \(command.time). Next: \(command.next.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" : "Off") {
+                        PilotSwitch(isOn: command.isOn, help: command.isOn ? "Skip this until you turn it on" : "Do this again") { module.waiting.turn(command.id, on: $0) }
+                        SectionIconButton(systemImage: "xmark", help: "Remove it") { module.waiting.remove(command.id) }
+                    }
+                }
+                ForEach(module.waiting.whenOrders) { order in
+                    PilotCard(symbol: "bolt", title: order.spoken, detail: order.isOn ? "\(order.everyTime ? "Every time" : "Once,") when \(order.happening.title)" : "Off") {
+                        PilotSwitch(isOn: order.isOn, help: order.isOn ? "Skip this until you turn it on" : "Do this again") { module.waiting.turn(order.id, on: $0) }
+                        SectionIconButton(systemImage: "xmark", help: "Remove it") { module.waiting.remove(order.id) }
+                    }
+                }
                 ForEach(module.waiting.scheduled) { command in
                     PilotCard(symbol: "clock", title: command.spoken,
                               detail: "\(command.date.formatted(date: Calendar.current.isDateInToday(command.date) ? .omitted : .abbreviated, time: .shortened)) in \(command.appName). The Mac must be awake and unlocked.") {
                         SectionIconButton(systemImage: "xmark", help: "Don't do this") { module.waiting.remove(command.id) }
+                    }
+                }
+            }
+            if let from = module.points.first?.from {
+                PilotHeading("Action points from \(from)")
+                ForEach(module.points) { point in
+                    PilotCard(symbol: "checklist", title: point.text, detail: point.owner) {
+                        SectionIconButton(systemImage: "bell", help: "Put it in Reminders") { module.remind(point) }
+                        SectionIconButton(systemImage: "play.fill", help: "Let Nib do this") { module.start(point) }
+                        SectionIconButton(systemImage: "xmark", help: "Leave it") { module.drop(point) }
                     }
                 }
             }
@@ -208,6 +231,16 @@ private struct PilotNowPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct PilotSwitch: View {
+    let isOn: Bool
+    let help: String
+    let turn: (Bool) -> Void
+
+    var body: some View {
+        Toggle("", isOn: Binding(get: { isOn }, set: turn)).labelsHidden().toggleStyle(.switch).controlSize(.mini).help(help)
     }
 }
 

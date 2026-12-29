@@ -12,6 +12,8 @@ nonisolated enum PilotPhrase: Equatable, Sendable {
     case again
     /// "Wat heb je onthouden?"
     case showNotes
+    /// "Draai de laatste taak terug".
+    case undoTask
 
     init?(_ sentence: String, routines: [Routine] = [], apps: [String] = []) {
         let text = TaskRequest.withoutName(sentence.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -19,6 +21,10 @@ nonisolated enum PilotPhrase: Equatable, Sendable {
         guard !plain.isEmpty else { return nil }
         if Self.repeats.contains(plain) { self = .again; return }
         if Self.asksNotes.contains(plain) { self = .showNotes; return }
+        if plain.contains(/^(?:draai|maak|zet|undo|revert|take back)\b.*\b(?:laatste|vorige|last|previous|die|that)\b.*\b(?:taak|task|opdracht)\b/) && plain.contains(/\b(?:terug|ongedaan|undo|revert|back)\b/) || ["draai dat terug", "draai dit terug", "draai het terug", "roll that back"].contains(plain) {
+            self = .undoTask
+            return
+        }
 
         if let match = text.firstMatch(of: /(?i)^(?:bewaar|onthoud|sla|save|keep|remember)\s+(?:dit|dat|deze taak|die taak|this|that|it|this task)\s+(?:op\s+)?(?:als|as)\s+(?:routine\s+)?[“"']?(.+?)[”"'.!]*$/) {
             self = .keepRoutine(String(match.1))

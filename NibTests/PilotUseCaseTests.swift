@@ -29,7 +29,7 @@ struct PilotUseCaseTests {
         "maak een map Project X op mijn bureaublad", "boek een vergaderruimte voor morgen tien uur", "exporteer deze dia's als pdf en mail ze naar Anna",
         "stuur Anna een antwoord dat donderdag 10:30 goed is", "open http://example.com/info.html en zoek uit hoe laat de trein naar Utrecht vertrekt", "open de mail van Anna en vat hem samen",
         "find the KPN bill and tell me the amount", "reply to Anna that Thursday works", "create a folder called Invoices", "rename this file to final report", "make a table with three columns",
-        "add milk to my shopping list", "search for flights to Rome next weekend", "put this in a new note", "beantwoord deze mail kort en vriendelijk", "schrijf in Notes dat ik morgen bel", "maak hier een grafiek van",
+        "search for flights to Rome next weekend", "put this in a new note", "beantwoord deze mail kort en vriendelijk", "schrijf in Notes dat ik morgen bel", "maak hier een grafiek van",
     ])
     func modelsHandle(sentence: String) {
         guard case .task(let request) = route(sentence) else { Issue.record("“\(sentence)” went to \(route(sentence))"); return }
@@ -38,8 +38,8 @@ struct PilotUseCaseTests {
     }
 
     @Test(arguments: [
-        "wat staat er in deze mail", "vat deze pagina samen", "hoeveel is mijn factuur van KPN", "welke afspraken heb ik morgen", "wie heeft dit document het laatst bewerkt", "wanneer vertrekt mijn trein", "leg deze foutmelding uit",
-        "staat er nog iets open in deze lijst?", "what does this error mean", "summarise this page", "how much was the bill", "which meetings do I have tomorrow", "who sent this", "explain this chart",
+        "wat staat er in deze mail", "vat deze pagina samen", "hoeveel is mijn factuur van KPN", "wie heeft dit document het laatst bewerkt", "wanneer vertrekt mijn trein", "leg deze foutmelding uit",
+        "staat er nog iets open in deze lijst?", "what does this error mean", "summarise this page", "how much was the bill", "who sent this", "explain this chart",
     ])
     func questionsAreQuestions(sentence: String) {
         guard case .task(let request) = route(sentence) else { Issue.record("“\(sentence)” went to \(route(sentence))"); return }

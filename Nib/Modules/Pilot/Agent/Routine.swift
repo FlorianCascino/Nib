@@ -42,7 +42,7 @@ nonisolated struct RecordedStep: Equatable, Codable, Sendable {
         case .scroll(let direction, _): action = .scroll(direction)
         case .open(let what): action = .open(what)
         case .menu(let path): action = .menu(path)
-        case .click(.spot, _), .drag, .wait, .look, .read, .say, .note, .ask, .show, .answer, .done, .fail: return nil
+        case .click(.spot, _), .drag, .wait, .look, .read, .event, .remind, .agenda, .say, .note, .ask, .show, .answer, .done, .fail: return nil
         }
         guard let number else { return }
         guard let element = view.element(number) else { return nil }
@@ -225,6 +225,9 @@ nonisolated extension PlanLine {
         case .wait(let seconds): return "wait \(seconds)"
         case .look: return "look"
         case .read(let number): return "read \(number)"
+        case .event(let title, let start, let minutes): return "event \(quote(title)) \(quote(start)) \(minutes)"
+        case .remind(let text, let due): return "remind \(quote(text))" + (due.map { " \(quote($0))" } ?? "")
+        case .agenda(let from, let days): return "agenda \(quote(from)) \(days)"
         case .say(let text): return "say \(quote(text))"
         case .note(let text): return "note \(quote(text))"
         case .ask(let text): return "ask \(quote(text))"

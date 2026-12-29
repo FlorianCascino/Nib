@@ -31,6 +31,10 @@ final class PilotModule: AssistantModule {
     @ObservationIgnored private var hasWarmed = false
     /// For "do that again".
     @ObservationIgnored private var lastSaid: String?
+    /// How much was in the calendar and reminders because of Nib before the last thing it did.
+    @ObservationIgnored private var agendaMark = 0
+    /// Out of the notes of a meeting, to go through one by one.
+    private(set) var points: [ActionPoint] = []
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private let keys = HoldKeyMonitor()
@@ -57,6 +61,7 @@ final class PilotModule: AssistantModule {
         self.context = context
         let runner = PilotRunner(context: context, settings: settings, reasoner: reasoner, live: live)
         runner.onProgress = { [weak self] text, tone in self?.show(text, tone: tone) }
+        runner.onTask = { [weak self] request in self?.startTask(request, reading: nil) }
         runner.overlay.onAway = { [events = context.events] isAway in events.post(.mascotAway(isAway)) }
         self.runner = runner
         applyCompanion()
@@ -78,7 +83,16 @@ final class PilotModule: AssistantModule {
         waiting.start()
         subscription = context.events.subscribe { [weak self] event in
             switch event {
-            case .needsAttention: self?.waiting.checkNow()
+            case .needsAttention(_, _, let notice):
+                self?.waiting.checkNow()
+                if let source = notice?.source { self?.happened(.asks(source)) }
+            case .taskFinished(_, _, let notice):
+                if let source = notice?.source { self?.happened(.finished(source)) }
+            case .timerFinished(let kind):
+                if kind == .focus { self?.happened(.focusDone) }
+            case .recordingFinished(let title, let notes):
+                self?.happened(.recordingDone, about: notes.isEmpty ? nil : AgentDocument(name: title, text: notes))
+            case .actionPoints(let title, let notes): self?.take(points: ActionPoint.list(in: notes, from: title))
             case .panelShown(let isShown): self?.runner?.overlay.isNibHome = isShown
             default: break
             }
@@ -411,6 +425,8 @@ final class PilotModule: AssistantModule {
                 return
             }
             understand(lastSaid, reading: reading)
+        case .undoTask:
+            undoLast(spoken)
         case .showNotes:
             let notes = store.notes.prefix(6).map { ($0.app.map { "\($0): " } ?? "") + $0.text }.joined(separator: "\n")
             show(notes.isEmpty ? "Nothing yet. Say “onthoud dat …” or “remember that …”." : notes, tone: .good, for: .seconds(8))
@@ -419,14 +435,64 @@ final class PilotModule: AssistantModule {
 
     // MARK: Tasks
 
-    private func startTask(_ request: TaskRequest, reading: ScreenReading?, routine: Routine? = nil) {
+    private func startTask(_ request: TaskRequest, reading: ScreenReading?, routine: Routine? = nil, about document: AgentDocument? = nil) {
         guard let context else { return }
         guard context.permissions.checkAccessibility() else {
             fail("Nib needs Accessibility to press and type for you", spoken: nil)
             return
         }
         lineTask?.cancel()
-        tasks?.add([request], reading: reading, routine: routine)
+        if !live.isRunning { agendaMark = runner?.agenda.count ?? 0 }
+        tasks?.add([request], reading: reading, routine: routine, about: document)
+    }
+
+    /// Takes back the last task: what it put in the calendar, and its steps.
+    private func undoLast(_ spoken: String) {
+        guard let runner else { return }
+        let isDutch = SpokenLanguage.isDutch(spoken)
+        let gone = runner.agenda.undo(downTo: agendaMark)
+        if gone > 0 {
+            finished(.done(isDutch ? "Weggehaald uit je agenda of herinneringen (\(gone))" : "Taken out of your calendar or reminders (\(gone))"), spoken: spoken)
+            return
+        }
+        guard let last = tasks?.last else {
+            finished(.failed(isDutch ? "Er is geen taak om terug te draaien" : "There is no task to take back"), spoken: spoken)
+            return
+        }
+        switch TaskUndo(last.request, last.steps) {
+        case .steps(let steps):
+            tasks?.forgetLast()
+            let request = TaskRequest(text: spoken)
+            startTask(request, reading: nil, routine: Routine(name: spoken, request: request, steps: steps))
+        case .task(let text):
+            tasks?.forgetLast()
+            startTask(TaskRequest(text: text), reading: nil)
+        case .nothing: finished(.failed(isDutch ? "De laatste taak heeft niets veranderd" : "The last task changed nothing"), spoken: spoken)
+        case .sent: finished(.failed(isDutch ? "Er is iets verstuurd, en dat kan Nib niet terughalen" : "Something was sent, and Nib can't take that back"), spoken: spoken)
+        }
+    }
+
+    // MARK: Action points
+
+    private func take(points new: [ActionPoint]) {
+        guard let from = new.first?.from else { return }
+        points.removeAll { $0.from == from }
+        points += new
+    }
+
+    func drop(_ point: ActionPoint) { points.removeAll { $0.id == point.id } }
+
+    func start(_ point: ActionPoint) {
+        drop(point)
+        submit(point.text, mode: settings.mode)
+    }
+
+    /// As a reminder, on the day the point names if it names one.
+    func remind(_ point: ActionPoint) {
+        drop(point)
+        var words = SentenceWords(point.text)
+        let plan = SpokenPlan.take(from: &words)
+        execute([.agenda(.remind(text: point.text, due: plan?.start, hasTime: plan?.hasTime ?? false, list: nil))], spoken: point.text)
     }
 
     /// From the field in the section: one task per line.
@@ -492,6 +558,25 @@ final class PilotModule: AssistantModule {
             finished(stand(order, spoken: spoken), spoken: spoken)
             return
         }
+        if case .repeating(let days, let hour, let minute, let later)? = commands.first {
+            guard let command = RepeatingCommand(spoken: spoken, repeats: days, hour: hour, minute: minute, commands: later) else { return }
+            waiting.add(command)
+            finished(.done("\(days.title) at \(command.time)"), spoken: spoken)
+            return
+        }
+        if case .whenever(let happening, let everyTime, let later)? = commands.first {
+            waiting.add(WhenOrder(spoken: spoken, happening: happening, everyTime: everyTime, commands: later))
+            finished(.done("\(everyTime ? "Every time" : "Once,") when \(happening.title)"), spoken: spoken)
+            return
+        }
+        // "Open wat Claude vraagt en lees het voor": the last part is for a model.
+        var commands = commands
+        var after: String?
+        if commands.count > 1, case .task(let text)? = commands.last {
+            after = text
+            commands.removeLast()
+        }
+        runner.isDutch = SpokenLanguage.isDutch(spoken)
         let before = work
         let mine = stops
         isWorking = true
@@ -502,8 +587,16 @@ final class PilotModule: AssistantModule {
                 self?.isWorking = false
                 return
             }
+            let mark = runner.agenda.count
             let outcome = await runner.run(commands, reading: reading)
             guard let self else { return }
+            if runner.agenda.count > mark { self.agendaMark = mark }
+            if let after, case .done = outcome, self.stops == mine {
+                self.isWorking = false
+                try? await Task.sleep(for: .milliseconds(700)) // the app that was opened comes in front
+                self.startTask(TaskRequest(sentence: after), reading: nil)
+                return
+            }
             // Nothing with that name: a model may still know what is meant.
             if case .failed(let reason) = outcome, self.mode != .handsFree, self.stops == mine, commands.count == 1, Self.canBecomeTask(commands[0], spoken, reason) {
                 self.isWorking = false
@@ -533,6 +626,12 @@ final class PilotModule: AssistantModule {
             // What you dictate is yours: it isn't kept.
             if !isDictation { add(PilotEntry(spoken: Self.withoutTypedText(spoken), result: Self.withoutTypedText(text), tone: .good)) }
             if isDictation { show(nil) } else { show(text, tone: .good, for: .seconds(1.8)) }
+        case .answer(let text):
+            if !isDictation { add(PilotEntry(spoken: spoken, result: text, tone: .good)) }
+            let time = PilotTasks.readingTime(text)
+            show(text, tone: .good, for: time)
+            runner?.overlay.show(answer: text, for: time)
+            tasks?.speak(text)
         case .question(let text):
             show(text, tone: .attention)
             // Unanswered, a question goes away by itself.
@@ -582,24 +681,66 @@ final class PilotModule: AssistantModule {
             missed(command, "You stopped it", quietly: true)
             return
         }
-        if case .task(let text)? = command.commands.first {
-            if let app { await context?.paste.activate(app) }
-            startTask(TaskRequest(sentence: text), reading: nil)
-            return
+        await carryOut(command.commands, spoken: command.spoken, in: app)
+    }
+
+    /// Does what was planned for this moment. A task is understood only now, so "vandaag" is
+    /// today and a routine is the way it is now.
+    private func carryOut(_ planned: [PilotCommand], spoken: String, in app: NSRunningApplication? = nil, about document: AgentDocument? = nil) async {
+        guard let runner else { return }
+        var commands = planned
+        if case .task(let text)? = planned.first {
+            switch PilotRoute(text, parser: parser, routines: store.routines) {
+            case .phrase(.runRoutine(let id)):
+                guard let routine = store.routines.first(where: { $0.id == id }) else { return }
+                run(routine)
+                return
+            case .commands(let found) where found.allSatisfy(CommandParser.canRunLater):
+                commands = found
+            default:
+                if let app { await context?.paste.activate(app) }
+                startTask(TaskRequest(sentence: text), reading: nil, about: document)
+                return
+            }
         }
         isWorking = true
-        let outcome = await runner.run(command.commands, in: app)
-        finished(outcome, spoken: command.spoken)
+        runner.isDutch = SpokenLanguage.isDutch(spoken)
+        let mark = runner.agenda.count
+        let outcome = await runner.run(commands, in: app)
+        if runner.agenda.count > mark { agendaMark = mark }
+        finished(outcome, spoken: spoken)
         switch outcome {
-        case .done(let text): context?.events.post(.taskFinished(title: text, detail: command.appName))
-        case .question(let text), .failed(let text): context?.events.post(.needsAttention(title: text, detail: command.spoken))
+        case .done(let text): context?.events.post(.taskFinished(title: text, detail: app?.localizedName ?? spoken))
+        case .answer(let text): context?.events.post(.taskFinished(title: spoken, detail: String(text.prefix(200))))
+        case .question(let text), .failed(let text): context?.events.post(.needsAttention(title: text, detail: spoken))
         }
     }
 
-    private func missed(_ command: ScheduledCommand, _ reason: String, quietly: Bool = false) {
-        add(PilotEntry(spoken: command.spoken, result: reason, tone: .attention))
+    // MARK: When something happens
+
+    private func happened(_ happening: Happening, about document: AgentDocument? = nil) {
+        for order in waiting.take(for: happening) {
+            Task { [weak self] in
+                // Behind the lock nothing happens. Come back within half an hour and it does.
+                for _ in 0..<180 where PilotWaiting.isScreenLocked { try? await Task.sleep(for: .seconds(10)) }
+                guard let self, let runner = self.runner else { return }
+                guard !PilotWaiting.isScreenLocked else { return self.notDone(order.spoken, "The Mac was locked") }
+                for _ in 0..<60 where self.mode == .commanding || self.mode == .dictating { try? await Task.sleep(for: .milliseconds(500)) }
+                await self.work?.value
+                await self.tasks?.finishAll()
+                runner.prepareCountdown(ring: nil)
+                guard await runner.countDown("“\(order.spoken)”") else { return self.notDone(order.spoken, "You stopped it", quietly: true) }
+                await self.carryOut(order.commands, spoken: order.spoken, about: document)
+            }
+        }
+    }
+
+    private func missed(_ command: ScheduledCommand, _ reason: String, quietly: Bool = false) { notDone(command.spoken, reason, quietly: quietly) }
+
+    private func notDone(_ spoken: String, _ reason: String, quietly: Bool = false) {
+        add(PilotEntry(spoken: spoken, result: reason, tone: .attention))
         if quietly { show(reason, tone: .attention, for: .seconds(2)) }
-        else { context?.events.post(.needsAttention(title: "Not done: “\(command.spoken)”", detail: reason)) }
+        else { context?.events.post(.needsAttention(title: "Not done: “\(spoken)”", detail: reason)) }
     }
 
     // MARK: Standing orders

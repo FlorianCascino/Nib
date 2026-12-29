@@ -27,6 +27,8 @@ final class PilotTasks {
     /// What the model has read of that already.
     private var prepared: AgentLoop.Prepared?
     private var replays: [UUID: Routine] = [:]
+    /// The text a task is about, when it came with one.
+    private var documents: [UUID: AgentDocument] = [:]
     /// The last task that worked, with the steps as they can be done again.
     private(set) var last: (request: TaskRequest, steps: [RecordedStep])?
 
@@ -41,12 +43,13 @@ final class PilotTasks {
 
     // MARK: In line
 
-    func add(_ requests: [TaskRequest], reading: ScreenReading? = nil, routine: Routine? = nil) {
+    func add(_ requests: [TaskRequest], reading: ScreenReading? = nil, routine: Routine? = nil, about document: AgentDocument? = nil) {
         for request in requests {
             live.queue.append(request)
             if let routine { replays[request.id] = routine }
         }
         if let first = requests.first, let reading { known[first.id] = reading }
+        if let first = requests.first, let document { documents[first.id] = document }
         guard worker == nil else { return }
         worker = Task { [weak self] in
             while let self, !Task.isCancelled, !self.live.queue.isEmpty {
@@ -59,6 +62,9 @@ final class PilotTasks {
 
     func removeFromQueue(_ id: UUID) { live.queue.removeAll { $0.id == id } }
 
+    /// It was taken back, so there is nothing to take back twice.
+    func forgetLast() { last = nil }
+
     /// Waits until everything in line is done.
     func finishAll() async { await worker?.value }
 
@@ -68,6 +74,7 @@ final class PilotTasks {
         live.queue.removeAll()
         known.removeAll()
         replays.removeAll()
+        documents.removeAll()
         loop?.stop()
     }
 
@@ -82,7 +89,7 @@ final class PilotTasks {
         prepared = nil
         let request = TaskRequest(sentence: sentence, mode: settings.mode)
         guard !live.isRunning, !SafetyGate.isPrivate(reading.snapshot.bundleID), let engine = try? await reasoner.engine(for: settings.thinker, .heavy) else { return }
-        guard engine.chatLimit > 0, !request.isQuestion, store.known(request) == nil, !reading.snapshot.elements.isEmpty else { return reasoner.warm(engine) }
+        guard engine.chatLimit > 0, !request.isQuestion, !request.isAboutDocument, store.known(request) == nil, !reading.snapshot.elements.isEmpty else { return reasoner.warm(engine) }
         let view = AgentView(snapshot: reading.snapshot, table: await MacHands.table(reading.snapshot, limit: engine.screenLimit, reading: false))
         let app = reading.snapshot.appName
         let turn = AgentPrompt.Turn(request: request, view: view, appNotes: store.notes(for: app), remembered: store.generalNotes, openApps: MacHands.openApps)
@@ -102,8 +109,15 @@ final class PilotTasks {
         let prepared = prepared
         self.prepared = nil
         runner.prepare()
+        runner.isDutch = SpokenLanguage.isDutch(request.text)
         live.begin(request)
         onLine?(request.text, .busy, nil)
+        var document = documents.removeValue(forKey: request.id)
+        var unread: String?
+        if document == nil, let file = await file(for: request) {
+            if let text = await FileText.read(file) { document = AgentDocument(name: file.lastPathComponent, text: text) }
+            else if request.file != nil { unread = file.lastPathComponent }
+        }
 
         let hands = MacHands(runner: runner, context: context, settings: settings, reasoner: reasoner)
         hands.onSay = { [weak self] text in self?.say(text) }
@@ -119,13 +133,15 @@ final class PilotTasks {
             // Stopped while the model was being looked up.
             if runner.isStopped {
                 result = .stopped
+            } else if let unread {
+                result = .failed(runner.isDutch ? "In “\(unread)” staat geen tekst die Nib kan lezen" : "There is no text in “\(unread)” that Nib can read")
             } else {
                 let gate = SafetyGate(request: request, countsDown: settings.askFirst)
                 let loop = AgentLoop(request: request, mind: mind, hands: hands, gate: gate)
                 loop.context = AgentLoop.Context(appNotes: { [notes = store.notes] app in notes.filter { $0.app == app }.map(\.text) },
                                                  remembered: store.generalNotes, today: Self.today(),
                                                  selection: SafetyGate.isPrivate(runner.frontApp()?.bundleIdentifier) ? nil : ScreenReader.selectedText(),
-                                                 prepared: reading == nil ? nil : prepared)
+                                                 document: document, prepared: reading == nil ? nil : prepared)
                 loop.onPhase = { [weak self] phase in
                     self?.live.phase = switch phase {
                     case .looking: .looking
@@ -224,13 +240,20 @@ final class PilotTasks {
         speak(text)
     }
 
-    private func speak(_ text: String) {
+    func speak(_ text: String) {
         guard settings.speaks, !text.isEmpty, !isListening() else { return }
         let words = AVSpeechUtterance(string: text)
         let language = SpokenLanguage.isDutch(text) ? (settings.speaksDutch ? settings.language : "nl-NL") : (settings.speaksDutch ? "en-US" : settings.language)
         // The best voice that is on this Mac already.
         words.voice = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == language }.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: language)
         voice.speak(words)
+    }
+
+    /// The file a question is about: the one that was found, or the document in front.
+    private func file(for request: TaskRequest) async -> URL? {
+        if let path = request.file { return URL(fileURLWithPath: path) }
+        guard request.isAboutDocument, let app = runner.frontApp(), !SafetyGate.isPrivate(app.bundleIdentifier) else { return nil }
+        return await CurrentFile.find(in: app)
     }
 
     // MARK: Small things

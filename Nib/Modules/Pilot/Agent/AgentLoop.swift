@@ -51,6 +51,8 @@ protocol AgentHands: AnyObject {
     func show(_ text: String, step: AgentStep, in view: AgentView) async -> Bool
     /// Holds the task while the person uses the mouse or keyboard themselves.
     func waitForPerson() async
+    /// What is planned on `days` days from `from` ("2026-12-30"), as text; nil when Nib can't know.
+    func planned(from: String, days: Int) async -> String?
     var openApps: [String] { get }
 }
 
@@ -102,6 +104,7 @@ final class AgentLoop {
         var remembered: [String] = []
         var today = ""
         var selection: String?
+        var document: AgentDocument?
         /// The screen the model has already read while the person was talking.
         var prepared: Prepared?
     }
@@ -134,6 +137,9 @@ final class AgentLoop {
     private var passage: String?
     /// The conversation runs in circles: the next turn begins a new one.
     private var startsAfresh = false
+    private var lastAnswer = ""
+    private var sameAnswers = 0
+    private var flagged: Set<String> = []
     private var steps = 0
     private var tried: [String: Int] = [:]
     /// Things that can't be undone and are done: once is enough.
@@ -176,7 +182,10 @@ final class AgentLoop {
         var proofs: [Proof] = []
         /// Every number on the screens so far: an answer with another one was made up.
         let seeks = request.isQuestion || request.wantsToKnow
-        var seen = Self.numbers(in: [request.text, context.selection ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
+        // A long text leaves less room for the screen, which matters less then.
+        let document = context.document?.cut(to: mind.isCompact ? 3000 : max(mind.chatLimit * 6 / 10, 12_000))
+        let screenLimit = document == nil ? mind.screenLimit : min(mind.screenLimit, 2500)
+        var seen = Self.numbers(in: [request.text, context.selection ?? "", document?.text ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
 
         while !isStopped {
             guard looks < limits.turns, steps < limits.steps else { return .failed(inTheirLanguage("Dit duurde te veel stappen, dus ik ben gestopt", "This took too many steps, so I stopped")) }
@@ -184,15 +193,16 @@ final class AgentLoop {
 
             onPhase?(.looking)
             let old = chat.isEmpty ? (mind.chatLimit > 0 && !request.isQuestion ? context.prepared?.table : nil) : lastTable
-            let view = await timed(\.looking) { await hands.look(limit: mind.screenLimit, reading: request.isQuestion, withPicture: wantsPicture && mind.seesPictures, after: old) }
+            let view = await timed(\.looking) { await hands.look(limit: screenLimit, reading: request.isQuestion && document == nil, withPicture: wantsPicture && mind.seesPictures, after: old) }
             looks += 1
             guard !isStopped else { return .stopped }
-            if didAct, feedback == nil, lastFingerprint == view.fingerprint {
+            let isUnchanged = lastFingerprint == view.fingerprint
+            if didAct, feedback == nil, isUnchanged {
                 feedback = "Nothing on the screen changed after that. If it should have, try another way."
             }
             lastFingerprint = view.fingerprint
             didAct = false
-            if seeks { for element in view.snapshot.elements { seen.formUnion(Self.numbers(in: element.label)); if let value = element.value { seen.formUnion(Self.numbers(in: value)) } } }
+            do { for element in view.snapshot.elements { seen.formUnion(Self.numbers(in: element.label)); if let value = element.value { seen.formUnion(Self.numbers(in: value)) } } }
             if let last = lastSnapshot, last.appName != view.snapshot.appName, !SafetyGate.isPrivate(last.bundleID) {
                 let text = last.gist(limit: mind.isCompact ? 400 : 900)
                 if !text.isEmpty { carried = "\(last.appName) said before this:\n\(text)" }
@@ -211,7 +221,7 @@ final class AgentLoop {
 
             let turn = AgentPrompt.Turn(request: request, record: record, feedback: feedback, passage: passage, view: view,
                                         appNotes: context.appNotes(view.snapshot.appName), remembered: context.remembered,
-                                        openApps: hands.openApps, selection: context.selection, carried: carried, today: context.today)
+                                        openApps: hands.openApps, document: document, selection: context.selection, carried: carried, today: context.today)
             feedback = nil
             passage = nil
             prepare(turn, isSameApp: isSameApp)
@@ -254,7 +264,9 @@ final class AgentLoop {
                         ending = step
                         break batch
                     }
-                    let next = await take(step, in: view)
+                    let next: Next
+                    if let sum = madeUp(in: step, seen) { next = .lookAgain("\(sum) isn't anywhere on the screens you saw, so it wasn't typed. Go and look it up first, and note it.") }
+                    else { next = await take(step, in: view) }
                     switch next {
                     case .skipped: break
                     case .passed(let remark): feedback = remark
@@ -277,6 +289,16 @@ final class AgentLoop {
             }
             planning?.cancel()
             pace.add(speed)
+            // A model that gives the same answer on the same screen keeps doing so.
+            let said = written.joined(separator: "\n")
+            sameAnswers = isUnchanged && !said.isEmpty && said == lastAnswer ? sameAnswers + 1 : 0
+            lastAnswer = said
+            if sameAnswers == 2 {
+                startsAfresh = true
+                feedback = "You keep giving the same answer: \(said.prefix(80)). That brings nothing new. Try another way, or fail and say what is missing."
+            } else if sameAnswers > 4 {
+                return .failed(inTheirLanguage("Ik kom niet verder dan “\(said.prefix(60))”", "I'm stuck at “\(said.prefix(60))”"))
+            }
             guard !isStopped else { return .stopped }
             if let error {
                 // A conversation that turned out too long for the model: once more, in short.
@@ -440,6 +462,20 @@ final class AgentLoop {
         return result
     }
 
+    /// An amount or a long number to type that was on no screen and in no task: small models
+    /// fill those in from nowhere. The first time only; it may still have a reason.
+    private func madeUp(in step: AgentStep, _ seen: Set<String>) -> String? {
+        guard case .type(let text, _) = step, request.mode == .act else { return nil }
+        for match in text.matches(of: /\d{1,3}(?:[.\x20]\d{3})+(?:,\d{2})?|\d+,\d{2}\b|\d{4,}/) {
+            let plain = String(match.0).filter(\.isNumber)
+            // Years, and dates or times written out.
+            if plain.count == 4, let year = Int(plain), (1900...2100).contains(year) { continue }
+            if plain.count < 3 || seen.contains(where: { $0 == plain || $0.contains(plain) }) || !flagged.insert(plain).inserted { continue }
+            return String(match.0)
+        }
+        return nil
+    }
+
     /// "I noted the answer" is no answer to a person; the note is.
     private func worded(_ answer: String) -> String {
         guard let noted, !Set(SpokenText.words(answer)).isDisjoint(with: ["genoteerd", "opgeslagen", "opgeschreven", "notitie", "noted", "saved", "recorded"]) else { return answer }
@@ -486,7 +522,7 @@ final class AgentLoop {
         }
 
         if request.mode == .rehearse {
-            if step.acts || step == .look { onStep?(StepRecord(text: summary, state: .skipped)) }
+            if step.acts || step.plans || step == .look { onStep?(StepRecord(text: summary, state: .skipped)) }
             else if case .say(let text) = step { onStep?(StepRecord(text: text, state: .skipped)) }
             return .skipped
         }
@@ -518,13 +554,31 @@ final class AgentLoop {
             if text.isEmpty { return .lookAgain("“\(name.prefix(60))” has no text to read.") }
             if times == 2 {
                 let use = request.isQuestion || request.wantsToKnow ? "Write answer \"…\" now with what it says, or go and look somewhere else." : "Go on with the task."
-                return .lookAgain("You have read “\(name.prefix(60))” already, it is above and hasn't changed. \(use)")
+                // An answer in the same breath still counts: it has read this.
+                return .passed("You have read “\(name.prefix(60))” already, it is above and hasn't changed. \(use)")
             }
             startsAfresh = times == 3
             let limit = mind.isCompact ? 1500 : max(mind.screenLimit, 4000)
             record.append("You read “\(name.prefix(60))”: \(text.count) characters")
             passage = "The text of “\(name.prefix(60))”:\n<<<\n\(text.prefix(limit))\n>>>" + (text.count > limit ? "\n(\(text.count - limit) more characters don't fit)" : "")
             return .lookAgain(nil)
+        case .agenda(let from, let days):
+            onStep?(StepRecord(text: summary, state: .done))
+            tried[summary, default: 0] += 1
+            guard tried[summary, default: 0] < 3 else { return .end(.failed(inTheirLanguage("Ik kom niet verder dan je agenda lezen", "I'm stuck reading your calendar"))) }
+            guard let text = await timed(\.looking, { await hands.planned(from: from, days: days) }) else {
+                record.append("\(summary): failed, Nib may not read the calendar")
+                return .lookAgain("Nib can't read the calendar. Open the app the person uses for it, or fail.")
+            }
+            record.append("You read the calendar of \(from), \(days) days")
+            passage = "Planned from \(from), \(days) days:\n<<<\n\(text.prefix(4000))\n>>>"
+            return .lookAgain(nil)
+        case .event, .remind:
+            guard request.mode == .act else {
+                await hands.say(summary)
+                return .carryOn
+            }
+            return await plan(step, summary, in: view)
         case .wait(let seconds):
             onPhase?(.waiting)
             let started = ContinuousClock.now
@@ -599,6 +653,12 @@ final class AgentLoop {
         // A task that sends or deletes a second time needs a yes: small models forget that
         // they already did.
         if case .countdown(let what) = verdict, lastDeed != nil, !mind.isReplay, !["confirm", "bevestig"].contains(where: summary.lowercased().contains) { verdict = .ask("\(what), once more?") }
+        // "Merge als alle checks groen zijn": first in words what the screen says about it.
+        if verdict != .go, !mind.isReplay, tried["condition", default: 0] == 0, let condition = request.condition {
+            tried["condition"] = 1
+            close(.skipped)
+            return .lookAgain("Not yet: the task has a condition, “\(condition)”. First write note \"…\" with what the screen says about exactly that. If it isn't so, write fail and why. Only if it is so, do this step.")
+        }
         switch verdict {
         case .go: break
         case .refuse(let reason):
@@ -653,6 +713,49 @@ final class AgentLoop {
             return .lookAgain("“\(summary)” wasn't possible: that thing has gone or changed. This is the new screen.")
         case .failed(let reason):
             close(.failed)
+            record.append("\(summary): failed, \(reason)")
+            return .lookAgain("“\(summary)” failed: \(reason)")
+        }
+    }
+
+    /// An appointment or a reminder. Nothing on the screen changes, so the rest of the answer
+    /// still holds.
+    private func plan(_ step: AgentStep, _ summary: String, in view: AgentView) async -> Next {
+        guard settled.insert(summary).inserted else { return .passed("“\(summary)” is done already. Don't do it twice.") }
+        var line = StepRecord(text: summary)
+        let start = ContinuousClock.now
+        func close(_ state: StepRecord.State) {
+            line.state = state
+            line.duration = Self.seconds(since: start)
+            onStep?(line)
+        }
+        onStep?(line)
+        switch gate.check(step, in: view) {
+        case .go: break
+        case .refuse(let reason):
+            close(.failed)
+            record.append("\(summary): refused, because \(reason).")
+            return .lookAgain("Nib refused “\(summary)”: \(reason).")
+        case .ask(let question), .countdown(let question):
+            onPhase?(.waiting)
+            guard await timed(\.waiting, { await hands.confirm(question, step: step, in: view) }), !isStopped else {
+                close(.skipped)
+                return .end(isStopped ? .stopped : .failed(inTheirLanguage("Niet gedaan: je zei geen ja", "Not done: you didn't say yes")))
+            }
+        }
+        onPhase?(.working)
+        switch await timed(\.acting, { await hands.perform(step, in: view) }) {
+        case .did, .didAndMoved:
+            close(.done)
+            lastDeed = summary
+            record.append("\(summary): done")
+            return .carryOn
+        case .gone:
+            close(.failed)
+            return .lookAgain("“\(summary)” didn't work.")
+        case .failed(let reason):
+            close(.failed)
+            settled.remove(summary)
             record.append("\(summary): failed, \(reason)")
             return .lookAgain("“\(summary)” failed: \(reason)")
         }

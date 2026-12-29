@@ -17,6 +17,8 @@ final class MurmurModule: AssistantModule {
     private(set) var isRunning = false
     /// When Murmur last answered; an older Murmur without the bridge never does.
     private(set) var lastHeard: Date?
+    /// Why taking the action points of a recording didn't work.
+    private(set) var pointsNote: String?
 
     var showInNib: Bool {
         didSet {
@@ -88,6 +90,13 @@ final class MurmurModule: AssistantModule {
             guard state.isRecording != wants else { return reply.answer(wants ? "Murmur is recording already" : "Murmur isn't recording", isGood: false) }
             send(wants ? "start" : "stop")
             reply.answer(wants ? "Murmur is recording" : "Recording stopped")
+        case .actionPoints:
+            guard let newest = state.recent.first else { return reply.answer("Er is nog geen opname in Murmur.", "There is no recording in Murmur yet.", isGood: false) }
+            guard let notes = MurmurNotes.read(newest.id) else { return reply.answer("Van “\(newest.title)” is geen verslag gevonden.", "No notes were found for “\(newest.title)”.", isGood: false) }
+            let points = notes.openPoints
+            guard !points.isEmpty else { return reply.answer("In “\(notes.title)” staan geen actiepunten.", "There are no action points in “\(notes.title)”.") }
+            reply.answer("\(notes.title):\n" + points.map { "• \($0)" }.joined(separator: "\n"))
+            events?.post(.actionPoints(title: notes.title, notes: notes.text))
         default: break
         }
     }
@@ -112,7 +121,16 @@ final class MurmurModule: AssistantModule {
         lastHeard = .now
         isRunning = true
         let fresh = MurmurBridge.parse(info)
+        let done = MurmurBridge.finished(before: state, now: fresh)
         if fresh != state { state = fresh }
+        if let done {
+            // Murmur writes the file just before it tells.
+            Task { [events] in
+                try? await Task.sleep(for: .seconds(1))
+                let notes = MurmurNotes.read(done.id)
+                events?.post(.recordingFinished(title: notes?.title ?? done.title, notes: notes?.text ?? ""))
+            }
+        }
         updateActivity()
     }
 
@@ -121,6 +139,16 @@ final class MurmurModule: AssistantModule {
         guard active != wasActive else { return }
         wasActive = active
         events?.post(.activityChanged(source: "murmur", active: active))
+    }
+
+    /// Hands the action points of a recording to Pilot, to go through one by one.
+    func takeOver(_ recording: MurmurBridge.Recent) {
+        guard let notes = MurmurNotes.read(recording.id), !notes.openPoints.isEmpty else {
+            pointsNote = "No action points in “\(recording.title)”"
+            return
+        }
+        pointsNote = "\(notes.openPoints.count) action points are in Pilot now"
+        events?.post(.actionPoints(title: notes.title, notes: notes.text))
     }
 
     // MARK: Commands
@@ -423,20 +451,24 @@ struct MurmurView: View {
         if !module.state.recent.isEmpty {
             Text("Recent").font(.caption).foregroundStyle(.white.opacity(0.55)).padding(.top, 2)
             ForEach(module.state.recent.prefix(3)) { item in
-                Button { module.openLibrary(item.id) } label: {
-                    HStack {
-                        Text(item.title).lineLimit(1).foregroundStyle(.white.opacity(0.85))
-                        Spacer(minLength: 0)
-                        Text(item.duration).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                HStack(spacing: 4) {
+                    Button { module.openLibrary(item.id) } label: {
+                        HStack {
+                            Text(item.title).lineLimit(1).foregroundStyle(.white.opacity(0.85))
+                            Spacer(minLength: 0)
+                            Text(item.duration).monospacedDigit().foregroundStyle(.white.opacity(0.5))
+                        }
+                        .font(.system(size: 12))
+                        .padding(.horizontal, Spacing.s)
+                        .frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.05)))
+                        .contentShape(Rectangle())
                     }
-                    .font(.system(size: 12))
-                    .padding(.horizontal, Spacing.s)
-                    .frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.05)))
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    SectionIconButton(systemImage: "checklist", help: "Give the action points to Pilot, to go through one by one") { module.takeOver(item) }
                 }
-                .buttonStyle(.plain)
             }
+            if let note = module.pointsNote { Text(note).font(.caption).foregroundStyle(.white.opacity(0.55)) }
         }
     }
 

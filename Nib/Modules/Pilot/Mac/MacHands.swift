@@ -153,6 +153,7 @@ final class MacHands: AgentHands {
 
     func perform(_ step: AgentStep, in view: AgentView) async -> StepOutcome {
         guard !PilotWaiting.isScreenLocked else { return .failed("the screen is locked") }
+        if step.plans { return await runner.agenda.add(step, isDutch: runner.isDutch) }
         guard let app = runner.frontApp() else { return .failed("there is no app in front") }
         switch step {
         case .open, .menu: break
@@ -381,7 +382,7 @@ final class MacHands: AgentHands {
 
     func confirm(_ question: String, step: AgentStep, in view: AgentView) async -> Bool {
         ring(step, in: view)
-        return await runner.askYes(question)
+        return await runner.askYes(await runner.agenda.question(for: step, isDutch: runner.isDutch) ?? question)
     }
 
     func countDown(_ what: String, step: AgentStep, in view: AgentView) async -> Bool {
@@ -390,6 +391,8 @@ final class MacHands: AgentHands {
     }
 
     func ask(_ question: String) async -> String? { await runner.askOpen(question) }
+
+    func planned(from: String, days: Int) async -> String? { await runner.agenda.planned(from: from, days: days, isDutch: runner.isDutch) }
 
     func say(_ text: String) async { onSay?(text) }
 

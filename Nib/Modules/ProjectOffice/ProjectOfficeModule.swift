@@ -38,6 +38,7 @@ final class ProjectOfficeModule: AssistantModule {
 
     @ObservationIgnored private var events: EventBus?
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var subscription: EventSubscription?
     @ObservationIgnored private var tracker = ProjectOfficeTracker()
     @ObservationIgnored private var wasWorking = false
     @ObservationIgnored private var actionsRunning = 0
@@ -52,6 +53,9 @@ final class ProjectOfficeModule: AssistantModule {
 
     func start(context: ModuleContext) {
         events = context.events
+        subscription = context.events.subscribe { [weak self] event in
+            if case .asked(let request, let reply) = event { self?.answer(request, reply) }
+        }
         loop = Task { [weak self] in
             await self?.refresh()
             if let self, self.startAtLaunch, self.state == .off { await self.startServer() }
@@ -67,6 +71,8 @@ final class ProjectOfficeModule: AssistantModule {
     func stop() {
         loop?.cancel()
         loop = nil
+        subscription?.cancel()
+        subscription = nil
         if wasWorking {
             wasWorking = false
             events?.post(.activityChanged(source: "projectOffice", active: false))
@@ -159,6 +165,30 @@ final class ProjectOfficeModule: AssistantModule {
     }
 
     // MARK: Approvals
+
+    /// Asked in Pilot. A decision always waits for a yes that names it.
+    private func answer(_ request: NibRequest, _ reply: NibReply) {
+        guard request.section == "Project Office" else { return }
+        guard isRunning, let waiting = overview?.waiting else { return reply.answer("Project Office draait niet.", "Project Office isn't running.", isGood: false) }
+        func name(_ item: ProjectOfficeWaiting) -> String { "\(item.projectName): \(item.title)" }
+        switch request {
+        case .decisions:
+            guard !waiting.isEmpty else { return reply.answer("Er wacht niets op een besluit.", "Nothing is waiting for a decision.") }
+            reply.answer(waiting.prefix(6).map { name($0) + ($0.note.map { ". \($0.prefix(160))" } ?? "") }.joined(separator: "\n") + (waiting.count > 6 ? "\n… +\(waiting.count - 6)" : ""))
+        case .decide(let approve, let words):
+            let found = waiting.filter { NibRequest.names(words, $0.projectName, $0.title, $0.note) }
+            guard let item = found.first else { return reply.answer("Zo'n besluit wacht er niet.", "There is no decision like that waiting.", isGood: false) }
+            guard found.count == 1 else { return reply.answer("Er wachten er meer. Welke? " + found.prefix(4).map(name).joined(separator: "; "), "There is more than one. Which? " + found.prefix(4).map(name).joined(separator: "; "), isGood: false) }
+            let isDutch = reply.isDutch
+            reply.ask(isDutch ? "\(approve ? "Goedkeuren" : "Afwijzen"): “\(name(item))”?" : "\(approve ? "Approve" : "Reject") “\(name(item))”?") { [weak self] in
+                guard let self else { return (isDutch ? "Niet gedaan" : "Not done", false) }
+                await self.decide(item, approved: approve)
+                if let error = self.lastError { return (error, false) }
+                return (isDutch ? "\(approve ? "Goedgekeurd" : "Afgewezen"): \(name(item))" : "\(approve ? "Approved" : "Rejected"): \(name(item))", true)
+            }
+        default: break
+        }
+    }
 
     func decide(_ waiting: ProjectOfficeWaiting, approved: Bool, note: String = "") async {
         guard let base = baseURL, !deciding.contains(waiting.id) else { return }

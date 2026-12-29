@@ -6,6 +6,8 @@ import AppKit
 final class PilotRunner {
     enum Outcome: Equatable {
         case done(String)
+        /// Something to read: what is planned, what came in.
+        case answer(String)
         /// Waiting for a yes or a number; the overlay shows what it is about.
         case question(String)
         case failed(String)
@@ -16,12 +18,18 @@ final class PilotRunner {
         case confirm(() async -> Outcome)
         case choose(ScreenReading, [Int], ClickKind)
         case grid(CGRect)
+        case files([FileFinder.Found], FileRequest.Then)
     }
 
     let overlay = PilotOverlay()
     let input = InputDriver()
     /// Short progress under the notch while something takes a moment.
     var onProgress: ((String, StatusTone) -> Void)?
+    /// Something for a model, after a command did its part.
+    var onTask: ((TaskRequest) -> Void)?
+    let agenda = AgendaKeeper()
+    /// The language to answer in, from what was said.
+    var isDutch = false
 
     private let context: ModuleContext
     private let settings: PilotSettings
@@ -209,15 +217,29 @@ final class PilotRunner {
             return await write(request)
         case .nib(let request):
             if case .paste = request, let app { await context.paste.activate(app) }
-            let reply = NibReply()
+            let reply = NibReply(isDutch: isDutch)
             context.events.post(.asked(request, reply))
             guard let text = reply.text else { return .failed("The \(request.section) section is off. Turn it on in Settings → Modules.") }
-            return reply.isGood ? .done(text) : .failed(text)
+            if let action = reply.action {
+                return askFirst(text) {
+                    let result = await action()
+                    return result.isGood ? .done(result.text) : .failed(result.text)
+                }
+            }
+            return reply.isGood ? (request.isQuestion ? .answer(text) : .done(text)) : .failed(text)
         case .mac(let action):
             switch await MacControls.perform(action, app: app ?? frontApp(), input: input) {
             case .done(let text): return .done(text)
             case .failed(let text): return .failed(text)
             }
+        case .agenda(let request):
+            return outcome(of: await agenda.handle(request, isDutch: isDutch))
+        case .file(let request):
+            return await find(request)
+        case .pasteChanged(let request):
+            return await pasteChanged(request)
+        case .shortcut(let name):
+            return await runShortcut(name)
         case .showNumbers:
             return await showNumbers(app: app, known: known)
         case .showGrid:
@@ -236,9 +258,83 @@ final class PilotRunner {
         case .no, .hide:
             clearPending()
             return .done("OK")
-        case .stopListening, .schedule, .standingOrder, .task:
+        case .stopListening, .schedule, .standingOrder, .task, .repeating, .whenever:
             return .failed("Not here") // the module handles these before they get here
         }
+    }
+
+    /// Shows what would happen; a yes does it.
+    private func askFirst(_ question: String, _ action: @escaping () async -> Outcome) -> Outcome {
+        pending = .confirm(action)
+        return .question("\(question) Say yes, or tap \(settings.commandKey.title)")
+    }
+
+    private func outcome(of answer: AgendaKeeper.Answer) -> Outcome {
+        switch answer {
+        case .text(let text): return .answer(text)
+        case .done(let text): return .done(text)
+        case .failed(let text): return .failed(text)
+        case .ask(let question, let action):
+            return askFirst(question) { [weak self] in
+                guard let self else { return .failed("Stopped") }
+                return self.outcome(of: await action())
+            }
+        }
+    }
+
+    // MARK: Files and shortcuts
+
+    private func find(_ request: FileRequest) async -> Outcome {
+        onProgress?("Looking for \(request.spokenDescription)…", .busy)
+        let found = await FileFinder.find(request)
+        guard !isStopped else { return .failed("Stopped") }
+        guard let best = found.first else { return .failed(isDutch ? "Geen bestand gevonden voor \(request.spokenDescription)" : "No file found for \(request.spokenDescription)") }
+        // One that stands out, or the newest when that was asked.
+        if found.count == 1 || request.isNewest || (request.then != .show && best.score - found[1].score > 2) { return use(best, request.then) }
+        pending = .files(found, request.then)
+        let list = found.enumerated().map { index, file in "\(index + 1)  \(file.name)" + (file.date.map { ", \($0.formatted(.relative(presentation: .named)))" } ?? "") }.joined(separator: "\n")
+        overlay.show(answer: list, for: .seconds(45))
+        return .question((isDutch ? "Welke? Zeg het nummer.\n" : "Which one? Say the number.\n") + list)
+    }
+
+    private func use(_ file: FileFinder.Found, _ then: FileRequest.Then) -> Outcome {
+        switch then {
+        case .open:
+            guard NSWorkspace.shared.open(file.url) else { return .failed("“\(file.name)” couldn't be opened") }
+            return .done("Opened \(file.name)")
+        case .show:
+            NSWorkspace.shared.activateFileViewerSelecting([file.url])
+            return .done("Found: \(file.name)")
+        case .ask(let question):
+            var request = TaskRequest(text: question, isQuestion: true)
+            request.file = file.url.path
+            onTask?(request)
+            return .done("Reading \(file.name)")
+        }
+    }
+
+    private func pasteChanged(_ request: String) async -> Outcome {
+        guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't write here") }
+        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return .failed(isDutch ? "Er staat geen tekst op het klembord" : "There is no text on the clipboard") }
+        let app = frontApp()
+        onProgress?("Writing on this Mac…", .busy)
+        do {
+            let result = try await reasoner.write(request + (isDutch ? " (verander de tekst zo; geef alleen de nieuwe tekst)" : " (change the text like that; give only the new text)"), text: text, with: settings.thinker)
+            guard !isStopped else { return .failed("Stopped") }
+            guard await context.paste.paste(.text(result), plainText: true, into: app) else { return .failed("Copied. Allow Accessibility so Nib can paste it.") }
+            return .done("Pasted, changed as you asked")
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    private func runShortcut(_ name: String) async -> Outcome {
+        let names = await ShortcutRunner.names()
+        guard let match = AgendaKeeper.match(name, in: names) else { return .failed(isDutch ? "Er is geen opdracht “\(name)” in de app Opdrachten" : "There is no shortcut called “\(name)”") }
+        onProgress?("Running “\(match)”…", .busy)
+        guard let result = await ShortcutRunner.run(match) else { return .failed("“\(match)” didn't finish") }
+        let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty || text.count > 1500 ? .done("Ran “\(match)”") : .answer(text)
     }
 
     private func clearPending() {
@@ -426,6 +522,10 @@ final class PilotRunner {
             pending = .grid(cell)
             overlay.show(grid: cell)
             return .question("Say a number to zoom in, then “click”")
+        case .files(let files, let then):
+            guard files.indices.contains(number - 1) else { return .question("There is no \(number)") }
+            clearPending()
+            return use(files[number - 1], then)
         case .confirm, nil:
             // No numbers on screen: "klik op 14" means something called 14.
             return await click(SpokenTarget(phrase: String(number)), .single, app: app, known: known)

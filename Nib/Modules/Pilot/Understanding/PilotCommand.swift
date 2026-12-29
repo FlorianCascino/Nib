@@ -87,12 +87,23 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case nib(NibRequest)
     /// The volume, a window, the dark mode.
     case mac(MacAction)
+    /// An appointment or a reminder.
+    case agenda(AgendaRequest)
+    /// A file on this Mac.
+    case file(FileRequest)
+    /// What is on the clipboard, changed as asked and then pasted.
+    case pasteChanged(String)
+    /// A command of the Shortcuts app.
+    case shortcut(String)
     case showNumbers
     case showGrid
     case pick(Int)
     case hide
     case schedule(SpokenMoment, [PilotCommand])
     case standingOrder(StandingOrder)
+    /// Again and again, on certain days.
+    case repeating(SpokenRepeat, hour: Int, minute: Int, [PilotCommand])
+    case whenever(Happening, everyTime: Bool, [PilotCommand])
     /// Something the rules don't cover, in the person's words: a model works it out.
     case task(String)
     case yes

@@ -493,7 +493,7 @@ struct AgentChatTests {
 
     @Test func readingTheSameTextAgainEnds() async {
         let mac = SimMac.office()
-        let mind = ScriptedMind("open \"Mail\"", "click 9", "read 14", "read 14", "read 14", "read 14", "read 14")
+        let mind = ScriptedMind("open \"Mail\"", "click 9", "read 14", "read 14", "read 14", "read 8", "read 8")
         mind.chatLimit = 60_000
         let request = TaskRequest(sentence: "Zoek uit wat Anna schrijft")
         let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))

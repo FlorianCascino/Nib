@@ -12,12 +12,20 @@ nonisolated struct CommandParser: Sendable {
         guard !text.isEmpty else { return nil }
         // An order with a condition is one sentence, whatever words link its halves.
         if let order = standingOrder(SpokenText.words(text)) { return [.standingOrder(order)] }
+        if let when = WhenPhrase(text) { return [.whenever(when.happening, everyTime: when.everyTime, later(when.task))] }
+        if let again = repeating(text) { return [again] }
 
         // "Om half vier …" or "… over tien minuten" holds for everything in the sentence.
         // Text to type or write may contain a time itself, so there only a leading one counts.
         let words = SpokenText.words(text)
         // "Houd mijn Mac wakker tot vijf uur": the time belongs to what is asked.
-        if let direct = DirectPhrase.parse(Self.withoutPoliteness(words)) { return [direct] }
+        let plain = Self.withoutPoliteness(words)
+        if let direct = DirectPhrase.parse(plain) { return [direct] }
+        if let section = SectionPhrase.parse(plain) { return section }
+        if let agenda = AgendaPhrase.parse(text) { return [.agenda(agenda)] }
+        if let name = ShortcutPhrase.parse(text) { return [.shortcut(name)] }
+        if let file = FilePhrase.parse(text) { return [.file(file)] }
+        if let change = pasteChanged(text, plain) { return [change] }
         if let found = SpokenTime.find(in: words) {
             let first = found.range.lowerBound == 0 ? "" : words[0]
             let isText = Self.typeVerbs.contains(first) || Self.writeVerbs.contains(first)
@@ -40,6 +48,49 @@ nonisolated struct CommandParser: Sendable {
         return sequence(text)
     }
 
+    /// What to do at another moment: commands the rules know, or a task for then.
+    private func later(_ text: String) -> [PilotCommand] {
+        if let commands = sequence(text), commands.allSatisfy(Self.canWait) { return commands }
+        return [.task(text)]
+    }
+
+    /// "Elke werkdag om half negen open Outlook en Teams"
+    private func repeating(_ text: String) -> PilotCommand? {
+        var words = SentenceWords(text)
+        guard let days = SpokenRepeat.take(from: &words) else { return nil }
+        // "Elke ochtend" without an hour is nine o'clock.
+        let said = Set(SpokenText.words(text))
+        var hour = said.isDisjoint(with: ["avond", "evening"]) ? (said.isDisjoint(with: ["middag", "afternoon"]) ? 9 : 13) : 19, minute = 0
+        if let found = SpokenTime.find(in: words.plain), case .clock(let said, let minutes, let isExact, _) = found.time {
+            // "Om vijf uur" is in the afternoon, "om zeven uur" in the morning.
+            hour = !isExact && said < 6 || (hour == 19 && said < 12) ? said + 12 : said
+            minute = minutes
+            words.remove(found.range)
+        } else if said.isDisjoint(with: ["ochtend", "morning", "avond", "evening", "middag", "afternoon", "elke", "iedere", "every", "dagelijks", "daily", "doordeweeks"]) {
+            return nil
+        }
+        words.dropFirst(while: ["dan", "then"])
+        guard words.count >= 1 else { return nil }
+        return .repeating(days, hour: hour, minute: minute, later(words.text))
+    }
+
+    /// "Plak het in het Engels", "plak dit korter"
+    private func pasteChanged(_ text: String, _ words: [String]) -> PilotCommand? {
+        guard words.count >= 2, words.count <= 12, ["plak", "paste"].contains(words[0]) else { return nil }
+        let changes: Set<String> = ["engels", "english", "nederlands", "dutch", "duits", "german", "frans", "french", "spaans", "spanish", "vertaald", "translated", "korter", "shorter", "samengevat", "summarized", "summarised", "samenvatting", "summary", "netjes", "neatly",
+                                    "opsomming", "bullets", "lijst", "list", "tabel", "table", "formeler", "formal", "vriendelijker", "friendlier", "ingekort", "verbeterd", "corrected", "hoofdletters", "uppercase"]
+        return Set(words).isDisjoint(with: changes) ? nil : .pasteChanged(text)
+    }
+
+    /// "Open Outlook en Teams": both. "Open die pagina en zoek uit …" is a task.
+    private func openSeveral(_ words: [String]) -> [PilotCommand]? {
+        guard words.first == "open", words.count <= 9, words.contains(where: { ["en", "and"].contains($0) }) else { return nil }
+        let names = words.dropFirst().split(whereSeparator: { ["en", "and"].contains($0) }).map(Array.init)
+        let verbs: Set<String> = ["zoek", "lees", "vat", "ga", "kijk", "stuur", "maak", "zet", "schrijf", "typ", "druk", "klik", "search", "read", "go", "look", "send", "make", "put", "write", "type", "press", "click", "vertel", "tell", "wacht", "wait", "beantwoord", "scroll", "sluit", "close"]
+        guard names.count >= 2, names.allSatisfy({ (1...3).contains($0.count) && !verbs.contains($0[0]) && !["die", "deze", "dat", "this", "that"].contains($0[0]) }) else { return nil }
+        return names.map { .open($0.filter { !["de", "het", "the", "app"].contains($0) }.joined(separator: " ")) }
+    }
+
     /// "Open Chrome en dan druk op command L" → both parts, or nothing if one isn't understood.
     private func sequence(_ text: String) -> [PilotCommand]? {
         let separators = ["en daarna", "en dan", "en vervolgens", "daarna", "vervolgens", "and then", "after that", "then"]
@@ -52,16 +103,28 @@ nonisolated struct CommandParser: Sendable {
         }
         var commands: [PilotCommand] = []
         for part in parts {
+            if let several = openSeveral(Self.withoutPoliteness(SpokenText.words(Self.trimmed(part)))) {
+                commands += several
+                continue
+            }
             guard let command = single(part) else { return nil }
             commands.append(command)
         }
         return commands.isEmpty ? nil : commands
     }
 
-    /// Commands that make sense later. "Yes" or "show numbers" don't.
-    private static func canWait(_ command: PilotCommand) -> Bool {
+    /// Fine at another moment, but only worked out then: "vandaag" is another day by then.
+    static func canRunLater(_ command: PilotCommand) -> Bool {
         switch command {
-        case .click, .clickHere, .approve, .deny, .press, .type, .scroll, .open, .menu, .nib, .mac: true
+        case .agenda, .file, .pasteChanged: true
+        default: canWait(command)
+        }
+    }
+
+    /// Commands that make sense later. "Yes" or "show numbers" don't.
+    static func canWait(_ command: PilotCommand) -> Bool {
+        switch command {
+        case .click, .clickHere, .approve, .deny, .press, .type, .scroll, .open, .menu, .nib, .mac, .shortcut: true
         default: false
         }
     }

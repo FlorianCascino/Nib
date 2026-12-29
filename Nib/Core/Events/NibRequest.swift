@@ -15,14 +15,34 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
     case paste(Int)
     /// The latest thing in the clipboard history that has these words in it or comes from that app.
     case pasteAbout([String])
+    /// What came in and is still there.
+    case alerts
+    /// The app or page of the newest alert, or of the one that has these words.
+    case openAlert([String])
+    /// What waits for a decision in Project Office.
+    case decisions
+    case decide(approve: Bool, about: [String])
+    /// The action points of the newest recording in Murmur.
+    case actionPoints
+
+    /// The reply is something to read.
+    var isQuestion: Bool { self == .alerts || self == .decisions || self == .actionPoints }
+
+    /// Whether all of these words, as they were understood, are somewhere in the text.
+    static func names(_ words: [String], _ parts: String?...) -> Bool {
+        let text = parts.compactMap(\.self).joined(separator: " ").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        return words.allSatisfy(text.contains)
+    }
 
     /// The section it is for, by its name in Nib.
     var section: String {
         switch self {
         case .focus, .rest, .pauseTimer, .resumeTimer, .stopTimer: "Focus"
         case .stayAwake, .letSleep: "Awake"
-        case .record, .stopRecording: "Murmur"
+        case .record, .stopRecording, .actionPoints: "Murmur"
         case .paste, .pasteAbout: "Clipboard"
+        case .alerts, .openAlert: "Alerts"
+        case .decisions, .decide: "Project Office"
         }
     }
 }
@@ -30,12 +50,27 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
 /// Where a section leaves its answer. Nothing in it: that section is off.
 @MainActor
 final class NibReply: Equatable {
+    /// The language it was asked in.
+    let isDutch: Bool
     private(set) var text: String?
     private(set) var isGood = true
+    /// Nothing has happened yet: this needs a yes first.
+    private(set) var action: (() async -> (text: String, isGood: Bool))?
+
+    init(isDutch: Bool = false) { self.isDutch = isDutch }
+
+    /// Something in the language it was asked in.
+    func answer(_ dutch: String, _ english: String, isGood: Bool = true) { answer(isDutch ? dutch : english, isGood: isGood) }
 
     func answer(_ text: String, isGood: Bool = true) {
         self.text = text
         self.isGood = isGood
+    }
+
+    /// Asks for a yes, and does it only then.
+    func ask(_ question: String, action: @escaping () async -> (text: String, isGood: Bool)) {
+        text = question
+        self.action = action
     }
 
     nonisolated static func == (lhs: NibReply, rhs: NibReply) -> Bool { lhs === rhs }

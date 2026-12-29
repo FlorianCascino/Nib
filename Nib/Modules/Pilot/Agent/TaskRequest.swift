@@ -33,6 +33,8 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
     var mode: PilotMode = .act
     /// It asks what something says or means, so the answer is what counts.
     var isQuestion = false
+    /// The file the question is about, by its path.
+    var file: String?
 
     init(text: String, mode: PilotMode = .act, isQuestion: Bool = false) {
         self.text = text
@@ -54,6 +56,13 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
         self.init(text: text, mode: mode, isQuestion: asks && mode == .act)
     }
 
+    /// "Vat dit bestand samen": about the document in front, all of it.
+    var isAboutDocument: Bool {
+        guard isQuestion, file == nil else { return false }
+        let words = Set(SpokenText.words(text))
+        return !words.isDisjoint(with: ["bestand", "document", "file", "pdf", "rapport", "report", "presentatie", "presentation", "contract", "offerte", "verslag", "deck", "spreadsheet"]) && !words.isDisjoint(with: ["dit", "deze", "this", "het", "de", "the"])
+    }
+
     /// "Zoek op hoeveel inwoners Rotterdam heeft": something to do, but it is done only when
     /// the person has heard the answer.
     var wantsToKnow: Bool {
@@ -69,6 +78,18 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
         let words = SpokenText.words(text)
         guard words.count <= 14, Set(words).isDisjoint(with: Self.conditions) else { return false }
         return words.count(where: Self.deeds.contains) <= 1
+    }
+
+    /// What must be so before anything happens: "als alle checks groen zijn".
+    var condition: String? {
+        let words = SentenceWords(text)
+        guard let start = words.plain.firstIndex(where: { ["als", "indien", "tenzij", "mits", "if", "unless"].contains($0) }) else { return nil }
+        // "Zet hem als eerste", "sla op als pdf": no condition.
+        let after = words.plain.dropFirst(start + 1)
+        guard after.count >= 3 else { return nil }
+        let said = words.said[start...].filter { !$0.isEmpty }
+        let end = said.firstIndex { $0.hasSuffix(",") } ?? said.endIndex - 1
+        return said[...min(end, said.endIndex - 1)].joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: ",.!? "))
     }
 
     static let conditions: Set<String> = ["als", "indien", "tenzij", "mits", "alleen", "wanneer", "zodra", "totdat", "if", "unless", "only", "when", "until", "daarna", "vervolgens", "then"]

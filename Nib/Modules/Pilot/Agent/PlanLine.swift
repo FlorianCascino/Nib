@@ -24,6 +24,12 @@ nonisolated enum AgentStep: Equatable, Codable, Sendable {
     case look
     /// Wants the whole text of something the list only shows the beginning of.
     case read(Int)
+    /// An appointment in the calendar of this Mac, without opening an app. The moment is
+    /// written as "2026-12-30 10:00".
+    case event(String, start: String, minutes: Int)
+    case remind(String, due: String?)
+    /// Wants to know what is planned.
+    case agenda(from: String, days: Int)
     case say(String)
     /// Something to remember until the task is over.
     case note(String)
@@ -43,10 +49,18 @@ nonisolated enum AgentStep: Equatable, Codable, Sendable {
         }
     }
 
+    /// Changes something, but nothing on the screen.
+    var plans: Bool {
+        switch self {
+        case .event, .remind: true
+        default: false
+        }
+    }
+
     /// The numbers in the model's list may no longer fit after this.
     var needsNewLook: Bool {
         switch self {
-        case .open, .menu, .scroll, .wait, .look, .read, .ask, .drag: true
+        case .open, .menu, .scroll, .wait, .look, .read, .ask, .drag, .agenda: true
         case .press(let key, _): key.key == "return" || !key.modifiers.isEmpty || key.key == "escape"
         default: false
         }
@@ -100,6 +114,16 @@ nonisolated enum PlanLine {
         case "wait": return .wait(min(max(numbers(rest).first ?? 1, 1), 20))
         case "look", "screenshot": return .look
         case "read": return leadingNumber(rest).map { .read($0.value) }
+        case "event", "appointment":
+            let parts = quoted(rest)
+            guard parts.count > 1 else { return nil }
+            return .event(parts[0], start: parts[1], minutes: min(max(numbers(tail(rest)).first ?? 60, 5), 1440))
+        case "remind", "reminder":
+            let parts = quoted(rest)
+            return parts.isEmpty ? text(rest).map { .remind($0, due: nil) } : .remind(parts[0], due: parts.count > 1 ? parts[1] : nil)
+        case "agenda", "calendar":
+            guard let match = rest.firstMatch(of: /\d{4}-\d{2}-\d{2}/) else { return nil }
+            return .agenda(from: String(match.0), days: min(max(numbers(String(rest[match.range.upperBound...])).first ?? 1, 1), 31))
         case "say": return text(rest).map { .say($0) }
         case "note", "remember": return text(rest).map { .note($0) }
         case "ask": return text(rest).map { .ask($0) }
@@ -147,6 +171,16 @@ nonisolated enum PlanLine {
         if let last = body.last, "\"“”'".contains(last), !(body.dropLast().last == "\\") || quote != "\"" { body = body.dropLast() }
         let result = unescaped(String(body))
         return result.isEmpty ? nil : result
+    }
+
+    /// Every text between quotes, in order.
+    private static func quoted(_ rest: String) -> [String] {
+        rest.matches(of: /[“”"]((?:[^“”"\\]|\\.)+)[“”"]/).map { unescaped(String($0.1)) }
+    }
+
+    /// What comes after the last quote.
+    private static func tail(_ rest: String) -> String {
+        rest.lastIndex { "\"“”".contains($0) }.map { String(rest[rest.index(after: $0)...]) } ?? ""
     }
 
     private static func unescaped(_ text: String) -> String {
@@ -225,10 +259,13 @@ nonisolated enum PlanLine {
         return """
         root ::= line ("\\n" line){0,\(max(maxLines - 1, 0))}
         line ::= act | end
-        act ::= ("click " | "double " | "right ") target | "type " (num " ")? text | "set " num " " ("on" | "off") | "press " keys (" " [1-9] "x")? | "scroll " ("up" | "down" | "left" | "right") (" " num)? | "drag " num " " num | "open " text | "menu " text | "wait " [1-9] | "look" | "read " num | "say " text | "note " text | "ask " text | "show " num " " text
+        act ::= ("click " | "double " | "right ") target | "type " (num " ")? text | "set " num " " ("on" | "off") | "press " keys (" " [1-9] "x")? | "scroll " ("up" | "down" | "left" | "right") (" " num)? | "drag " num " " num | "open " text | "menu " text | "wait " [1-9] | "look" | "read " num | "event " text " " moment (" " num)? | "remind " text (" " (moment | day))? | "agenda " day (" " num)? | "say " text | "note " text | "ask " text | "show " num " " text
         end ::= ("answer " | "done " | "fail ") text
         target ::= num | text\(spot)
         num ::= [1-9] [0-9]{0,3} | "0"
+        day ::= "\"" date "\""
+        moment ::= "\"" date " " [0-2] [0-9] ":" [0-5] [0-9] "\""
+        date ::= [0-9]{4} "-" [0-1] [0-9] "-" [0-3] [0-9]
         keys ::= (("cmd" | "shift" | "alt" | "ctrl") "+"){0,3} ("enter" | "esc" | "tab" | "space" | "backspace" | "delete" | "plus" | "minus" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "f" [1-9] | [a-z0-9] | "," | "." | "/")
         text ::= "\\"" ([^"\\\\\\n] | "\\\\" ["\\\\n])+ "\\""
         """
@@ -298,6 +335,9 @@ nonisolated extension AgentStep {
         case .wait(let seconds): return "Wait \(seconds) s"
         case .look: return "Look at a picture"
         case .read(let number): return "Read \(label(number))"
+        case .event(let title, let start, let minutes): return "Put “\(title.prefix(80))” in the calendar, \(start), \(minutes) min"
+        case .remind(let text, let due): return "Reminder “\(text.prefix(80))”" + (due.map { ", \($0)" } ?? "")
+        case .agenda(let from, let days): return "Read the calendar of \(from)" + (days > 1 ? ", \(days) days" : "")
         case .say(let text): return text
         case .note(let text): return "Remember: \(text)"
         case .ask(let text): return "Ask: \(text)"

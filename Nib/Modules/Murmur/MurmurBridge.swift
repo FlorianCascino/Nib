@@ -55,6 +55,14 @@ nonisolated enum MurmurBridge {
         var hasOptions = false
     }
 
+    /// The recording that Murmur has just finished: it was being worked on, and now it is one
+    /// of the finished ones.
+    static func finished(before: State, now: State) -> Recent? {
+        guard now.busy.count < before.busy.count, !before.recent.isEmpty || !before.busy.isEmpty else { return nil }
+        let known = Set(before.recent.map(\.id))
+        return now.recent.first { !known.contains($0.id) }
+    }
+
     /// Reads a state message. Pure, for tests.
     static func parse(_ info: [String: String]) -> State {
         var state = State()

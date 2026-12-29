@@ -124,7 +124,8 @@ nonisolated enum SpokenTime: Equatable, Sendable {
             }
         }
         if next == "uur" {
-            if let minute = number(first.count + 1), (1...59).contains(minute.value) {
+            // "Drie uur dertig", but not "drie uur een half uur overleg".
+            if let minute = number(first.count + 1), (2...59).contains(minute.value), !["uur", "minuten", "minuut", "minutes"].contains(word(first.count + 1 + minute.count) ?? "") {
                 return finish(first.value, minute.value, first.count + 1 + minute.count)
             }
             return finish(first.value, 0, first.count)

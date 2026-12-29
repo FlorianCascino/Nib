@@ -31,7 +31,11 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Nib turns dark mode on and off when you ask for it.</string>
+	<string>Nib turns dark mode on and off, and looks which file you selected in the Finder, when you ask for it.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Nib tells you what is planned and adds an appointment when you ask for it. Nothing leaves this Mac.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Nib adds reminders and reads your lists when you ask for it. Nothing leaves this Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Nib listens while you hold the talk key, and turns what you say into text and commands on this Mac.</string>
 	<key>NSScreenCaptureUsageDescription</key>

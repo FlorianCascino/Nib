@@ -377,6 +377,15 @@ nonisolated enum ScreenReader {
     }
 
     /// The text selected in the app you are in, when it tells.
+    /// Where the document of an app's front window is kept, when the app tells.
+    @concurrent
+    static func documentPath(of pid: pid_t) async -> String? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        guard let window = AX.element(attribute(app, kAXFocusedWindowAttribute)) ?? AX.element(attribute(app, kAXMainWindowAttribute)) else { return nil }
+        return attribute(window, kAXDocumentAttribute) as? String
+    }
+
     static func selectedText() -> String? {
         _ = patience
         let system = AXUIElementCreateSystemWide()
