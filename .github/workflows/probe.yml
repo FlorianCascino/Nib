@@ -22,19 +22,21 @@ jobs:
           defaults write com.apple.TextEdit RichText -int 0
           pic() { sips -Z 1100 -s format jpeg -s formatOptions 45 "$1" --out /tmp/shot.jpg >/dev/null && echo "PIC $(base64 -i /tmp/shot.jpg | tr -d '\n')" | fold -w 4000; }
           try() { (dist/Nib.app/Contents/MacOS/Nib "$@" > /tmp/out.txt 2>&1 & p=$!; for i in $(seq 1 $LIMIT); do sleep 1; kill -0 $p 2>/dev/null || break; done; kill $p 2>/dev/null || true); grep -E "TRY|atal" /tmp/out.txt || tail -30 /tmp/out.txt; }
-          LIMIT=200 try --try-new
-          for name in draft quick; do if [ -f /tmp/$name.png ]; then pic /tmp/$name.png; fi; done
-          LIMIT=240 try --try-writing TextEdit
-          killall Safari TextEdit || true
-          ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "http://127.0.0.1:8123/chat.html" >/dev/null 2>&1 &)
-          sleep 25
-          screencapture -x /tmp/chrome0.png && pic /tmp/chrome0.png
-          LIMIT=400 try --try-writing "Google Chrome"
-          screencapture -x /tmp/chrome.png && pic /tmp/chrome.png
-          pkill -f "Google Chrome" || true
           (cp -R scripts/probe/electron /tmp/el && cd /tmp/el && npm i electron >/tmp/npm.txt 2>&1; tail -3 /tmp/npm.txt)
           (cd /tmp/el && node_modules/.bin/electron . >/tmp/el.txt 2>&1 &)
           sleep 12
           LIMIT=300 try --try-writing Electron
+          screencapture -x /tmp/el.png && pic /tmp/el.png
+          pkill -f node_modules/electron || true
+          LIMIT=200 try --try-new
+          for name in draft quick; do if [ -f /tmp/$name.png ]; then pic /tmp/$name.png; fi; done
+          LIMIT=240 try --try-writing TextEdit
+          killall Safari TextEdit || true
+          ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen --user-data-dir=/tmp/chrome-profile --use-mock-keychain --window-size=900,700 "http://127.0.0.1:8123/chat.html" >/dev/null 2>&1 &)
+          sleep 15
+          screencapture -x /tmp/chrome0.png && pic /tmp/chrome0.png
+          LIMIT=400 try --try-writing "Google Chrome"
+          screencapture -x /tmp/chrome.png && pic /tmp/chrome.png
+          pkill -f "Google Chrome" || true
           screencapture -x /tmp/end.png && pic /tmp/end.png
           pkill -f "Google Chrome" || true

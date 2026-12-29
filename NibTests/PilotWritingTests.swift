@@ -413,3 +413,44 @@ struct PilotPromptTests {
         #expect(PromptRequest.withoutPreamble("Maak een presentatie.") == "Maak een presentatie.")
     }
 }
+
+/// The third round: every way that came up to ask for the copied link.
+struct PilotLinkWordingTests {
+    private func commands(_ text: String) -> [PilotCommand]? { CommandParser(apps: ["Claude", "Slack"]).parse(text) }
+    private static let link = PilotCommand.paste(PasteOrder(kind: .link))
+
+    @Test(arguments: [
+        "Plak hier even het linkje dat ik net gekopieerd heb.", "Kun je de link die ik gekopieerd heb hier plakken?", "Doe hier even de link die ik net gekopieerd had", "Ik wil dat je de link plakt die ik gekopieerd heb",
+        "Voeg de gekopieerde link toe aan mijn prompt", "Gebruik de link die ik gekopieerd heb", "Hier moet de link komen die ik gekopieerd heb", "Hier komt de link", "Plak de url van de website die ik gekopieerd heb",
+        "Ja plak de link die ik heb gekopieerd", "Hé Nib plak de link", "Plak de Ling die ik gekopieerd heb", "Plak de link in het tekstvak", "Plak de link hierachter", "Gooi die link er even in", "Knal de link erin", "Put the url here",
+        "Pak de link die ik gekopieerd heb en zet hem hier neer", "Pak de gekopieerde link en plak hem in deze prompt",
+    ])
+    func oneLink(_ text: String) { #expect(commands(text) == [Self.link]) }
+
+    @Test func besideSomething() {
+        #expect(commands("Zet de link achter het woord pagina") == [.edit(.goBeside("pagina", isAfter: true)), Self.link])
+        #expect(commands("Plak de link na de eerste zin") == [.edit(.goBesidePart(.sentence, 1, isAfter: true)), Self.link])
+        #expect(commands("Zet de link voor de laatste alinea") == [.edit(.goBesidePart(.paragraph, 0, isAfter: false)), Self.link])
+        #expect(commands("Zet de cursor achter het woord pagina") == [.edit(.goBeside("pagina", isAfter: true))])
+        #expect(commands("Pak de link die ik gekopieerd heb en zet hem onderaan") == [.edit(.go(.all, toEnd: true)), .edit(.newLine), Self.link])
+    }
+
+    @Test func whichOneAndWhatElse() {
+        #expect(commands("Plak de Figma link") == [.nib(.pasteAbout(["figma"], .link))])
+        #expect(commands("Plak de link en plak de afbeelding") == [Self.link, .paste(PasteOrder(kind: .image))])
+        #expect(commands("Typ bekijk dit en plak dan de link die ik gekopieerd heb") == [.type("bekijk dit"), Self.link])
+        #expect(commands("Schrijf een prompt die deze pagina samenvat en plak de link eronder") == [.write("Schrijf een prompt die deze pagina samenvat"), .edit(.newLine), Self.link])
+    }
+
+    @Test(arguments: ["Mag ik de link", "Moet ik de link nog plakken", "Hier is de link", "Plak de link voor Jeroen", "Zet de afspraak voor de tweede zin", "Voeg een zin toe na de eerste zin"])
+    func somethingElse(_ text: String) { #expect(commands(text) == nil) }
+
+    @Test func whereItStands() {
+        let text = "Kijk hier naar. Vat het samen! Klaar?\n\nTweede alinea."
+        #expect(TextParts.nth(1, .sentence, in: text).map { TextParts.text($0, of: text) } == "Kijk hier naar.")
+        #expect(TextParts.nth(2, .sentence, in: text).map { TextParts.text($0, of: text) } == "Vat het samen!")
+        #expect(TextParts.nth(0, .paragraph, in: text).map { TextParts.text($0, of: text) } == "Tweede alinea.")
+        #expect(TextParts.nth(9, .sentence, in: text) == nil)
+        #expect(TextParts.needsSpace(behind: "https://example.com/a", for: "T") && !TextParts.needsSpace(behind: "https://example.com/a", for: ".") && !TextParts.needsSpace(behind: "woord", for: "T"))
+    }
+}

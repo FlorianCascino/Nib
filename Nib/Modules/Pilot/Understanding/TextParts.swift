@@ -64,6 +64,22 @@ nonisolated enum TextParts {
         return start..<end
     }
 
+    /// The first, second … sentence or paragraph from the start; 0 is the last one.
+    static func nth(_ number: Int, _ part: TextPart, in text: String) -> Range<Int>? {
+        let units = Array(text.utf16)
+        var all: [Range<Int>] = []
+        var end = units.count
+        while end > 0 {
+            while end > 0, isSpace(units[end - 1]) { end -= 1 }
+            guard end > 0 else { break }
+            let start = part == .sentence ? sentences(1, before: end, in: units) : lines(1, at: end, in: units).lowerBound
+            guard start < end else { break }
+            all.insert(start..<end, at: 0)
+            end = start
+        }
+        return number == 0 ? all.last : (all.indices.contains(number - 1) ? all[number - 1] : nil)
+    }
+
     /// Where these words stand: the last time before the cursor, and else the first time
     /// after it. Whole words only; "vijf" finds "5" as well.
     static func find(_ said: String, near cursor: Int, in text: String) -> Range<Int>? {
@@ -135,6 +151,12 @@ nonisolated enum TextParts {
 
     static func text(_ range: Range<Int>, of text: String) -> String {
         String(decoding: Array(text.utf16)[range], as: UTF16.self)
+    }
+
+    /// Whether a link that is added in front of a word needs a space behind it.
+    static func needsSpace(behind text: String, for after: String?) -> Bool {
+        guard let next = after?.first else { return false }
+        return (next.isLetter || next.isNumber) && CopiedText.isLink(text)
     }
 
     /// Whether words that are added here need a space in front.

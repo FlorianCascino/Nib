@@ -26,14 +26,44 @@ extension PilotRunner {
             board.setString(text, forType: .string)
             return .failed("No text field is active, so the text is on the clipboard")
         }
-        let final = isSpaced ? spaced(text) : text
+        let final = isSpaced ? await spaced(text) : text
         await input.type(final)
         remember(final)
         return .done("Typed “\(Self.short(text))”")
     }
 
-    private func spaced(_ text: String) -> String {
-        TextParts.needsSpace(after: WritingField.focused()?.before, for: text) ? " " + text : text
+    private func spaced(_ text: String) async -> String {
+        let field = await settledField()
+        return (needsSpace(after: field, for: text) ? " " : "") + text + (TextParts.needsSpace(behind: text, for: field?.after) ? " " : "")
+    }
+
+    /// Not right after a new line, also when the app doesn't show that line yet.
+    private func needsSpace(after field: WritingField?, for text: String) -> Bool {
+        if input.isOnNewLine, let pressed = input.pressed, Date.now.timeIntervalSince(pressed) < 3 { return false }
+        return TextParts.needsSpace(after: field?.before, for: text)
+    }
+
+    /// The field that has the keyboard, once it shows what Nib did to it just now. Claude,
+    /// Teams, Chrome and other apps made of a web page tell that a moment later, and a
+    /// sentence counted in the old text is the wrong sentence.
+    private func settledField() async -> WritingField? {
+        let start = Date.now
+        var wanted: String?
+        if let written = input.written, start.timeIntervalSince(written.at) < 2 { wanted = String(WritingField.plain(written.text).suffix(24)) }
+        let pressed = input.pressed.flatMap { start.timeIntervalSince($0) < 0.5 ? $0 : nil }
+        var field = WritingField.focused()
+        guard wanted != nil || pressed != nil else { return field }
+        var last: (text: String, selection: Range<Int>?)?
+        while Date.now.timeIntervalSince(start) < 1 {
+            guard let now = field, now.isText, let text = now.text else { return field }
+            let selection = now.selection
+            let isThere = wanted.map { $0.isEmpty || WritingField.plain(text).contains($0) } ?? (pressed.map { Date.now.timeIntervalSince($0) > 0.15 } ?? true)
+            if isThere, let last, last.text == text, last.selection == selection { return now }
+            last = (text, selection)
+            try? await Task.sleep(for: .milliseconds(45))
+            field = WritingField.focused()
+        }
+        return field
     }
 
     private func remember(_ text: String) { lastTyped = (text, frontApp()?.processIdentifier, .now) }
@@ -100,7 +130,7 @@ extension PilotRunner {
 
     /// Puts a word right in what was just typed: the last time it stands before the cursor.
     func correct(_ heard: String, to word: String) async {
-        guard let last = lastTyped, last.text.localizedCaseInsensitiveContains(heard), last.pid == frontApp()?.processIdentifier, let field = WritingField.focused(), field.isText,
+        guard let last = lastTyped, last.text.localizedCaseInsensitiveContains(heard), last.pid == frontApp()?.processIdentifier, let field = await settledField(), field.isText,
               let text = field.text, let cursor = field.selection?.lowerBound, cursor <= text.utf16.count else { return }
         let before = TextParts.text(0..<cursor, of: text)
         guard let found = before.range(of: heard, options: [.caseInsensitive, .backwards]) else { return }
@@ -151,14 +181,18 @@ extension PilotRunner {
     /// ⌘V, with whatever is on the clipboard.
     private func pasteAsIs(_ name: String) async -> Outcome {
         await spaceBefore(name)
+        let isInFront = needsSpaceBehind(name)
         guard await input.press(KeyPress(key: "v", modifiers: [.command])) else { return .failed("⌘V") }
-        return pasted(name)
+        if isInFront { await input.type(" ") }
+        return pasted(name, isInFront: isInFront)
     }
 
     func put(_ content: PasteContent, named name: String, app: NSRunningApplication?) async -> Outcome {
         await spaceBefore(name)
+        let isInFront = needsSpaceBehind(name)
         guard await context.paste.paste(content, into: app ?? frontApp()) else { return .failed(say("Gekopieerd. Geef Nib toegang bij Toegankelijkheid, dan kan het ook plakken", "Copied. Allow Accessibility so Nib can paste")) }
-        return pasted(name)
+        if isInFront { await input.type(" ") }
+        return pasted(name, isInFront: isInFront)
     }
 
     /// Several things you copied. They aren't one copy themselves, so the clipboard goes back
@@ -171,11 +205,17 @@ extension PilotRunner {
 
     /// "Kijk naar" + a link: with a space in between.
     private func spaceBefore(_ name: String) async {
-        if CopiedText.isLink(name), spaced(name) != name { await input.type(" ") }
+        guard CopiedText.isLink(name) else { return }
+        let field = await settledField()
+        if needsSpace(after: field, for: name) { await input.type(" ") }
     }
 
-    private func pasted(_ name: String) -> Outcome {
-        remember(name)
+    /// And one behind it when a word follows.
+    private func needsSpaceBehind(_ name: String) -> Bool { TextParts.needsSpace(behind: name, for: WritingField.focused()?.after) }
+
+    private func pasted(_ name: String, isInFront: Bool) -> Outcome {
+        remember(isInFront ? name + " " : name)
+        if board.string(forType: .string)?.contains(name) == true { input.wrote(name) }
         guard ScreenReader.takesText() else { return .done(say("Geplakt. Zie je niets? Klik eerst in het tekstvak", "Pasted. Nothing there? Click in the text field first")) }
         return .done(say("Geplakt: \(Self.short(name))", "Pasted: \(Self.short(name))"))
     }
@@ -226,13 +266,13 @@ extension PilotRunner {
         case .adding, .goingOn:
             // Over a selection it would take its place.
             if WritingField.focused()?.selectedText != nil { _ = await input.press(KeyPress(key: "right")) }
-            before = WritingField.focused()?.before(2000)
+            before = await settledField()?.before(2000)
             if target == .goingOn, before?.contains(where: \.isLetter) != true {
                 return .failed(say("Nib ziet geen tekst voor de cursor om mee verder te gaan", "Nib sees no text in front of the cursor to go on with"))
             }
         case .part(let part, let count):
             if selected == nil {
-                guard let field = WritingField.focused(), field.isText, !field.isPlaceholder else { return .failed(Self.nothingSelected) }
+                guard let field = await settledField(), field.isText, !field.isPlaceholder else { return .failed(Self.nothingSelected) }
                 guard let text = field.text, let cursor = field.selection?.upperBound, let range = TextParts.range(part, count: count, at: cursor, in: text) else { return .failed(Self.nothingSelected) }
                 let piece = TextParts.text(range, of: text)
                 guard await field.select(range, expecting: piece) else { return .failed(Self.nothingSelected) }
@@ -272,7 +312,7 @@ extension PilotRunner {
                 }
             }
             let done = selected == nil ? say("Geschreven", "Written") : say("Aangepast. ⌘Z haalt de oude tekst terug", "Changed. ⌘Z brings the old text back")
-            return await place(target.comesAfter && selected == nil ? spaced(result) : result + tail, in: app, kept: kept, done: done)
+            return await place(target.comesAfter && selected == nil ? await spaced(result) : result + tail, in: app, kept: kept, done: done)
         } catch {
             giveBack()
             return .failed(error.localizedDescription)
@@ -287,6 +327,7 @@ extension PilotRunner {
         }
         guard await context.paste.paste(.text(text), plainText: true, into: app) else { return .failed("Copied. Allow Accessibility so Nib can paste it.") }
         remember(text)
+        input.wrote(text)
         try? await Task.sleep(for: .milliseconds(700)) // the app reads the clipboard when it gets to it
         context.paste.putBack(kept)
         return .done(done)
@@ -315,7 +356,7 @@ extension PilotRunner {
 
     /// Selects and gives what is in the field, when that is a message and not a document.
     private func wholeField(of app: NSRunningApplication?) async -> String? {
-        guard !WritingKeys.isDocument(app?.bundleIdentifier), let field = WritingField.focused(), field.isText, !field.isPlaceholder,
+        guard !WritingKeys.isDocument(app?.bundleIdentifier), let field = await settledField(), field.isText, !field.isPlaceholder,
               let text = field.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 8000 else { return nil }
         _ = await input.press(KeyPress(key: "a", modifiers: [.command]))
         try? await Task.sleep(for: .milliseconds(80))
@@ -325,7 +366,7 @@ extension PilotRunner {
     /// Selects and gives what Nib wrote or typed last, when it still stands before the cursor.
     private func lastWritten() async -> String? {
         guard let last = lastTyped, last.text.count > 15, !CopiedText.isLink(last.text), last.pid == frontApp()?.processIdentifier, Date.now.timeIntervalSince(last.at) < 900,
-              let field = WritingField.focused(), field.isText, let text = field.text, let cursor = field.selection?.lowerBound else { return nil }
+              let field = await settledField(), field.isText, let text = field.text, let cursor = field.selection?.lowerBound else { return nil }
         let length = last.text.utf16.count
         guard cursor >= length, cursor <= text.utf16.count, TextParts.text((cursor - length)..<cursor, of: text) == last.text, await field.select((cursor - length)..<cursor, expecting: last.text) else { return nil }
         return last.text
@@ -348,7 +389,7 @@ extension PilotRunner {
         guard !input.isSecureInputOn else { return .failed("This is a password field, so Nib doesn't write here") }
         if let app { await context.paste.activate(app) }
         let bundleID = (app ?? frontApp())?.bundleIdentifier
-        let field = WritingField.focused()
+        let field = await settledField()
         switch edit {
         case .newLine, .newParagraph:
             let how = WritingKeys.newLine(in: bundleID, isParagraph: edit == .newParagraph)
@@ -362,6 +403,14 @@ extension PilotRunner {
                 _ = await input.press(WritingKeys.go(part, toEnd: toEnd))
             }
             return .done(toEnd ? say("Naar het einde", "To the end") : say("Naar het begin", "To the start"))
+        case .goBeside(let words, let isAfter):
+            guard let field, let text = field.text, field.isText else { return .failed(Self.notWriting) }
+            guard let range = TextParts.find(words, near: field.selection?.lowerBound ?? text.utf16.count, in: text) else { return .failed(say("“\(words)” staat niet in je tekst", "“\(words)” isn't in your text")) }
+            return await go(beside: range, isAfter: isAfter, field, text)
+        case .goBesidePart(let part, let number, let isAfter):
+            guard let field, let text = field.text, field.isText else { return .failed(Self.notWriting) }
+            guard let range = TextParts.nth(number, part, in: text) else { return .failed(say("Zoveel tekst staat er niet", "There isn't that much text")) }
+            return await go(beside: range, isAfter: isAfter, field, text)
         case .move(let part, let count):
             let key = part == .word ? KeyPress(key: count < 0 ? "left" : "right", modifiers: [.option]) : KeyPress(key: count < 0 ? "up" : "down")
             _ = await input.press(key, times: abs(count))
@@ -388,6 +437,15 @@ extension PilotRunner {
         case .letters(let how, let part):
             return await rewrite(part, field) { TextParts.lettered($0, how) }
         }
+    }
+
+    /// The cursor in front of or after a piece of the text: selected first, because only then
+    /// it is sure that it is the right piece.
+    private func go(beside range: Range<Int>, isAfter: Bool, _ field: WritingField, _ text: String) async -> Outcome {
+        guard await field.select(range, expecting: TextParts.text(range, of: text)) else { return .failed(say("Dit vak laat Nib de cursor niet verplaatsen", "This field doesn't let Nib move the cursor")) }
+        _ = await input.press(KeyPress(key: isAfter ? "right" : "left"))
+        try? await Task.sleep(for: .milliseconds(60))
+        return .done(say("Verplaatst", "Moved"))
     }
 
     /// Other words for some words in the text, with the cursor back where it was.

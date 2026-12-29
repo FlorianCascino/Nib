@@ -41,7 +41,8 @@ enum WritingProbe {
         func field() -> String { WritingField.focused()?.text ?? "(no text)" }
         func check(_ name: String, _ expected: String) {
             let got = field()
-            let same = got.replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: .newlines) == expected.trimmingCharacters(in: .newlines)
+            func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{A0}", with: " ").replacing("\n\n", with: "\n").trimmingCharacters(in: .newlines) }
+            let same = plain(got) == plain(expected)
             out("\(same ? "OK  " : "FAIL") \(name): \(got)" + (same ? "" : " — expected: \(expected)"))
         }
         func empty() async {
@@ -103,6 +104,7 @@ enum WritingProbe {
             await say("vervang vijf door zes")
             await say("vervang overal lukt door kan")
             await runner.input.type(" Echt.")
+            try? await Task.sleep(for: .milliseconds(400))
             check("\(place) other words", "Maandag kan, maar dinsdag om 6 uur niet. Echt.")
             await say("alles in hoofdletters")
             check("\(place) capitals", "MAANDAG KAN, MAAR DINSDAG OM 6 UUR NIET. ECHT.")
@@ -128,6 +130,15 @@ enum WritingProbe {
             await copy(link)
             await say("plak de link en zeg dat hij hem moet samenvatten")
             check("\(place) paste and say", "\(link) Vat hem samen.")
+            await empty()
+            await copy(link)
+            await runner.input.type("Kijk naar deze pagina en vat hem samen. Klaar.")
+            await say("zet de link achter het woord pagina")
+            check("\(place) beside a word", "Kijk naar deze pagina \(link) en vat hem samen. Klaar.")
+            await say("haal de link weg")
+            await say("plak de link voor de laatste zin")
+            check("\(place) before a sentence", "Kijk naar deze pagina en vat hem samen. \(link) Klaar.")
+
             await empty()
             await runner.input.type("Door de regen")
             await say("schrijf verder")

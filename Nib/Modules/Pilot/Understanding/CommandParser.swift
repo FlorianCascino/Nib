@@ -126,7 +126,9 @@ nonisolated struct CommandParser: Sendable {
             // A text that is still to be written takes the copied link in itself.
             var isWriting = false
             if case .write? = first.last { isWriting = true }
-            if !isWriting || !tail.contains(where: { if case .paste = $0 { true } else { false } }) { return first + tail }
+            // "… en plak de link eronder" says where, so that is done after it.
+            let isPlaced = tail.first.map { if case .edit = $0 { true } else { false } } ?? false || text.contains(/(?i)\b(?:erachter|hierachter|daarachter)\b/)
+            if !isWriting || isPlaced || !tail.contains(where: { if case .paste = $0 { true } else { false } }) { return first + tail }
         }
         // "Plak de link en zeg dat hij hem moet samenvatten"
         if depth < 4, let link = text.firstMatch(of: Self.sayingTail), let first = chain(String(text[..<link.range.lowerBound]), depth: depth + 1),

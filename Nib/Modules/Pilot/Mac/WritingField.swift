@@ -59,6 +59,12 @@ struct WritingField {
         return TextParts.text(max(0, cursor - length)..<cursor, of: text)
     }
 
+    /// The character right behind the cursor or the selection.
+    var after: String? {
+        guard !isPlaceholder, let text, let cursor = selection?.upperBound, cursor < text.utf16.count else { return nil }
+        return TextParts.text(cursor..<(cursor + 1), of: text)
+    }
+
     /// True only when exactly this text is selected now: apps count differently, and a
     /// wrong piece must never be deleted.
     func select(_ range: Range<Int>, expecting text: String) async -> Bool {
@@ -81,10 +87,9 @@ struct WritingField {
         if let value = AXValueCreate(.cfRange, &range) { AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) }
     }
 
-    private static func isSame(_ a: String, _ b: String) -> Bool {
-        func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
-        return plain(a) == plain(b)
-    }
+    private static func isSame(_ a: String, _ b: String) -> Bool { plain(a) == plain(b) }
+
+    static func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The address of the page in the front window of a browser, or of an app that shows one.
     static func page(of app: NSRunningApplication) -> String? {
