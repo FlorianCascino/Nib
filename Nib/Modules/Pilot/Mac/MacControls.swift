@@ -26,11 +26,12 @@ enum MacControls {
             return Volume.mute(isOn) || (isOn && Volume.set(0)) ? .done(isOn ? "Sound off" : "Sound on") : .failed(Volume.problem)
         case .media(let what):
             MediaKey.press(what)
-            return .done(switch what {
+            let name = switch what {
             case .playPause: "Play or pause"
             case .next: "Next"
             case .previous: "Previous"
-            })
+            }
+            return .done(name)
         case .darkMode(let isOn):
             return darkMode(isOn)
         case .wifi(let isOn):

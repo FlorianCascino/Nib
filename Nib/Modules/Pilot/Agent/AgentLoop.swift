@@ -132,6 +132,8 @@ final class AgentLoop {
     private var chat: [ChatMessage] = []
     private var told = 0
     private var passage: String?
+    /// The conversation runs in circles: the next turn begins a new one.
+    private var startsAfresh = false
     private var steps = 0
     private var tried: [String: Int] = [:]
     /// Things that can't be undone and are done: once is enough.
@@ -283,7 +285,10 @@ final class AgentLoop {
                 chat = []
                 continue
             }
-            if mind.chatLimit > 0 { chat.append(.assistant(written.isEmpty ? "wait 1" : written.joined(separator: "\n"))) } else { chat = [] }
+            if startsAfresh || mind.chatLimit <= 0 {
+                chat = []
+                startsAfresh = false
+            } else { chat.append(.assistant(written.isEmpty ? "wait 1" : written.joined(separator: "\n"))) }
 
             if let ending {
                 // It said "done" in the same breath as the steps: only the new screen tells.
@@ -504,7 +509,18 @@ final class AgentLoop {
         case .read(let number):
             onStep?(StepRecord(text: summary, state: .done))
             let name = view.element(number)?.label.nonEmpty ?? "number \(number)"
-            guard let text = await timed(\.looking, { await hands.read(number, in: view) }), !text.isEmpty else { return .lookAgain("“\(name.prefix(60))” has no text to read.") }
+            let text = await timed(\.looking) { await hands.read(number, in: view) } ?? ""
+            // The same text again brings nothing new, and small models can keep asking for it.
+            let again = "read \(name) \(text.count) \(text.prefix(400))"
+            tried[again, default: 0] += 1
+            let times = tried[again, default: 0]
+            guard times < 4 else { return .end(.failed(inTheirLanguage("Ik kom niet verder dan het lezen van “\(name.prefix(60))”", "I'm stuck reading “\(name.prefix(60))”"))) }
+            if text.isEmpty { return .lookAgain("“\(name.prefix(60))” has no text to read.") }
+            if times == 2 {
+                let use = request.isQuestion || request.wantsToKnow ? "Write answer \"…\" now with what it says, or go and look somewhere else." : "Go on with the task."
+                return .lookAgain("You have read “\(name.prefix(60))” already, it is above and hasn't changed. \(use)")
+            }
+            startsAfresh = times == 3
             let limit = mind.isCompact ? 1500 : max(mind.screenLimit, 4000)
             record.append("You read “\(name.prefix(60))”: \(text.count) characters")
             passage = "The text of “\(name.prefix(60))”:\n<<<\n\(text.prefix(limit))\n>>>" + (text.count > limit ? "\n(\(text.count - limit) more characters don't fit)" : "")

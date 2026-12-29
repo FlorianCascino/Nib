@@ -491,6 +491,17 @@ struct AgentChatTests {
         #expect(mind.chats[2].map(\.role) == [.system, .user, .assistant, .user, .assistant, .user])
     }
 
+    @Test func readingTheSameTextAgainEnds() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("open \"Mail\"", "click 9", "read 14", "read 14", "read 14", "read 14", "read 14")
+        mind.chatLimit = 60_000
+        let request = TaskRequest(sentence: "Zoek uit wat Anna schrijft")
+        let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+        let result = await loop.run()
+        #expect(!result.isGood)
+        #expect(mind.prompts.count == 6)
+    }
+
     @Test func aLongConversationStartsAfresh() async {
         let mac = SimMac.office()
         let mind = ScriptedMind("open \"Mail\"", "open \"Notes\"", "open \"Mail\"", "fail \"x\"")
