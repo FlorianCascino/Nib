@@ -81,9 +81,9 @@ import Testing
 
     @Test func readsTheSpeechServerCommandLine() {
         let arguments = ["nemo-speech", "serve", "--asr-model", "/x/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-Q4_K_M.gguf", "--port", "9941"]
-        #expect(MurmurSpeech.value(after: "--port", in: arguments) == "9941")
-        let path = MurmurSpeech.value(after: "--asr-model", in: arguments) ?? ""
-        #expect(MurmurSpeech.displayName(path) == "Nemotron 3.5 Transcribe 30B A4B Q4_K_M")
+        #expect(SpeechServer.value(after: "--port", in: arguments) == "9941")
+        let path = SpeechServer.value(after: "--asr-model", in: arguments) ?? ""
+        #expect(SpeechServer.displayName(path) == "Nemotron 3.5 Transcribe 30B A4B Q4_K_M")
     }
 
     @Test func connectionDetails() throws {

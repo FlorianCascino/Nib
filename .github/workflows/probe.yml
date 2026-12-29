@@ -12,7 +12,7 @@ jobs:
       matrix:
         runner: [macos-26, macos-26-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: ./build-app.sh 2>&1 | tail -40
@@ -22,11 +22,11 @@ jobs:
           defaults write com.apple.TextEdit RichText -int 0
           pic() { sips -Z 1100 -s format jpeg -s formatOptions 45 "$1" --out /tmp/shot.jpg >/dev/null && echo "PIC $(base64 -i /tmp/shot.jpg | tr -d '\n')" | fold -w 4000; }
           try() { (dist/Nib.app/Contents/MacOS/Nib "$@" > /tmp/out.txt 2>&1 & p=$!; for i in $(seq 1 $LIMIT); do sleep 1; kill -0 $p 2>/dev/null || break; done; kill $p 2>/dev/null || true); grep -E "TRY|atal" /tmp/out.txt || tail -30 /tmp/out.txt; }
-          LIMIT=150 try --try-new
+          LIMIT=200 try --try-new
           for name in draft quick; do if [ -f /tmp/$name.png ]; then pic /tmp/$name.png; fi; done
-          LIMIT=150 try --try-writing TextEdit
+          LIMIT=240 try --try-writing TextEdit
           ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "http://127.0.0.1:8123/chat.html" >/dev/null 2>&1 &)
           sleep 25
-          LIMIT=200 try --try-writing "Google Chrome"
+          LIMIT=400 try --try-writing "Google Chrome"
           screencapture -x /tmp/end.png && pic /tmp/end.png
           pkill -f "Google Chrome" || true

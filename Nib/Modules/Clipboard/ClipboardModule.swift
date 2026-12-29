@@ -69,6 +69,22 @@ final class ClipboardModule: AssistantModule {
                 found = (item, content)
                 break
             }
+        case .pasteSeveral(let kind, let skip, let count):
+            var texts: [String] = []
+            for item in store.allItems() {
+                if count == 0, !CopiedMoment.today.holds(item.createdAt) { continue }
+                guard let content = Self.content(of: item, kind), let text = content.plainText, !text.isEmpty, !texts.contains(text) else { continue }
+                texts.append(text)
+                if texts.count == skip + (count == 0 ? 50 : count) { break }
+            }
+            let wanted = texts.dropFirst(skip)
+            guard !wanted.isEmpty else {
+                reply.answer(kind == .link ? "Zoveel links zijn er niet gekopieerd" : "Zoveel is er niet gekopieerd", kind == .link ? "Not that many links were copied" : "Not that much was copied", isGood: false)
+                return
+            }
+            // In the order they were copied.
+            reply.give(.text(wanted.reversed().joined(separator: "\n")))
+            return
         default: return
         }
         guard let found else {

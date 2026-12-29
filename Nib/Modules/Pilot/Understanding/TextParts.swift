@@ -64,6 +64,64 @@ nonisolated enum TextParts {
         return start..<end
     }
 
+    /// Where these words stand: the last time before the cursor, and else the first time
+    /// after it. Whole words only; "vijf" finds "5" as well.
+    static func find(_ said: String, near cursor: Int, in text: String) -> Range<Int>? {
+        let all = findAll(said, in: text)
+        return all.last { $0.lowerBound < cursor } ?? all.first
+    }
+
+    static func findAll(_ said: String, in text: String) -> [Range<Int>] {
+        for words in spellings(of: said) {
+            var found: [Range<Int>] = []
+            var start = text.startIndex
+            while start < text.endIndex, let next = text.range(of: words, options: [.caseInsensitive, .diacriticInsensitive], range: start..<text.endIndex) {
+                let isFree = (next.lowerBound == text.startIndex || !isPartOfWord(text[text.index(before: next.lowerBound)])) && (next.upperBound == text.endIndex || !isPartOfWord(text[next.upperBound]))
+                if isFree { found.append(next.lowerBound.utf16Offset(in: text)..<next.upperBound.utf16Offset(in: text)) }
+                start = next.upperBound
+            }
+            if !found.isEmpty { return found }
+        }
+        return []
+    }
+
+    private static func isPartOfWord(_ character: Character) -> Bool { character.isLetter || character.isNumber }
+
+    private static func spellings(of said: String) -> [String] {
+        var all = [said]
+        let words = SpokenText.words(said)
+        if let number = SpokenText.number(words) {
+            all.append(String(number))
+            all += SpokenText.names(of: number)
+        }
+        // The recogniser puts a hyphen or a space where the text has the other.
+        if said.contains("-") { all.append(said.replacingOccurrences(of: "-", with: " ")) }
+        if said.contains(" ") { all += [said.replacingOccurrences(of: " ", with: "-"), said.replacingOccurrences(of: " ", with: "")] }
+        return all
+    }
+
+    /// The new words, written the way the old ones stood there: "Maandag" becomes
+    /// "Dinsdag", "5" becomes "6".
+    static func replacement(of found: String, said: String, with new: String) -> String {
+        var new = new
+        if found.allSatisfy(\.isNumber), let number = SpokenText.number(SpokenText.words(new)) { new = String(number) }
+        guard let first = found.first(where: \.isLetter), let mine = new.first, mine.isLetter else { return new }
+        if first.isUppercase, mine.isLowercase { return new.prefix(1).uppercased() + new.dropFirst() }
+        // Said with the capital of the start of a sentence, and there was none.
+        if first.isLowercase, mine.isUppercase, said.first?.isUppercase == true { return new.prefix(1).lowercased() + new.dropFirst() }
+        return new
+    }
+
+    static func lettered(_ text: String, _ how: TextEdit.Letters) -> String {
+        switch how {
+        case .upper: return text.uppercased()
+        case .lower: return text.lowercased()
+        case .capital:
+            guard let index = text.firstIndex(where: \.isLetter) else { return text }
+            return text[..<index] + text[index].uppercased() + text[text.index(after: index)...]
+        }
+    }
+
     static func text(_ range: Range<Int>, of text: String) -> String {
         String(decoding: Array(text.utf16)[range], as: UTF16.self)
     }

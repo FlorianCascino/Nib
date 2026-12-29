@@ -16,6 +16,9 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
     /// The latest thing in the clipboard history that has these words in it or comes from
     /// that app, and is of that kind and from that time.
     case pasteAbout([String], CopiedKind?, CopiedMoment? = nil)
+    /// The latest links (or other texts) together, each on its own line, in the order they
+    /// were copied. `skip` leaves out the newest ones; `count` 0 is all of today's.
+    case pasteSeveral(CopiedKind?, skip: Int, count: Int)
     /// What came in and is still there.
     case alerts
     /// The app or page of the newest alert, or of the one that has these words.
@@ -41,7 +44,7 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
         case .focus, .rest, .pauseTimer, .resumeTimer, .stopTimer: "Focus"
         case .stayAwake, .letSleep: "Awake"
         case .record, .stopRecording, .actionPoints: "Murmur"
-        case .paste, .pasteAbout: "Clipboard"
+        case .paste, .pasteAbout, .pasteSeveral: "Clipboard"
         case .alerts, .openAlert: "Alerts"
         case .decisions, .decide: "Project Office"
         }

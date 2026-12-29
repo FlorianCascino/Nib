@@ -179,12 +179,26 @@ final class PilotRunner {
         for (index, command) in commands.enumerated() {
             guard !isStopped else { return .failed("Stopped") }
             if index > 0 { try? await Task.sleep(for: .milliseconds(450)) } // let the app catch up
+            // "Open Claude en plak de link": it takes a moment before there is a field to write in.
+            if index > 0, case .open = commands[index - 1], command.writes { await waitForField() }
             let outcome = await perform(command, app: app, known: known)
             known = nil
             guard case .done(let text) = outcome else { return outcome }
             results.append(text)
         }
         return .done(results.count == 1 ? results[0] : "\(results.count) steps done")
+    }
+
+    /// Until the app in front has a text field with the keyboard, at most six seconds, or two
+    /// when it doesn't tell what has the keyboard.
+    private func waitForField() async {
+        for turn in 0..<60 {
+            if isStopped { return }
+            if let field = WritingField.focused() {
+                if field.isText { return }
+            } else if turn >= 20 { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     func perform(_ command: PilotCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
@@ -207,7 +221,7 @@ final class PilotRunner {
             return .done("Pressed \(key.symbol)" + (times > 1 ? " \(times)×" : ""))
         case .type(let text):
             if let app { await context.paste.activate(app) }
-            return await type(text)
+            return await type(text, isSpaced: ["(", "“"].contains(text))
         case .pointer(let move):
             return await movePointer(move, app: app, known: known)
         case .scroll(let direction, let amount):

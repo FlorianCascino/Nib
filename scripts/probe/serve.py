@@ -31,6 +31,6 @@ class H(BaseHTTPRequestHandler):
             return self.reply(data, "text/event-stream")
         text = json.dumps(body.get("messages", ""))
         print("MODEL got", text[-500:], flush=True)
-        answer = "Korter." if "korter" in text else "Vat deze pagina samen in vijf punten."
+        answer = "Het heeft haast." if "haast" in text else "Korter." if "korter" in text else "Vat deze pagina samen in vijf punten."
         self.reply(json.dumps({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}))
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()

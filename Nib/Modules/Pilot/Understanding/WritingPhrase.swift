@@ -27,6 +27,14 @@ nonisolated enum TextEdit: Equatable, Codable, Sendable {
     case wrap(String, String)
     /// What is selected, or else what was dictated last.
     case deleteLast
+    /// "Vervang maandag door dinsdag": the last one before the cursor, or all of them.
+    case replace(String, with: String, isAll: Bool)
+    /// "Vervang de laatste zin door …"; nil is what is selected.
+    case replacePart(TextPart?, with: String)
+    /// Capitals or small letters, for a piece or for what is selected.
+    case letters(Letters, TextPart?)
+
+    enum Letters: String, Codable, Sendable { case upper, lower, capital }
 }
 
 /// The small things you say while you are writing: "plak de link", "nieuwe regel", "wis de
@@ -40,14 +48,21 @@ nonisolated enum WritingPhrase {
             var all: [PilotCommand] = []
             for part in parts {
                 let words = CommandParser.withoutPoliteness(SpokenText.words(part))
-                if words.isEmpty { continue }
-                guard let found = one(words) ?? CommandParser.keyboard(words).map({ [$0] }) else { return one(CommandParser.withoutPoliteness(SpokenText.words(text))) }
-                all += found
+                if words.isEmpty || fillers.contains(words.joined(separator: " ")) { continue }
+                if let found = whole(part) { all += found } else if let key = CommandParser.keyboard(words) { all.append(key) } else { return whole(text) }
             }
             return all.isEmpty ? nil : all
         }
+        return whole(text)
+    }
+
+    private static func whole(_ text: String) -> [PilotCommand]? {
+        if let change = ReplacePhrase.parse(text) { return [change] }
         return one(CommandParser.withoutPoliteness(SpokenText.words(text)))
     }
+
+    /// "Klaar, versturen"
+    private static let fillers: Set<String> = ["klaar", "zo", "oke", "ok", "okay", "goed", "prima", "top", "mooi", "nou", "ja", "done", "good", "right", "great", "alright"]
 
     static func one(_ said: [String]) -> [PilotCommand]? {
         guard (1...18).contains(said.count), let last = said.last else { return nil }
@@ -55,7 +70,9 @@ nonisolated enum WritingPhrase {
         let spoken = infinitives[last].map { [$0] + said.dropLast() } ?? said
         if let sign = signs[spoken.joined(separator: " ")] { return [.type(sign)] }
         if sending.contains(spoken.joined(separator: " ")) { return [.send] }
-        return pageLink(spoken) ?? opening(spoken) ?? pasting(spoken) ?? breaking(spoken) ?? changing(spoken) ?? going(spoken) ?? wrapping(spoken)
+        if let link = pageLink(spoken) ?? opening(spoken) ?? several(spoken) ?? pasting(spoken) { return link }
+        if let change = breaking(spoken) ?? changing(spoken) ?? letters(spoken) ?? styling(spoken) { return change }
+        return going(spoken) ?? wrapping(spoken)
     }
 
     private static let infinitives = [
@@ -80,6 +97,8 @@ nonisolated enum WritingPhrase {
     private static let pasteVerbs: Set<String> = ["plak", "plakken", "plakt", "plakte", "geplakt", "paste", "insert"]
     private static let misheard: Set<String> = ["plek", "vlak", "blak", "plaque", "plack", "plag", "pak", "pakt", "klak", "past", "pace", "based"]
     private static let looseVerbs: Set<String> = ["zet", "voeg", "doe", "put", "add", "typ", "type", "drop", "stop", "gooi"]
+    /// "De link die ik gekopieerd heb", "hier de link": the verb goes without saying.
+    private static let verbless: Set<String> = ["de", "het", "die", "dat", "mijn", "hier", "the", "my", "here", "gekopieerde", "copied", "gebruik", "use", "neem", "pak"]
     private static let places: Set<String> = ["hier", "here", "erin", "erbij", "neer", "in", "bij", "op", "on", "into", "toe", "tussen", "down", "at", "aan", "plek", "cursor", "place", "spot", "tekst", "text", "veld", "tekstveld", "vak", "field", "box", "prompt", "prom", "bericht", "message", "chat", "mail", "document", "erachter", "achter", "after"]
 
     private static func pasting(_ words: [String]) -> [PilotCommand]? {
@@ -94,7 +113,11 @@ nonisolated enum WritingPhrase {
             }
             return false
         }
-        if take([["op", "een", "nieuwe", "regel"], ["op", "de", "volgende", "regel"], ["on", "a", "new", "line"], ["eronder"], ["daaronder"], ["hieronder"], ["onder", "deze", "regel"], ["below"], ["underneath"]]) { before = [.edit(.newLine)] }
+        // "Tussen haakjes": the signs go around it.
+        var signs: (String, String)?
+        if take([["tussen", "haakjes"], ["in", "brackets"], ["between", "brackets"], ["in", "parentheses"]]) { signs = ("(", ")") }
+        if take([["tussen", "aanhalingstekens"], ["in", "quotes"], ["between", "quotes"]]) { signs = ("“", "”") }
+        if take([["op", "een", "nieuwe", "regel"], ["op", "de", "volgende", "regel"], ["on", "a", "new", "line"], ["hier", "onder"], ["daar", "onder"], ["er", "onder"], ["eronder"], ["daaronder"], ["hieronder"], ["onder", "deze", "regel"], ["below"], ["underneath"]]) { before = [.edit(.newLine)] }
         if take([["helemaal", "onderaan"], ["onderaan"], ["aan", "het", "einde"], ["aan", "het", "eind"], ["at", "the", "end"], ["at", "the", "bottom"]]) { before = [.edit(.go(.all, toEnd: true)), .edit(.newLine)] }
         if take([["helemaal", "bovenaan"], ["bovenaan"], ["aan", "het", "begin"], ["at", "the", "top"], ["at", "the", "start"], ["at", "the", "beginning"]]) { before = [.edit(.go(.all, toEnd: false))]; after = [.edit(.newLine)] }
         let isPlain = take([["zonder", "opmaak"], ["als", "platte", "tekst"], ["als", "gewone", "tekst"], ["platte", "tekst"], ["without", "formatting"], ["as", "plain", "text"], ["plain"]])
@@ -115,16 +138,57 @@ nonisolated enum WritingPhrase {
                 if ["typ", "type"].contains(first), !isCopied, kind != .link { return nil }
                 isLoose = !isCopied && kind != .link
                 rest.removeFirst()
+            } else if verbless.contains(first), kind != nil, isCopied || (kind == .link && rest.count <= 3 && first != "gebruik" && first != "use") {
+                // "De link" alone may be one on the screen.
+                isLoose = !isCopied && !["hier", "here"].contains(first)
+                rest.removeAll { ["gebruik", "use", "neem", "pak"].contains($0) }
             } else {
                 return nil
             }
         }
         let known = small.union(copied).union(pasteVerbs).union(places).union(["wat", "what", "adres", "address", "e", "alles", "everything", "inhoud", "contents", "stuk", "stukje", "laatste", "last", "latest", "nieuwste", "newest", "huidige", "current", "eerder", "earlier", "straks", "item", "ding", "thing"])
         let left = rest.filter { !known.contains($0) && kinds[$0] == nil }
+        if let signs {
+            before.append(.type(signs.0))
+            after.insert(.type(signs.1), at: 0)
+        }
+        // "Plak de link van Figma", "plak de link naar het rapport": the one that has it in it.
+        let linking: Set<String> = ["van", "over", "naar", "uit", "of", "from", "about", "to", "met", "with"]
+        let about = left.filter { !linking.contains($0) }
+        let others: Set<String> = ["pagina", "page", "browser", "tabblad", "tab", "site", "website", "volgende", "next", "eerste", "first", "tweede", "second"]
+        if let kind, (1...3).contains(about.count), others.isDisjoint(with: about), let start = rest.firstIndex(of: about[0]), rest[..<start].contains(where: linking.contains) {
+            return before + [.nib(.pasteAbout(about, kind))] + after
+        }
         guard left.isEmpty else { return nil }
         // "Plak dat adres van net", "plak wat ik eerder kopieerde": not what is there now.
         if kind == nil, !said.isDisjoint(with: ["eerder", "earlier", "straks"]) { return before + [.nib(.paste(1))] + after }
         return before + [.paste(PasteOrder(kind: kind, isPlain: isPlain, isLoose: isLoose))] + after
+    }
+
+    /// "Plak de laatste drie links", "plak de vorige link", "plak alle links"
+    private static func several(_ words: [String]) -> [PilotCommand]? {
+        guard let first = words.first, pasteVerbs.contains(first), words.count > 1 else { return nil }
+        var rest = Array(words.dropFirst())
+        var count = 1, skip = 0
+        if let index = rest.firstIndex(where: { ["vorige", "previous", "voorlaatste"].contains($0) }) { rest.remove(at: index); skip = 1 }
+        for (place, names) in [["tweede", "second"], ["derde", "third"], ["vierde", "fourth"]].enumerated() {
+            if skip == 0, let index = rest.firstIndex(where: names.contains) { rest.remove(at: index); skip = place + 1 }
+        }
+        if skip == 0 {
+            if let index = rest.firstIndex(where: { ["alle", "all"].contains($0) }) { rest.remove(at: index); count = 0 }
+            else if let index = rest.indices.first(where: { !["een", "a", "one", "n"].contains(rest[$0]) && SpokenText.number(at: $0, in: rest) != nil }), let number = SpokenText.number(at: index, in: rest), (2...20).contains(number.value) {
+                rest.removeSubrange(index..<(index + number.count))
+                count = number.value
+            }
+        }
+        guard skip > 0 || count != 1 else { return nil }
+        let kind = rest.lazy.compactMap { kinds[$0] }.first ?? (rest.contains { ["links", "linkjes"].contains($0) } ? .link : rest.contains("mailadressen") ? .mail : nil)
+        let things: Set<String> = ["dingen", "items", "teksten", "stukken", "stukjes", "things", "texts", "linkjes", "mailadressen", "urls"]
+        // "Plak de vorige" and "plak de tweede" without a kind are known already.
+        guard kind == .link || kind == .mail || (count > 1 && !Set(rest).isDisjoint(with: things)) else { return nil }
+        let known = small.union(copied).union(things).union(places).union(["laatste", "last", "latest", "ervoor", "before"])
+        guard rest.allSatisfy({ known.contains($0) || kinds[$0] != nil }) else { return nil }
+        return [.nib(.pasteSeveral(kind, skip: skip, count: count))]
     }
 
     /// "Kopieer de link van deze pagina", "plak de link van de pagina in Safari"
@@ -167,7 +231,8 @@ nonisolated enum WritingPhrase {
             if first == "volgende" { break }
             said.removeFirst()
         }
-        while let last = said.last, ["beginnen", "toe", "in", "hier", "here", "eronder", "maar", "graag"].contains(last), said.count > 1 { said.removeLast() }
+        while let last = said.last, ["beginnen", "toe", "in", "hier", "here", "eronder", "maar", "graag", "ertussen", "tussen", "between", "overslaan"].contains(last), said.count > 1 { said.removeLast() }
+        if ["sla een regel over", "sla regel over", "sla een regeltje over", "skip a line", "regel overslaan", "een regel overslaan", "laat een regel open", "laat een regel vrij"].contains(words.joined(separator: " ")) { return [.edit(.newParagraph)] }
         // In a table "voeg een regel toe" is a row.
         if words.first == "voeg", !words.contains("hier") { return nil }
         switch said.joined(separator: " ") {
@@ -188,7 +253,12 @@ nonisolated enum WritingPhrase {
         "alinea": .paragraph, "alineas": .paragraph, "paragraaf": .paragraph, "paragraph": .paragraph, "paragraphs": .paragraph, "alles": .all, "everything": .all, "all": .all,
     ]
 
-    private static func changing(_ words: [String]) -> [PilotCommand]? {
+    private static func changing(_ spoken: [String]) -> [PilotCommand]? {
+        // "De laatste zin mag weg", "laatste woord weg"
+        var words = spoken
+        if words.last == "weg", let first = words.first, ways[first] == nil, words.contains(where: { parts[$0] != nil }) {
+            words = ["wis"] + words.dropLast().filter { !["mag", "mogen", "kan", "kunnen", "moet", "moeten", "laat"].contains($0) }
+        }
         let joined = words.joined(separator: " ")
         if lastWords.contains(joined) { return [.edit(.deleteLast)] }
         if ["maak het veld leeg", "maak dit veld leeg", "maak het vak leeg", "maak leeg", "leeg het veld", "clear the field", "begin opnieuw met schrijven"].contains(joined) { return [.edit(.part(.delete, .all, 1))] }
@@ -196,6 +266,7 @@ nonisolated enum WritingPhrase {
         // "Was" only sounds like "wis" in front of a piece of text.
         var rest = Array(words.dropFirst())
         let whole: Set<String> = ["hele", "alle", "whole", "entire", "all", "volledige"]
+        let texts: Set<String> = ["tekst", "text", "bericht", "message", "prompt", "prom"]
         var part: TextPart?
         var count = 1
         var index = 0
@@ -211,8 +282,10 @@ nonisolated enum WritingPhrase {
             }
         }
         if part == nil, !Set(rest).isDisjoint(with: whole), !Set(rest).isDisjoint(with: ["tekst", "text", "veld", "vak", "field", "bericht", "message", "prompt"]) { part = .all }
+        // "Kopieer mijn prompt", "wis mijn tekst": what you are writing.
+        if part == nil, way == .copy || ["wis", "leeg", "clear"].contains(first), !Set(rest).isDisjoint(with: ["mijn", "my"]), !Set(rest).isDisjoint(with: texts) { part = .all }
         guard let part, (1...50).contains(count) else { return nil }
-        let known = small.union(whole).union(["laatste", "last", "vorige", "previous", "huidige", "current", "weg", "tekst", "text", "veld", "vak", "field", "bericht", "message", "prompt", "in", "uit", "from", "hier", "here", "away", "out"])
+        let known = small.union(whole).union(["laatste", "last", "vorige", "previous", "huidige", "current", "weg", "tekst", "text", "veld", "vak", "field", "bericht", "message", "prompt", "prom", "in", "uit", "from", "hier", "here", "away", "out"])
         guard rest.allSatisfy(known.contains) else { return nil }
         // "Verwijder een regel", "selecteer een woord": which one isn't said.
         if part != .all, rest.contains("een"), Set(rest).isDisjoint(with: ["laatste", "last"]) { return nil }
@@ -226,6 +299,45 @@ nonisolated enum WritingPhrase {
         "wis dat", "wis dit", "wis het", "wis dat maar", "schrap dat", "schrap dit", "haal dat weg", "haal dit weg", "wis wat ik net zei", "verwijder wat ik net zei", "schrap wat ik net zei", "wis wat ik zei", "wis de laatste tekst", "wis de selectie", "verwijder de selectie", "wis mijn laatste tekst",
         "scratch that", "delete that", "remove that", "erase that", "delete what i just said", "delete the selection",
     ]
+
+    /// "Alles in hoofdletters", "zet de laatste zin in kleine letters", "het laatste woord met
+    /// een hoofdletter"
+    private static func letters(_ words: [String]) -> [PilotCommand]? {
+        let said = Set(words)
+        let how: TextEdit.Letters
+        if !said.isDisjoint(with: ["hoofdletters", "kapitalen", "uppercase", "capitals"]) { how = .upper }
+        else if said.contains("kleine") && said.contains("letters") || !said.isDisjoint(with: ["lowercase"]) { how = .lower }
+        else if !said.isDisjoint(with: ["hoofdletter", "capital"]) { how = .capital }
+        else { return nil }
+        let names: Set<String> = ["hoofdletters", "kapitalen", "uppercase", "capitals", "kleine", "letters", "letter", "lowercase", "hoofdletter", "capital"]
+        let rest = words.filter { !names.contains($0) }
+        let part = rest.lazy.compactMap { parts[$0] }.first
+        let texts: Set<String> = ["tekst", "text", "bericht", "message", "prompt", "selectie", "selection"]
+        let known = small.union(texts).union(["zet", "put", "maak", "make", "in", "met", "with", "laatste", "last", "hele", "whole", "beginnen", "begin", "laat", "schrijf", "write", "doe", "om", "naar"])
+        guard rest.allSatisfy({ known.contains($0) || parts[$0] != nil }), rest.count <= 9 else { return nil }
+        // "Met een hoofdletter" says which word: the last one, unless something is selected.
+        let isMine = said.contains("mijn") || said.contains("my") || said.contains("hele") || said.contains("whole")
+        return [.edit(.letters(how, part ?? (isMine && !said.isDisjoint(with: texts) ? .all : nil)))]
+    }
+
+    /// "Maak de laatste zin vet": that piece selected, and then the key for it.
+    private static func styling(_ words: [String]) -> [PilotCommand]? {
+        let keys = ["vet": "b", "vetgedrukt": "b", "bold": "b", "cursief": "i", "schuin": "i", "italic": "i", "onderstreept": "u", "underlined": "u"]
+        guard ["maak", "make", "zet", "put"].contains(words.first), let style = words.lazy.compactMap({ keys[$0] }).first, words.count <= 9 else { return nil }
+        let rest = words.dropFirst().filter { keys[$0] == nil }
+        let press = PilotCommand.press(KeyPress(key: style, modifiers: [.command]), times: 1)
+        var count = 1
+        var part: TextPart?
+        for word in rest {
+            if let found = parts[word] { part = part ?? found } else if let number = SpokenText.number([word]), word != "een" { count = number }
+            else if !small.union(["laatste", "last", "in", "tekst", "text", "selectie", "selection", "hele", "whole"]).contains(word) { return nil }
+        }
+        guard let part else { return [press] }
+        if part == .all { return [.press(KeyPress(key: "a", modifiers: [.command]), times: 1), press] }
+        // "Maak een zin vet": which one isn't said.
+        guard !rest.contains("een"), (1...20).contains(count) else { return nil }
+        return [.edit(.part(.select, part, count)), press]
+    }
 
     // MARK: Moving the cursor
 

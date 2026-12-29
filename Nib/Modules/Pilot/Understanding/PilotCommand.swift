@@ -121,6 +121,19 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case yes
     case no
     case stopListening
+
+    /// Needs a text field with the keyboard in it.
+    var writes: Bool {
+        switch self {
+        case .type, .write, .paste, .pasteChanged, .edit, .send: true
+        case .nib(let request):
+            switch request {
+            case .paste, .pasteAbout, .pasteSeveral: true
+            default: false
+            }
+        default: false
+        }
+    }
 }
 
 /// `SpokenTime` in a form that can be saved.

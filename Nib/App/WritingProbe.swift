@@ -98,6 +98,31 @@ enum WritingProbe {
             out("\(NSPasteboard.general.string(forType: .string) == "Hallo “wereld”" ? "OK  " : "FAIL") \(place) copy everything: \(NSPasteboard.general.string(forType: .string) ?? "-")")
 
             await empty()
+            await runner.input.type("Maandag lukt, maar maandag om 5 uur niet.")
+            await say("vervang maandag door dinsdag")
+            await say("vervang vijf door zes")
+            await say("vervang overal lukt door kan")
+            await runner.input.type(" Echt.")
+            check("\(place) other words", "Maandag kan, maar dinsdag om 6 uur niet. Echt.")
+            await say("alles in hoofdletters")
+            check("\(place) capitals", "MAANDAG KAN, MAAR DINSDAG OM 6 UUR NIET. ECHT.")
+            await empty()
+            await runner.input.type("Een zin. Nog een veel te lange zin.")
+            await say("maak de laatste zin korter")
+            check("\(place) only the last sentence", "Een zin. Korter.")
+            await say("voeg toe dat het haast heeft")
+            check("\(place) added", "Een zin. Korter. Het heeft haast.")
+            await empty()
+            await copy("https://example.com/een")
+            await copy("https://example.com/twee")
+            await say("plak de laatste twee links")
+            check("\(place) two links", "https://example.com/een\nhttps://example.com/twee")
+            await empty()
+            await runner.input.type("Zie hier")
+            await say("plak de link tussen haakjes")
+            check("\(place) between brackets", "Zie hier (https://example.com/twee)")
+
+            await empty()
             await copy(link)
             await say("Schrijf een prompt die de link die ik gekopieerd heb samenvat")
             check("\(place) written with the link", "Vat deze pagina samen in vijf punten.\n\n\(link)")
@@ -238,6 +263,19 @@ enum WritingProbe {
         _ = await runner.input.press(KeyPress(key: "return"))
         await wait(10) { front() == "TextEdit" }
         result(front() == "TextEdit", "typed in the quick field", front())
+        // Another app first, and then the rest of the sentence.
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("https://example.com/verder", forType: .string)
+        NSWorkspace.shared.runningApplications.first { $0.localizedName == "Safari" }?.activate()
+        await wait(10) { front() == "Safari" }
+        if case .commands(let commands) = PilotRoute("open TextEdit en plak de link", parser: CommandParser(apps: ["TextEdit", "Safari"])) {
+            let start = Date.now
+            let outcome = await runner.run(commands)
+            out("   \(commands) → \(outcome) in \(Int(Date.now.timeIntervalSince(start) * 1000)) ms")
+            try? await Task.sleep(for: .milliseconds(500))
+            let now = WritingField.focused()?.text ?? "-"
+            result(now.contains("https://example.com/verder"), "open and paste", now)
+        } else { out("FAIL open and paste is no command") }
         // A task that goes wrong.
         pilot.submit("Doe de mislukking in dit venster", mode: .act)
         await wait(20) { pilot.live.failure != nil }

@@ -52,9 +52,11 @@ struct WritingField {
     }
 
     /// What stands right before the cursor.
-    var before: String? {
-        guard let text, let cursor = selection?.lowerBound, cursor <= text.utf16.count else { return nil }
-        return TextParts.text(max(0, cursor - 40)..<cursor, of: text)
+    var before: String? { before(40) }
+
+    func before(_ length: Int) -> String? {
+        guard !isPlaceholder, let text, let cursor = selection?.lowerBound, cursor <= text.utf16.count else { return nil }
+        return TextParts.text(max(0, cursor - length)..<cursor, of: text)
     }
 
     /// True only when exactly this text is selected now: apps count differently, and a
