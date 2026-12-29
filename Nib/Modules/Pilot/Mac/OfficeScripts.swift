@@ -84,6 +84,13 @@ nonisolated enum OfficeScripts {
             end try
         end fileText
 
+        -- Down to the capitals. Not inside a "tell": Word has a "case" of its own.
+        on isSame(oneText, otherText)
+            considering case
+                return oneText is otherText
+            end considering
+        end isSame
+
         on writeFile(aPath, someText)
             set aFile to open for access (POSIX file aPath) with write permission
             set eof aFile to 0
@@ -401,16 +408,14 @@ nonisolated enum OfficeScripts {
                     -- One order can be several steps: on until everything is as it was.
                     set aGoal to my fileText(item 1 of theTexts)
                     set extraSteps to 0
-                    considering case
-                        repeat while my contentsOnly(my readAll()) is not aGoal
-                            if extraSteps ≥ 30 then
-                                redo aDocument times extraSteps
-                                return "Partly"
-                            end if
-                            undo aDocument times 1
-                            set extraSteps to extraSteps + 1
-                        end repeat
-                    end considering
+                    repeat until my isSame(my contentsOnly(my readAll()), aGoal)
+                        if extraSteps ≥ 30 then
+                            redo aDocument times extraSteps
+                            return "Partly"
+                        end if
+                        undo aDocument times 1
+                        set extraSteps to extraSteps + 1
+                    end repeat
                     return "Undone"
                 end if
                 if theVerb is "go" then
@@ -730,16 +735,14 @@ nonisolated enum OfficeScripts {
                     -- One order can be several steps: on until everything is as it was.
                     set aGoal to my fileText(item 1 of theTexts)
                     set extraSteps to 0
-                    considering case
-                        repeat while my contentsOnly(my readAll()) is not aGoal
-                            if extraSteps ≥ 30 then
-                                redo active presentation times extraSteps
-                                return "Partly"
-                            end if
-                            undo active presentation times 1
-                            set extraSteps to extraSteps + 1
-                        end repeat
-                    end considering
+                    repeat until my isSame(my contentsOnly(my readAll()), aGoal)
+                        if extraSteps ≥ 30 then
+                            redo active presentation times extraSteps
+                            return "Partly"
+                        end if
+                        undo active presentation times 1
+                        set extraSteps to extraSteps + 1
+                    end repeat
                     return "Undone"
                 end if
                 if theVerb is "present" then
