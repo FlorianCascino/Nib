@@ -58,8 +58,8 @@ nonisolated enum OfficeScripts {
 
         on cellsOf(aRow)
             set theCells to {}
-            repeat with aPart in my splitText(aRow, "|")
-                set end of theCells to my trimmed(aPart as text)
+            repeat with aPiece in my splitText(aRow, "|")
+                set end of theCells to my trimmed(aPiece as text)
             end repeat
             return theCells
         end cellsOf
@@ -337,7 +337,7 @@ nonisolated enum OfficeScripts {
                         set aSpot to (end of content of text object of aDocument) - 1
                         select (create range aDocument start aSpot end aSpot)
                     else if thePlace starts with "page " then
-                        select (navigate (text object of aDocument) to goto a page item position absolute position count ((item 2 of theWords) as integer))
+                        select (navigate (text object of aDocument) to goto a page item position absolute count ((item 2 of theWords) as integer))
                     else
                         set aName to thePlace
                         if (count of theTexts) > 0 then set aName to item 1 of theTexts
@@ -949,9 +949,9 @@ nonisolated enum OfficeScripts {
             set aName to ""
             set aRest to aNumber
             repeat while aRest > 0
-                set aPart to (aRest - 1) mod 26
-                set aName to (character id (65 + aPart)) & aName
-                set aRest to (aRest - 1 - aPart) div 26
+                set aPiece to (aRest - 1) mod 26
+                set aName to (character id (65 + aPiece)) & aName
+                set aRest to (aRest - 1 - aPiece) div 26
             end repeat
             return aName
         end columnLetter
@@ -1019,9 +1019,9 @@ nonisolated enum OfficeScripts {
                     set shownCount to 150
                     set end of theLines to "fact" & tab & "Only the first 150 of " & rowCount & " rows are shown; formulas and calc see all of them."
                 end if
-                set aPart to get resize aUsed row size shownCount column size columnCount
-                set theValues to my listOf(value of aPart, shownCount, columnCount)
-                set theFormulas to my listOf(formula of aPart, shownCount, columnCount)
+                set aPiece to get resize aUsed row size shownCount column size columnCount
+                set theValues to my listOf(value of aPiece, shownCount, columnCount)
+                set theFormulas to my listOf(formula of aPiece, shownCount, columnCount)
                 repeat with r from 1 to shownCount
                     set theCells to {}
                     set rowValues to item r of theValues
@@ -1073,12 +1073,12 @@ nonisolated enum OfficeScripts {
                         set firstColumn to first column index of aRange
                         set firstRow to first row index of aRange
                         if firstColumn is 1 then
-                            set aSide to get offset (cell 1 of aRange) column offset (count of columns of aRange)
+                            set anEdge to get offset (cell 1 of aRange) column offset (count of columns of aRange)
                         else
-                            set aSide to get offset (cell 1 of aRange) column offset -1
+                            set anEdge to get offset (cell 1 of aRange) column offset -1
                         end if
-                        if ((string value of (get offset aSide row offset 1)) as text) is "" then error "Nib can't see how far down it should go. Select the cells it is for"
-                        set lastRow to first row index of (get end aSide direction toward the bottom)
+                        if ((string value of (get offset anEdge row offset 1)) as text) is "" then error "Nib can't see how far down it should go. Select the cells it is for"
+                        set lastRow to first row index of (get end anEdge direction toward the bottom)
                         set aRange to get resize aRange row size (lastRow - firstRow + 1)
                     end if
                     fill down aRange
@@ -1193,7 +1193,7 @@ nonisolated enum OfficeScripts {
                     return name of active sheet
                 end if
                 if theVerb is "format" then
-                    set aRange to my named(thePlace, theWords, theTexts)
+                    set aRange to my askedRange(thePlace, theWords, theTexts)
                     set aLook to item -1 of theWords
                     if aLook is "euro" then set number format of aRange to "€ #,##0.00"
                     if aLook is "percent" then set number format of aRange to "0.0%"
@@ -1207,7 +1207,7 @@ nonisolated enum OfficeScripts {
                     return my addressOf(aRange)
                 end if
                 if theVerb is "mark" then
-                    set aRange to my named(thePlace, theWords, theTexts)
+                    set aRange to my askedRange(thePlace, theWords, theTexts)
                     set aColour to my tint(item -1 of theWords)
                     set aTest to item 1 of theTexts
                     if aTest is "all" then
@@ -1276,7 +1276,7 @@ nonisolated enum OfficeScripts {
         end doOrder
 
         -- "B2:B9 euro", or "? euro" with a heading as the last text.
-        on named(thePlace, theWords, theTexts)
+        on askedRange(thePlace, theWords, theTexts)
             set aSpot to item 1 of theWords
             if aSpot is "?" then
                 set aFound to my columnNamed(item -1 of theTexts)
@@ -1287,7 +1287,7 @@ nonisolated enum OfficeScripts {
                 end tell
             end if
             return my theRange(aSpot)
-        end named
+        end askedRange
 
         on summed(theVerb, theWords, theTexts)
             set aSpot to item 1 of theWords
@@ -1308,7 +1308,7 @@ nonisolated enum OfficeScripts {
                         set aRange to my usedPart(entire column of aRange)
                     end if
                 else
-                    set aRange to my named(aSpot, theWords, theTexts)
+                    set aRange to my askedRange(aSpot, theWords, theTexts)
                     if (count of rows of aRange) > 100000 then set aRange to my usedPart(aRange)
                 end if
                 set anAddress to my addressOf(aRange)

@@ -21,44 +21,73 @@ part() { awk -v name="$1" '$0 ~ "private static let " name " = #\"\"\"" {on=1; n
 for n in $(seq 1 25); do
   osacompile -o /tmp/try.scpt /tmp/try.applescript 2> /tmp/err && { echo "compiles after $((n - 1)) lines left out"; break; }
   cat /tmp/err; line=$(sed -nE 's/.*applescript:([0-9]+): .*/\1/p' /tmp/err | head -1); [ -n "$line" ] || break
+  [ "$line" = "$old" ] && break; old=$line
   sed -n "${line}p" /tmp/try.applescript; sed -i '' "${line}s/^/--/" /tmp/try.applescript
 done
 
 echo "━━ first start"
-open -b $ID; sleep 20
-for n in 1 2 3 4 5 6; do
-  perl -e 'alarm shift; exec @ARGV' 40 osascript - "$NAME" <<'A'
+open -b $ID; sleep 20; pkill -f "Microsoft AutoUpdate"; sleep 1
+ui() { perl -e 'alarm shift; exec @ARGV' 60 osascript - "$NAME" "$1" <<'A'
+on walk(e, d, wanted)
+  set out to ""
+  tell application "System Events"
+    set r to "?"
+    set t to ""
+    try
+      set r to role of e
+    end try
+    try
+      set t to (name of e) as text
+    end try
+    if t is "missing value" or t is "" then
+      try
+        set t to (description of e) as text
+      end try
+    end if
+    if wanted is "" then set out to d & r & " “" & t & "”" & linefeed
+    if r is "AXButton" or r is "AXRadioButton" or r is "AXCheckBox" then
+      if wanted is not "" and t contains wanted then
+        click e
+        return "PRESSED " & t
+      end if
+    end if
+    if (count of d) < 16 then
+      set kids to {}
+      try
+        set kids to UI elements of e
+      end try
+      repeat with k in kids
+        set more to my walk(k, d & "  ", wanted)
+        if more starts with "PRESSED" then return more
+        set out to out & more
+      end repeat
+    end if
+  end tell
+  return out
+end walk
 on run argv
   set out to ""
   tell application "System Events" to tell process (item 1 of argv)
-    repeat with w in windows
-      set out to out & "window: " & (name of w) & linefeed
-      repeat with b in (every button of w)
-        try
-          set out to out & "   " & (name of b) & linefeed
-        end try
-      end repeat
-      try
-        repeat with b in (entire contents of w)
-          try
-            if role of b is "AXButton" then
-              set t to (name of b) as text
-              if t is in {"Next", "Don't Send Optional Data", "Don’t send optional data", "Don't send optional data", "Don’t Send Optional Data", "Done", "Continue", "Skip", "Skip for now", "Not now", "Not Now", "Close", "Get started"} then
-                click b
-                return out & "pressed " & t
-              end if
-            end if
-          end try
-        end repeat
-      end try
-    end repeat
+    set frontmost to true
+    set ws to windows
   end tell
-  return out & "nothing to press"
+  repeat with w in ws
+    tell application "System Events" to set n to name of w
+    if n is not "Open new and recent files" then
+      set more to my walk(w, "", item 2 of argv)
+      if more starts with "PRESSED" then return more
+      set out to out & more
+    end if
+  end repeat
+  return out
 end run
 A
-  sleep 4; [ $n = 2 ] && pic
-done
-pic
+}
+at() { osascript -e "tell application \"System Events\" to tell process \"$NAME\"" -e 'set w to first window whose name is not "Open new and recent files"' -e 'set {x, y} to position of w' -e 'set {a, b} to size of w' -e "click at {x + (a * $1) as integer, y + (b * $2) as integer}" -e 'end tell' 2>&1 | head -2; }
+ui "" | head -60
+echo "next: $(ui Next | tail -1)"; sleep 2; pic
+if [ "$(osascript -e "tell application \"System Events\" to exists (first window of process \"$NAME\" whose name is not \"Open new and recent files\")" 2>/dev/null)" = true ]; then echo "at: $(at 0.5 0.917)"; sleep 3; pic; ui "" | head -60; fi
+for word in "Don" "Done" "Close" "Skip" "Not now"; do echo "$word: $(ui "$word" | tail -1 | cut -c1-200)"; sleep 2; done; pic
 bash scripts/office-check.sh $1 > /tmp/out.txt 2>&1 & check=$!
 sleep 60; pic; wait $check
 cat /tmp/out.txt
