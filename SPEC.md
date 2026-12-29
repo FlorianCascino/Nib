@@ -590,7 +590,7 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 
 **T61. Models.** `ModelAdvice`; `LocalReasoner` streams answers, sends pictures, warms up while you still talk, stops the server when you stop. Settings show what is picked and what to get.
 
-**T62. Language and view.** `PlanLine`, its grammar, `ScreenTable`, `AgentPrompt`. *Accept:* measured with real local models on Nib's own tasks. 28 Dec 2026, 15 tasks on the pretend Mac: Qwen3.5 4B 13 right (wrong: a mail into the calendar, and a merge that should have waited for red checks; Nib did ask first there), Qwen3.5 9B 15 right, three of them after a fix in Nib. The larger models were not tried.
+**T62. Language and view.** `PlanLine`, its grammar, `ScreenTable`, `AgentPrompt`. *Accept:* measured with real local models on Nib's own tasks. 28 Dec 2026, 15 tasks on the pretend Mac: Qwen3.5 4B 13 right (wrong: a mail into the calendar, and a merge that should have waited for red checks; Nib did ask first there), Qwen3.5 9B 15 right, three of them after a fix in Nib. The larger models were not tried. The whole way through the app (Llama server, streamed plan, real apps) ran on a macOS runner with the 4B model: right steps, but that virtual Mac needs over a minute per answer, so no task got finished there.
 
 **T63. Loop and gate.** `AgentLoop`, `SafetyGate`. *Accept:* simulated screens: finishes, asks, refuses, notices nothing changed, stops when stuck, stops at once.
 
@@ -618,6 +618,7 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 - Text typed into a page that was still loading got lost. Nib now checks that it arrived and tries once more.
 - macOS's own questions are on top of everything: the task waits until you have answered.
 - A new line in a form or a letter was taken for sending.
+- Nib repeats your sentence beside the notch, and text recognition then found those words and clicked them. Pictures now leave Nib out.
 - Reading all menus of an app also read Services and Share, which macOS fills by asking other programs; TextEdit hung for a minute on it. Now only the menu that is needed is read, never those two.
 - The 9B model answered "657.000 inwoners" from memory. A number that was on no screen is sent back, and marked if it stays.
 - "Zoek op hoeveel …" ended with "done" without the number.
