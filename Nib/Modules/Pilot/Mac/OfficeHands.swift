@@ -78,7 +78,7 @@ nonisolated enum OfficeScript {
         }
         var text = error.trimmingCharacters(in: .whitespacesAndNewlines)
         if let range = text.range(of: "execution error: ") { text = String(text[range.upperBound...]) }
-        text = text.replacing(/\s*\(-?\d+\)$/, with: "").replacing(/^Microsoft \w+ got an error: /, with: "")
+        text = text.replacing(/\s*\(-?\d+\)$/, with: "").replacing(/^Microsoft \w+ got an error:\s*/, with: "")
         return text
     }
 
