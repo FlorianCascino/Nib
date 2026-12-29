@@ -16,9 +16,12 @@ nonisolated enum OfficeScripts {
         }
     }
 
+    /// Excel has a word `tab` of its own, so the character gets another name.
     private static let common = #"""
+        property theTab : character id 9
+
         on tidy(someText)
-            set AppleScript's text item delimiters to {return & linefeed, return, linefeed, tab, character id 11, character id 7}
+            set AppleScript's text item delimiters to {return & linefeed, return, linefeed, theTab, character id 11, character id 7}
             set theParts to text items of (someText as text)
             set AppleScript's text item delimiters to " / "
             set theLine to theParts as text
@@ -75,7 +78,7 @@ nonisolated enum OfficeScripts {
             if (count of argv) > 2 then set theTexts to items 3 thru -1 of argv
             tell application "Microsoft Word"
                 if theVerb is "new" or (count of documents) is 0 then
-                    if theVerb is "read" then return "name" & tab & "No document yet"
+                    if theVerb is "read" then return "name" & theTab & "No document yet"
                     if theVerb is not "new" and theVerb is not "add" and theVerb is not "heading" then error "There is no document open"
                     make new document
                     if theVerb is "new" then return ""
@@ -99,14 +102,14 @@ nonisolated enum OfficeScripts {
             set theLines to {}
             tell application "Microsoft Word"
                 set aDocument to active document
-                set end of theLines to "name" & tab & name of aDocument
+                set end of theLines to "name" & theTab & name of aDocument
                 set aTotal to count of paragraphs of aDocument
                 set aStart to selection start of selection
                 set anEnd to selection end of selection
                 if anEnd > aStart then
                     set aText to content of selection
                     if (count of aText) > 300 then set aText to (text 1 thru 300 of aText) & "…"
-                    set end of theLines to "fact" & tab & "Selected: “" & my tidy(aText) & "”"
+                    set end of theLines to "fact" & theTab & "Selected: “" & my tidy(aText) & "”"
                 end if
                 -- One question for everything at once is many times quicker than one for each paragraph.
                 set theTexts to {}
@@ -128,10 +131,10 @@ nonisolated enum OfficeScripts {
                     set aKind to ""
                     if (count of theLevels) is aTotal then set aKind to my levelOf(item anIndex of theLevels)
                     if aText contains (character id 7) then set aKind to "cell"
-                    if my tidy(aText) is not "" then set end of theLines to "item" & tab & anIndex & tab & aKind & tab & my tidy(aText)
+                    if my tidy(aText) is not "" then set end of theLines to "item" & theTab & anIndex & theTab & aKind & theTab & my tidy(aText)
                     set aNext to aSpot + (count of aText)
-                    if anIndex ≤ aTotal and aSpot < anEnd and aNext > aStart and anEnd > aStart then set end of theLines to "here" & tab & anIndex
-                    if anEnd is aStart and aStart ≥ aSpot and aStart < aNext then set end of theLines to "here" & tab & anIndex
+                    if anIndex ≤ aTotal and aSpot < anEnd and aNext > aStart and anEnd > aStart then set end of theLines to "here" & theTab & anIndex
+                    if anEnd is aStart and aStart ≥ aSpot and aStart < aNext then set end of theLines to "here" & theTab & anIndex
                     set aSpot to aNext
                 end repeat
             end tell
@@ -536,32 +539,32 @@ nonisolated enum OfficeScripts {
         on readAll()
             set theLines to {}
             tell application "Microsoft PowerPoint"
-                if (count of presentations) is 0 then return "name" & tab & "No presentation yet"
-                set end of theLines to "name" & tab & name of active presentation
+                if (count of presentations) is 0 then return "name" & theTab & "No presentation yet"
+                set end of theLines to "name" & theTab & name of active presentation
                 set aTotal to count of slides of active presentation
                 set nowAt to my currentSlide()
-                if aTotal > 0 then set end of theLines to "fact" & tab & "Slide in front: " & nowAt & " of " & aTotal
+                if aTotal > 0 then set end of theLines to "fact" & theTab & "Slide in front: " & nowAt & " of " & aTotal
                 repeat with aNumber from 1 to aTotal
-                    set end of theLines to "item" & tab & aNumber & tab & "slide" & tab
-                    if aNumber is nowAt then set end of theLines to "here" & tab & aNumber
+                    set end of theLines to "item" & theTab & aNumber & theTab & "slide" & theTab
+                    if aNumber is nowAt then set end of theLines to "here" & theTab & aNumber
                     set aCount to count of shapes of slide aNumber of active presentation
                     if aCount > 25 then set aCount to 25
                     repeat with anIndex from 1 to aCount
                         set aShape to shape anIndex of slide aNumber of active presentation
                         try
                             if has table of aShape then
-                                set end of theLines to "item" & tab & aNumber & "." & anIndex & tab & "table" & tab & my tableText(aShape)
+                                set end of theLines to "item" & theTab & aNumber & "." & anIndex & theTab & "table" & theTab & my tableText(aShape)
                             else if has text frame of aShape then
                                 set aText to content of text range of text frame of aShape
                                 if aText is missing value then set aText to ""
                                 set aKind to my kindOf(aNumber, aShape)
-                                if aKind is not "footer" and (aText is not "" or aKind is not "text") then set end of theLines to "item" & tab & aNumber & "." & anIndex & tab & aKind & tab & my tidy(aText)
+                                if aKind is not "footer" and (aText is not "" or aKind is not "text") then set end of theLines to "item" & theTab & aNumber & "." & anIndex & theTab & aKind & theTab & my tidy(aText)
                             end if
                         end try
                     end repeat
                     try
                         set aNote to content of text range of text frame of place holder 2 of notes page of slide aNumber of active presentation
-                        if aNote is not "" and aNote is not missing value then set end of theLines to "item" & tab & aNumber & ".n" & tab & "notes" & tab & my tidy(aNote)
+                        if aNote is not "" and aNote is not missing value then set end of theLines to "item" & theTab & aNumber & ".n" & theTab & "notes" & theTab & my tidy(aNote)
                     end try
                 end repeat
             end tell
@@ -863,7 +866,7 @@ nonisolated enum OfficeScripts {
             if (count of argv) > 2 then set theTexts to items 3 thru -1 of argv
             tell application "Microsoft Excel"
                 if theVerb is "new" or (count of workbooks) is 0 then
-                    if theVerb is "read" then return "name" & tab & "No workbook yet"
+                    if theVerb is "read" then return "name" & theTab & "No workbook yet"
                     if theVerb is not "new" and theVerb is not "cell" and theVerb is not "rows" then error "There is no workbook open"
                     make new workbook
                     if theVerb is "new" then return ""
@@ -883,9 +886,19 @@ nonisolated enum OfficeScripts {
                 set columnCount to count of columns of aUsed
                 if rowCount * columnCount > 60000 then return ""
                 set theFormulas to my listOf(formula of aUsed, rowCount, columnCount)
+                set theValues to my listOf(value of aUsed, rowCount, columnCount)
                 set theRows to {}
-                repeat with aRow in theFormulas
-                    set end of theRows to my joinTexts(aRow as list, character id 31)
+                repeat with r from 1 to rowCount
+                    set rowFormulas to item r of theFormulas
+                    set rowValues to item r of theValues
+                    -- A telephone number kept as text has to stay text: 0612…
+                    repeat with c from 1 to columnCount
+                        if class of item c of rowValues is text then
+                            set aText to (item c of rowFormulas) as text
+                            if aText is not "" and "0123456789+-.,(" contains character 1 of aText then set item c of rowFormulas to "'" & aText
+                        end if
+                    end repeat
+                    set end of theRows to my joinTexts(rowFormulas, character id 31)
                 end repeat
                 return my joinTexts({name of active workbook, name of active sheet, my addressOf(aUsed), my joinTexts(theRows, character id 30)}, character id 29)
             end tell
@@ -997,27 +1010,27 @@ nonisolated enum OfficeScripts {
         on readAll()
             set theLines to {}
             tell application "Microsoft Excel"
-                set end of theLines to "name" & tab & name of active workbook
+                set end of theLines to "name" & theTab & name of active workbook
                 set theSheets to {}
                 repeat with aSheet in (get worksheets of active workbook)
                     set end of theSheets to name of aSheet
                 end repeat
-                set end of theLines to "fact" & tab & "Sheet in front: " & (name of active sheet) & ". All sheets: " & my joinTexts(theSheets, ", ")
+                set end of theLines to "fact" & theTab & "Sheet in front: " & (name of active sheet) & ". All sheets: " & my joinTexts(theSheets, ", ")
                 set aUsed to used range of active sheet
                 set firstRow to first row index of aUsed
                 set firstColumn to first column index of aUsed
                 set rowCount to count of rows of aUsed
                 set columnCount to count of columns of aUsed
                 try
-                    set end of theLines to "fact" & tab & "Selected: " & my addressOf(selection)
+                    set end of theLines to "fact" & theTab & "Selected: " & my addressOf(selection)
                 end try
                 if rowCount is 1 and columnCount is 1 and ((string value of aUsed) as text) is "" then return my joinTexts(theLines, linefeed)
-                set end of theLines to "fact" & tab & "In use: " & my addressOf(aUsed) & ". Columns " & my columnLetter(firstColumn) & " to " & my columnLetter(firstColumn + columnCount - 1)
+                set end of theLines to "fact" & theTab & "In use: " & my addressOf(aUsed) & ". Columns " & my columnLetter(firstColumn) & " to " & my columnLetter(firstColumn + columnCount - 1)
                 if columnCount > 30 then set columnCount to 30
                 set shownCount to rowCount
                 if shownCount > 150 then
                     set shownCount to 150
-                    set end of theLines to "fact" & tab & "Only the first 150 of " & rowCount & " rows are shown; formulas and calc see all of them."
+                    set end of theLines to "fact" & theTab & "Only the first 150 of " & rowCount & " rows are shown; formulas and calc see all of them."
                 end if
                 set aPiece to get resize aUsed row size shownCount column size columnCount
                 set theValues to my listOf(value of aPiece, shownCount, columnCount)
@@ -1032,7 +1045,7 @@ nonisolated enum OfficeScripts {
                         if aFormula starts with "=" then set aText to aText & " (" & aFormula & ")"
                         set end of theCells to aText
                     end repeat
-                    set end of theLines to "item" & tab & (firstRow + r - 1) & tab & tab & my joinTexts(theCells, tab)
+                    set end of theLines to "item" & theTab & (firstRow + r - 1) & theTab & theTab & my joinTexts(theCells, theTab)
                 end repeat
             end tell
             return my joinTexts(theLines, linefeed)
@@ -1072,13 +1085,19 @@ nonisolated enum OfficeScripts {
                     if (count of rows of aRange) is 1 then
                         set firstColumn to first column index of aRange
                         set firstRow to first row index of aRange
-                        if firstColumn is 1 then
-                            set anEdge to get offset (cell 1 of aRange) column offset (count of columns of aRange)
-                        else
-                            set anEdge to get offset (cell 1 of aRange) column offset -1
+                        set lastRow to 0
+                        repeat with aStep in {-1, count of columns of aRange}
+                            if lastRow is 0 and (firstColumn > 1 or aStep > 0) then
+                                set anEdge to get offset (cell 1 of aRange) column offset (aStep as integer)
+                                if ((string value of anEdge) as text) is not "" and ((string value of (get offset anEdge row offset 1)) as text) is not "" then set lastRow to first row index of (get end anEdge direction toward the bottom)
+                            end if
+                        end repeat
+                        -- Nothing next to it: as far down as the sheet goes.
+                        if lastRow is 0 then
+                            set aUsed to used range of active sheet
+                            set lastRow to (first row index of aUsed) + (count of rows of aUsed) - 1
                         end if
-                        if ((string value of (get offset anEdge row offset 1)) as text) is "" then error "Nib can't see how far down it should go. Select the cells it is for"
-                        set lastRow to first row index of (get end anEdge direction toward the bottom)
+                        if lastRow ≤ firstRow then error "Nib can't see how far down it should go. Select the cells it is for"
                         set aRange to get resize aRange row size (lastRow - firstRow + 1)
                     end if
                     fill down aRange
@@ -1127,10 +1146,18 @@ nonisolated enum OfficeScripts {
                         set aFound to my columnNamed(item -1 of theTexts)
                         set aColumn to item 1 of aFound
                         set headerRow to item 2 of aFound
+                        set aTable to current region of range (aColumn & headerRow) of active sheet
                     else if aColumn is "selection" then
                         set aColumn to my columnLetter(first column index of selection)
                     end if
                     set columnIndex to first column index of range (aColumn & "1") of active sheet
+                    if columnIndex < first column index of aTable or columnIndex > (first column index of aTable) + (count of columns of aTable) - 1 then
+                        -- Another table than the one with the selection.
+                        set aSpot to range (aColumn & "1") of active sheet
+                        if ((string value of aSpot) as text) is "" then set aSpot to get end aSpot direction toward the bottom
+                        set aTable to current region of aSpot
+                        set headerRow to first row index of aTable
+                    end if
                     set lastRow to (first row index of aTable) + (count of rows of aTable) - 1
                     set aTable to range (my columnLetter(first column index of aTable) & headerRow & ":" & my columnLetter((first column index of aTable) + (count of columns of aTable) - 1) & lastRow) of active sheet
                     if columnIndex < first column index of aTable or columnIndex > (first column index of aTable) + (count of columns of aTable) - 1 then error "Column " & aColumn & " isn't in the table"

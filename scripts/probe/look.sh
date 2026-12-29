@@ -85,7 +85,11 @@ A
 }
 at() { osascript -e "tell application \"System Events\" to tell process \"$NAME\"" -e 'set w to first window whose name is not "Open new and recent files"' -e 'set {x, y} to position of w' -e 'set {a, b} to size of w' -e "click at {x + (a * $1) as integer, y + (b * $2) as integer}" -e 'end tell' 2>&1 | head -2; }
 for word in Next "don't send" Accept Done Close; do echo "$word: $(ui "$word" | tail -1 | cut -c1-200)"; sleep 2; done; ui "" | head -40; pic
+case $1 in
+  word) printf '' > /tmp/leeg.txt; textutil -convert docx -output /tmp/leeg.docx /tmp/leeg.txt; export NIB_CHECK_FILE=/tmp/leeg.docx;;
+  powerpoint) cp scripts/probe/leeg.pptx /tmp/leeg.pptx; export NIB_CHECK_FILE=/tmp/leeg.pptx;;
+esac
 bash scripts/office-check.sh $1 > /tmp/out.txt 2>&1 & check=$!
-sleep 60; pic; wait $check
+for n in 1 2 3 4 5 6; do sleep 25; kill -0 $check 2>/dev/null && pic; done; wait $check
 cat /tmp/out.txt
 pic
