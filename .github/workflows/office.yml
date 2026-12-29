@@ -11,15 +11,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-15]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+        app: [word, powerpoint, excel]
+    runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install
         run: |
-          for app in word excel powerpoint; do (HOMEBREW_NO_AUTO_UPDATE=1 brew fetch --cask microsoft-$app > /tmp/f-$app.txt 2>&1 || true) & done; wait
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install --cask microsoft-word microsoft-excel microsoft-powerpoint 2>&1 | tail -5; date
-          ls /Applications | grep Microsoft; date
+          case ${{ matrix.app }} in word) id=525134;; excel) id=525135;; powerpoint) id=525136;; esac
+          curl -fsSL --retry 3 -o /tmp/office.pkg "https://go.microsoft.com/fwlink/?linkid=$id"; ls -la /tmp/office.pkg; date
+          sudo installer -pkg /tmp/office.pkg -target / | tail -3; date
+          ls /Applications | grep Microsoft
       - name: Look
-        run: bash scripts/probe/look.sh
+        run: bash scripts/probe/look.sh ${{ matrix.app }}

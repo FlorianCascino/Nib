@@ -9,8 +9,7 @@ DB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 for target in com.microsoft.Word com.microsoft.Excel com.microsoft.Powerpoint; do for client in /bin/bash /usr/bin/osascript /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh; do
   sqlite3 "$DB" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier_type,indirect_object_identifier,flags) values ('kTCCServiceAppleEvents','$client',1,2,3,1,0,'$target',0)" || true
 done; done
-for app in word powerpoint excel; do bash scripts/office-check.sh $app > /tmp/out-$app.txt 2>&1 & done
-for n in 1 2 3; do sleep 50; pic; done
-wait
-cat /tmp/out-word.txt /tmp/out-powerpoint.txt /tmp/out-excel.txt
+bash scripts/office-check.sh $1 > /tmp/out.txt 2>&1 & check=$!
+sleep 60; pic; wait $check
+cat /tmp/out.txt
 pic
