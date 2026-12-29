@@ -658,6 +658,8 @@ final class AgentLoop {
         // "Merge als alle checks groen zijn": first in words what the screen says about it.
         if verdict != .go, !mind.isReplay, tried["condition", default: 0] == 0, let condition = request.condition {
             tried["condition"] = 1
+            // Held back, not tried: the same step may come again once the condition is met.
+            tried[key] = 0
             close(.skipped)
             return .lookAgain("Not yet: the task has a condition, “\(condition)”. First write note \"…\" with what the screen says about exactly that. If it isn't so, write fail and why. Only if it is so, do this step.")
         }

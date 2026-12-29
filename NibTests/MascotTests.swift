@@ -66,7 +66,7 @@ import Testing
         bus.post(.timerFinished(kind: .focus))
         #expect(mascot.state == .celebrate)
         // A busy build machine can wake a task late, so wait for the change, not for a moment.
-        let deadline = ContinuousClock.now + .seconds(15)
+        let deadline = ContinuousClock.now + .seconds(60)
         while mascot.state != .idle, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }

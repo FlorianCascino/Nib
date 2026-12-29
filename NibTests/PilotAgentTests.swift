@@ -183,6 +183,18 @@ struct AgentLoopTests {
         #expect(mac.countdowns.count == 2)
     }
 
+    /// "… als alle checks groen zijn": the merge is held back once, and may then really happen.
+    @Test func aConditionHoldsBackOnlyOnce() async throws {
+        let mac = SimMac.office()
+        mac.front = "Safari"
+        mac.state["url"] = "github.com/pull/41"
+        let merge = ScreenTable(mac.snapshot()).number(of: "Merge pull request", in: mac.snapshot())
+        let mind = ScriptedMind("click \(merge)", "note \"Alle checks zijn groen\"\nclick \(merge)", "done \"Gemerged\"")
+        _ = await run("Merge deze pull request als alle checks groen zijn", on: mac, mind)
+        #expect(mac.state["mergeAsked"] == "yes")
+        #expect(try #require(mind.prompts.dropFirst().first).contains("the task has a condition"))
+    }
+
     @Test func aFailedCheckGoesOn() async {
         let mac = SimMac.office()
         let mind = ScriptedMind("open \"System Settings\"\ndone \"Klaar\"", "click 6", "click 10\ndone \"Donker\"", "done \"Donker\"")
