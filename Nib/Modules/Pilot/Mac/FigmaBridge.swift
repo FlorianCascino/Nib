@@ -19,7 +19,7 @@ final class FigmaBridge {
     private var listener: NWListener?
     private var plugin: NWConnection?
     private var guests: [NWConnection] = []
-    private var waiting: [Int: CheckedContinuation<[String: Any], Error>] = [:]
+    private var waiting: [Int: CheckedContinuation<Data, Error>] = [:]
     private var count = 0
     private var token = ""
 
@@ -134,13 +134,14 @@ final class FigmaBridge {
         connection.receiveMessage { [weak self, weak connection] data, _, _, error in
             MainActor.assumeIsolated {
                 guard let self, let connection else { return }
-                if let data, !data.isEmpty, let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] { self.got(message, from: connection) }
+                if let data, !data.isEmpty { self.got(data, from: connection) }
                 if error == nil, connection.state == .ready { self.receive(connection) } else { connection.cancel(); self.left(connection) }
             }
         }
     }
 
-    private func got(_ message: [String: Any], from connection: NWConnection) {
+    private func got(_ data: Data, from connection: NWConnection) {
+        guard let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
         if plugin !== connection {
             guard let hello = message["hello"] as? String, !token.isEmpty, hello == token else { return connection.cancel() }
             // One file at a time: the newest one counts.
@@ -150,7 +151,7 @@ final class FigmaBridge {
             return
         }
         guard let id = message["id"] as? Int, let one = waiting.removeValue(forKey: id) else { return }
-        if let error = message["error"] as? String { one.resume(throwing: Problem(text: error)) } else { one.resume(returning: message) }
+        if let error = message["error"] as? String { one.resume(throwing: Problem(text: error)) } else { one.resume(returning: data) }
     }
 
     // MARK: Asking
@@ -168,13 +169,14 @@ final class FigmaBridge {
             try? await Task.sleep(for: .seconds(seconds))
             self?.waiting.removeValue(forKey: id)?.resume(throwing: Problem(text: "Figma didn’t answer in time"))
         }
-        return try await withCheckedThrowingContinuation { answer in
+        let answer = try await withCheckedThrowingContinuation { answer in
             waiting[id] = answer
             plugin.send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { [weak self] error in
                 guard let error else { return }
                 MainActor.assumeIsolated { self?.waiting.removeValue(forKey: id)?.resume(throwing: error) }
             })
         }
+        return (try JSONSerialization.jsonObject(with: answer)) as? [String: Any] ?? [:]
     }
 
     /// A new piece of work: it gets a place of its own on the board.
