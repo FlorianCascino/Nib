@@ -897,9 +897,11 @@ nonisolated extension String {
 /// Dutch or not, by its everyday words.
 nonisolated enum SpokenLanguage {
     private static let dutch: Set<String> = ["de", "het", "een", "en", "van", "op", "naar", "in", "met", "voor", "dat", "dit", "mijn", "ik", "je", "wat", "waar", "hoe", "is", "zet", "maak", "zoek", "stuur", "klik",
-                                             "geef", "laat", "zien", "alle", "niet", "die", "bij", "aan", "uit", "mail", "vat", "samen", "schrijf", "welke", "wie", "wanneer", "er", "nieuwe", "nieuw", "deze", "om", "te"]
+                                             "geef", "laat", "zien", "alle", "niet", "die", "bij", "aan", "uit", "mail", "vat", "samen", "schrijf", "welke", "wie", "wanneer", "er", "nieuwe", "nieuw", "deze", "om", "te",
+                                             "plak", "wis", "vervang", "verwijder", "alles", "overal", "door", "zin", "regel", "woord", "alinea", "hoofdletters", "verstuur", "selecteer", "kopieer", "druk", "ga", "terug", "verder", "korter", "langer", "ongedaan", "sluit"]
     private static let english: Set<String> = ["the", "a", "an", "and", "of", "on", "to", "in", "with", "for", "that", "this", "my", "i", "you", "what", "where", "how", "is", "put", "make", "find", "send", "click",
-                                               "give", "show", "me", "all", "not", "those", "at", "from", "mail", "write", "which", "who", "when", "new", "open", "please", "search", "create"]
+                                               "give", "show", "me", "all", "not", "those", "at", "from", "mail", "write", "which", "who", "when", "new", "open", "please", "search", "create",
+                                               "paste", "delete", "replace", "remove", "everything", "line", "word", "sentence", "copy", "select", "go", "back", "shorter", "undo", "close"]
 
     static func isDutch(_ text: String) -> Bool {
         let words = SpokenText.words(text)

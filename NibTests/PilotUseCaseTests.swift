@@ -91,10 +91,10 @@ struct AgreeingTests {
 }
 
 struct LanguageTests {
-    @Test(arguments: ["Hoeveel inwoners heeft Rotterdam?", "zet de muziek aan", "Archiveer nieuwsbrieven", "Wanneer vertrekt de trein", "maak een map"])
+    @Test(arguments: ["Hoeveel inwoners heeft Rotterdam?", "zet de muziek aan", "Archiveer nieuwsbrieven", "Wanneer vertrekt de trein", "maak een map", "Wis alles", "Vervang overal lukt door kan", "Alles in hoofdletters", "Verstuur"])
     func dutch(_ text: String) { #expect(SpokenLanguage.isDutch(text)) }
 
-    @Test(arguments: ["Archive every newsletter", "How many people live in Rotterdam?", "turn on dark mode", "Make a folder", "play something"])
+    @Test(arguments: ["Archive every newsletter", "How many people live in Rotterdam?", "turn on dark mode", "Make a folder", "play something", "Delete everything", "Paste the link"])
     func english(_ text: String) { #expect(!SpokenLanguage.isDutch(text)) }
 }
 

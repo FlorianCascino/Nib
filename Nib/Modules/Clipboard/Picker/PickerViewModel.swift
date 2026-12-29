@@ -155,9 +155,3 @@ final class PickerViewModel {
 
     func close() { onClose() }
 }
-
-extension Array {
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
-    }
-}
