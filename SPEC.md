@@ -650,7 +650,7 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 
 *Accept:* each sentence and the long field in `PilotUseCaseTests`, `PilotAgentTests`.
 
-**T75. One conversation.** Until now each step gave the model the whole screen again. Now a task is one conversation: the first turn has the screen, the next ones only what happened and what changed on it. Numbers stay with their thing as long as it is there. Another app or window, or more than half new: the whole new list, still in the same conversation. When the conversation gets too long for the model it starts afresh with what happened so far, as before. Apple's model (4,096 tokens) always starts afresh.
+**T75. One conversation.** Until now each step gave the model the whole screen again. Now a task is one conversation: the first turn has the screen, the next ones only what happened and what changed on it. Numbers stay with their thing as long as it is there. Another app or window, or more than half new: the whole new list, still in the same conversation. When the conversation gets too long for the model it starts afresh with what happened so far, as before. Apple's model (4,096 tokens) always starts afresh. Measured with Qwen3.5 4B on the pretend Mac, the same 30 tasks: 23 right in 156 turns and 15,791 tokens read, against 22 right in 204 turns and 22,872 tokens the old way.
 *Accept:* the pretend Mac's tasks with a real model do at least as well as in the old form; the measured reading per step is in the text of this task.
 
 **T76. Reading while you talk.** The screen is read and handed to the model as soon as the key is held, and the task comes after it. A question back ("is it done?") is only asked when Nib can't see the answer itself: text that arrived, a switch that is right and an app that is in front need no second opinion.
@@ -671,6 +671,16 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 **T83. Again and again.** "Elke werkdag om half negen open Outlook en Teams", "maandag om negen uur …". A list with a switch per line. What it says is worked out when it is time, so "vandaag" is that day. Missed because the Mac slept or was locked: done up to 30 minutes later, otherwise skipped and told.
 
 **T84. When something happens.** "Als Murmur klaar is …", "als de timer afloopt …", "als Claude Code klaar is …": events Nib already gets. Once, unless you say "elke keer als". After a recording the task gets Murmur's notes to work with. Also here: "wat heb ik gemist", "open wat Claude Code vraagt", decisions in Project Office (each with a yes), and Murmur's action points, handed to Pilot to go through one by one: do it, a reminder, or leave it. "Draai de laatste taak terug" takes back what a task did, by its own steps where each has an opposite, otherwise with a model; what was sent doesn't come back.
+
+**T92. While you write.** Asked for by Florian: holding ⌥ and saying "plak de link die ik gekopieerd heb" while writing a prompt did nothing useful, because only the bare word "plak" was a command. Now the small things you say while writing work at once, by rules, without a model (`WritingPhrase`, tested with some 200 sentences):
+- Pasting: any way of saying "plak de link / dit / wat ik gekopieerd heb / het plaatje / het mailadres", with "hier", "erin", "eronder", "onderaan", "zonder opmaak". A link is also found inside a longer copied text, behind a name, or in the clipboard history when something else was copied since. "Kopieer de link van deze pagina" too.
+- Editing: new line or paragraph (never sends: ⇧↩ in chats, a backslash first in terminals), delete/select/copy the last word, sentence, line, all; "wis dat" takes away what Nib typed or pasted last; to the start or end; quotes and signs. Nib checks that exactly the right piece is selected before it deletes.
+- Sending: the app's own key in chats, the send button on web pages. A mail, or a page that isn't an AI, counts down first when that setting is on.
+- Several in one breath: "plak de link en verstuur het".
+- In a dictation: "Kijk naar deze pagina. Plak de link." does it, as long as it stands by itself; or hold ⌥ along with the dictation key, say it, let go of ⌥ and go on dictating.
+- "Schrijf een prompt die de link die ik gekopieerd heb samenvat": the model gets what was copied, the link is in the result literally, and the clipboard is put back afterwards. "Maak dit korter" with nothing selected is about the whole message, not in documents.
+- The left ⌥ only says where the right one is; a setting makes it work too. A click no longer ends the listening once there are words.
+
 
 **Release 0.15.0: understands you better, and tells you why**
 

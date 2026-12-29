@@ -22,7 +22,7 @@ Drop `Nib-build-N.zip` into `~/Office projects/2612 Assistant/Updates/`. Nib sho
 
 Say or type what you want; Nib does it on the Mac, or shows where to click. Simple commands run on rules. Tasks need a model that runs on this Mac: one from the Llama app (Settings → Pilot shows which fits) or Apple's built-in one. Nothing goes to another computer. Details: SPEC.md, Milestones S and T.
 
-What it does without a model: buttons, keys, apps, windows, sound and music, the calendar and reminders of this Mac, files, commands of the Shortcuts app, and Nib's own sections. "Elke werkdag om negen uur …" repeats, "als Murmur klaar is …" waits for something to happen; both are listed in the section with a switch. **Test Pilot** in Settings tells what is missing or slow.
+What it does without a model: pasting and editing while you write ("plak de link die ik gekopieerd heb", "wis de laatste zin", "verstuur"), buttons, keys, apps, windows, sound and music, the calendar and reminders of this Mac, files, commands of the Shortcuts app, and Nib's own sections. "Elke werkdag om negen uur …" repeats, "als Murmur klaar is …" waits for something to happen; both are listed in the section with a switch. **Test Pilot** in Settings tells what is missing or slow.
 
 ## Permissions
 
