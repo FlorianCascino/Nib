@@ -42,6 +42,9 @@ struct PilotWritingTests {
         #expect(parser.parse("plak de link onderaan") == [.edit(.go(.all, toEnd: true)), .edit(.newLine), Self.link])
         #expect(parser.parse("plak wat ik eerder gekopieerd heb") == [.nib(.paste(1))])
         #expect(parser.parse("plak de link die ik uit Slack gekopieerd heb") == [.nib(.pasteAbout(["slack"], .link))])
+        #expect(parser.parse("plak wat ik vanochtend uit Excel kopieerde") == [.nib(.pasteAbout(["excel"], nil, .morning))])
+        #expect(parser.parse("plak de link die ik gisteren kopieerde") == [.nib(.pasteAbout([], .link, .yesterday))])
+        #expect(parser.parse("paste what I copied yesterday") == [.nib(.pasteAbout([], nil, .yesterday))])
         #expect(parser.parse("plak het in het Engels") == [.pasteChanged("plak het in het Engels")])
         #expect(parser.parse("kopieer de link van deze pagina") == [.pageLink(.copy, app: nil)])
         #expect(parser.parse("plak de link van deze pagina") == [.pageLink(.paste, app: nil)])
@@ -94,7 +97,7 @@ struct PilotWritingTests {
 
     /// About something else, even with the same words in it.
     @Test(arguments: [
-        "voeg een link toe naar onze website", "voeg een regel toe aan de tabel", "maak een lijst met links", "verwijder de link", "verwijder de derde alinea en stuur het naar Anna", "stuur de link naar Anna", "stuur Anna de link die ik gekopieerd heb", "verstuur het rapport naar Tom", "zet de link in de mail aan Anna",
+        "voeg een link toe naar onze website", "voeg een regel toe aan de tabel", "maak een lijst met links", "verwijder de derde alinea en stuur het naar Anna", "stuur de link naar Anna", "stuur Anna de link die ik gekopieerd heb", "verstuur het rapport naar Tom", "zet de link in de mail aan Anna",
         "verwijder alle mails van gisteren", "wis de prullenmand", "kopieer alle bestanden naar Documenten", "plak de tabel in Excel en maak er een grafiek van", "zet dit in een nieuwe notitie", "zoek de link die Tom stuurde", "put this in a new note", "delete the last email", "kopieer de tekst uit deze pdf", "verwijder een regel",
     ])
     func leavesTheRest(_ sentence: String) {
@@ -120,6 +123,163 @@ struct PilotWritingTests {
         #expect(CopiedText.link(inHTML: "<a href=\"https://example.com/a?b=1&amp;c=2\">Verslag</a>") == "https://example.com/a?b=1&c=2")
         #expect(CopiedText.link(inHTML: "<a href='https://a.nl'>a</a> en <a href='https://b.nl'>b</a>") == nil)
     }
+}
+
+/// Ninety more everyday sentences were tried on the rules; these are the ones that went to a
+/// model, or did something else.
+struct PilotMoreWritingTests {
+    private let parser = CommandParser(apps: ["Mail", "Slack", "Claude", "Safari", "Google Chrome", "Microsoft Word", "Microsoft Excel", "Microsoft Outlook", "Microsoft Teams", "Terminal", "Notes"])
+    private static let link = PilotCommand.paste(PasteOrder(kind: .link))
+
+    @Test(arguments: ["gebruik de link die ik gekopieerd heb", "de link die ik gekopieerd heb", "hier de link", "en dan plak de link", "oké plak de link", "de gekopieerde link", "the link I copied", "use the link I copied", "here the link"])
+    func theLinkInOtherWords(_ sentence: String) { #expect(parser.parse(sentence) == [Self.link], "\(sentence)") }
+
+    @Test func aroundTheLink() {
+        #expect(parser.parse("de link") == [.paste(PasteOrder(kind: .link, isLoose: true))])
+        #expect(parser.parse("plak die link even hier onder") == [.edit(.newLine), Self.link])
+        #expect(parser.parse("plak de link tussen haakjes") == [.type("("), Self.link, .type(")")])
+        #expect(parser.parse("plak de link van Figma") == [.nib(.pasteAbout(["figma"], .link))])
+        #expect(parser.parse("plak de link naar het rapport van Jan") == [.nib(.pasteAbout(["rapport", "jan"], .link))])
+        #expect(parser.parse("plak de vorige link") == [.nib(.pasteSeveral(.link, skip: 1, count: 1))])
+        #expect(parser.parse("plak de laatste twee links") == [.nib(.pasteSeveral(.link, skip: 0, count: 2))])
+        #expect(parser.parse("plak alle links") == [.nib(.pasteSeveral(.link, skip: 0, count: 0))])
+        #expect(parser.parse("plak de laatste drie dingen die ik gekopieerd heb") == [.nib(.pasteSeveral(nil, skip: 0, count: 3))])
+        #expect(parser.parse("paste the last two links") == [.nib(.pasteSeveral(.link, skip: 0, count: 2))])
+    }
+
+    /// First the app, then the rest of the sentence.
+    @Test func inAnotherApp() {
+        let enter = PilotCommand.press(KeyPress(key: "return"), times: 1), copy = PilotCommand.press(KeyPress(key: "c", modifiers: [.command]), times: 1)
+        #expect(parser.parse("open Claude en plak de link en verstuur het") == [.open("claude"), Self.link, .send])
+        #expect(parser.parse("Open Claude, plak de link en verstuur het.") == [.open("claude"), Self.link, .send])
+        #expect(parser.parse("ga naar Claude en plak de link en druk op enter") == [.open("claude"), Self.link, enter])
+        #expect(parser.parse("open Claude en typ hallo daar") == [.open("claude"), .type("hallo daar")])
+        #expect(parser.parse("open Claude en schrijf een prompt die deze link samenvat") == [.open("claude"), .write("schrijf een prompt die deze link samenvat")])
+        #expect(parser.parse("plak de link in Claude") == [.open("Claude"), Self.link])
+        #expect(parser.parse("plak het in Claude en verstuur het") == [.open("Claude"), .paste(PasteOrder()), .send])
+        #expect(parser.parse("kopieer dit en plak het in Slack") == [copy, .open("Slack"), .paste(PasteOrder())])
+        #expect(parser.parse("open Outlook en Teams") == [.open("outlook"), .open("teams")])
+        #expect(parser.parse("open Word en plak de link") == [.open("word"), Self.link])
+    }
+
+    /// A new mail or note comes first there, or the sentence is about something else.
+    @Test(arguments: [
+        "open Mail en schrijf een mail aan Jan", "plak de link in Notities", "open Slack en zoek Jan", "open Slack en stuur Jan een bericht", "open die pagina en zoek uit wat de prijs is", "maak het venster groter", "verander de titel in Kwartaalcijfers", "verander de taal naar Engels", "voeg een rij toe",
+        "vervang het bestand door de nieuwe versie", "vat deze pagina samen en plak het in Claude", "maak een lijstje van de mails", "verander de afspraak van maandag in dinsdag", "add a reminder for tomorrow",
+    ])
+    func staysATask(_ sentence: String) {
+        if case .commands(let commands) = PilotRoute(sentence, parser: parser) { Issue.record("“\(sentence)” became \(commands)") }
+    }
+
+    @Test(arguments: [
+        ("vervang vijf door zes", "vijf", "zes"), ("Vervang maandag door dinsdag.", "maandag", "dinsdag"), ("verander maandag in dinsdag", "maandag", "dinsdag"), ("maak van maandag dinsdag", "maandag", "dinsdag"), ("maandag moet dinsdag zijn", "maandag", "dinsdag"),
+        ("kun je Jan door Piet vervangen", "Jan", "Piet"), ("vervang Jan en Marie door Piet", "Jan en Marie", "Piet"), ("vervang het woord snel door vlug", "snel", "vlug"), ("vervang drie uur door half vier", "drie uur", "half vier"), ("replace Monday with Tuesday", "Monday", "Tuesday"), ("change Monday to Tuesday", "Monday", "Tuesday"),
+    ])
+    func replaces(_ sentence: String, _ old: String, _ new: String) { #expect(parser.parse(sentence) == [.edit(.replace(old, with: new, isAll: false))], "\(sentence)") }
+
+    @Test func replacesMore() {
+        #expect(parser.parse("vervang overal Jan door Piet") == [.edit(.replace("Jan", with: "Piet", isAll: true))])
+        #expect(parser.parse("vervang elke maandag door dinsdag") == [.edit(.replace("maandag", with: "dinsdag", isAll: true))])
+        #expect(parser.parse("vervang snel door vlug en verstuur het") == [.edit(.replace("snel", with: "vlug", isAll: false)), .send])
+        #expect(parser.parse("vervang het laatste woord door klaar") == [.edit(.replacePart(.word, with: "klaar"))])
+        #expect(parser.parse("vervang de laatste zin door tot morgen") == [.edit(.replacePart(.sentence, with: "tot morgen"))])
+        #expect(parser.parse("vervang dit door tot morgen") == [.edit(.replacePart(nil, with: "tot morgen"))])
+    }
+
+    @Test func smallChanges() {
+        for sentence in ["sla een regel over", "witregel ertussen", "een witregel", "skip a line"] { #expect(parser.parse(sentence) == [.edit(.newParagraph)], "\(sentence)") }
+        for sentence in ["die laatste zin mag weg", "laatste zin weg", "de laatste zin kan weg"] { #expect(parser.parse(sentence) == [.edit(.part(.delete, .sentence, 1))], "\(sentence)") }
+        #expect(parser.parse("de laatste twee zinnen mogen weg") == [.edit(.part(.delete, .sentence, 2))])
+        #expect(parser.parse("laatste woord weg") == [.edit(.part(.delete, .word, 1))])
+        #expect(parser.parse("kopieer mijn prompt") == [.edit(.part(.copy, .all, 1))])
+        #expect(parser.parse("wis mijn prompt") == [.edit(.part(.delete, .all, 1))])
+        #expect(parser.parse("alles in hoofdletters") == [.edit(.letters(.upper, .all))])
+        #expect(parser.parse("zet het laatste woord in hoofdletters") == [.edit(.letters(.upper, .word))])
+        #expect(parser.parse("zet dit in kleine letters") == [.edit(.letters(.lower, nil))])
+        #expect(parser.parse("maak de laatste zin vet") == [.edit(.part(.select, .sentence, 1)), .press(KeyPress(key: "b", modifiers: [.command]), times: 1)])
+        for sentence in ["klaar, versturen", "oké, verstuur maar", "zo, verstuur het"] { #expect(parser.parse(sentence) == [.send], "\(sentence)") }
+    }
+
+    /// Which text the model gets to see, and what its answer takes the place of.
+    @Test(arguments: [
+        ("maak mijn prompt duidelijker", WritingTarget.selection), ("maak de prompt korter", .selection), ("haal de spelfouten eruit", .selection), ("verbeter de spelling", .selection), ("maak er een lijstje van", .selection), ("maak alles korter", .selection), ("maak dit korter", .selection),
+        ("vertaal mijn bericht naar het Engels", .selection), ("corrigeer mijn tekst", .selection), ("make my prompt shorter", .selection), ("fix the typos", .selection), ("schrijf dit netter", .selection), ("schrijf dat korter op", .selection),
+        ("maak de laatste zin korter", .part(.sentence, 1)), ("herschrijf de laatste twee zinnen", .part(.sentence, 2)), ("herschrijf deze alinea", .part(.paragraph, 1)), ("rewrite the last sentence", .part(.sentence, 1)), ("zet de laatste zin in het Engels", .part(.sentence, 1)),
+        ("schrijf een prompt die deze link samenvat", .new), ("schrijf een mail aan Jan dat ik later ben", .new), ("schrijf dat ik later kom", .new), ("maak een prompt voor een presentatie", .new),
+        ("voeg toe dat het vrijdag klaar moet zijn", .adding), ("zeg er nog bij dat ik morgen om drie uur vrij ben", .adding), ("zet erbij dat het elke maandag kan", .adding), ("schrijf er nog bij dat het haast heeft", .adding), ("voeg een groet toe", .adding), ("vermeld ook dat Jan komt", .adding), ("add that it is urgent", .adding),
+    ])
+    func whichText(_ sentence: String, _ target: WritingTarget) {
+        #expect(parser.parse(sentence) == [.write(sentence)], "\(sentence)")
+        #expect(WritingTarget(sentence) == target, "\(sentence)")
+    }
+
+    @Test func addsAndNothingElse() {
+        #expect(WritingTarget.onlyNew("Hoi Jan. Tot morgen. Ik ben er om drie uur.", after: "Hoi Jan. Tot morgen. ") == "Ik ben er om drie uur.")
+        #expect(WritingTarget.onlyNew("Ik ben er om drie uur.", after: "Hoi Jan.") == "Ik ben er om drie uur.")
+        #expect(WritingTarget.isNewVersion("Vat hem samen in vijf punten in het Nederlands.", of: "Vat hem samen in vijf punten."))
+        #expect(!WritingTarget.isNewVersion("Zet de punten in het Nederlands.", of: "Vat hem samen in vijf punten."))
+        #expect(WritingTarget.addingOrder("voeg toe dat het haast heeft", after: "Hoi.") == "voeg toe dat het haast heeft\nAlready written: Hoi.")
+        #expect(WritingTarget.adding.guidance(for: "add that it is urgent")?.contains("Monday") == true)
+    }
+
+    @Test func findsWordsInATextAndKeepsTheirLook() {
+        let text = "Maandag kan niet, maandag 5 mei wel. Maandagen zijn vol."
+        func found(_ said: String, near cursor: Int = 200) -> [String] { TextParts.find(said, near: cursor, in: text).map { [String($0.lowerBound), TextParts.text($0, of: text)] } ?? [] }
+        #expect(found("maandag") == ["18", "maandag"])
+        #expect(found("maandag", near: 10) == ["0", "Maandag"])
+        #expect(found("vijf") == ["26", "5"])
+        #expect(found("dinsdag").isEmpty)
+        #expect(TextParts.findAll("Maandag", in: text).count == 2)
+        #expect(TextParts.findAll("een", in: "Eén voor één, geen").count == 2)
+        #expect(TextParts.replacement(of: "Maandag", said: "maandag", with: "dinsdag") == "Dinsdag")
+        #expect(TextParts.replacement(of: "maandag", said: "Maandag", with: "Dinsdag") == "dinsdag")
+        #expect(TextParts.replacement(of: "5", said: "vijf", with: "zes") == "6")
+        #expect(TextParts.replacement(of: "jan", said: "jan", with: "Piet") == "Piet")
+        #expect(TextParts.lettered("hallo wereld", .upper) == "HALLO WERELD")
+        #expect(TextParts.lettered("“hallo wereld", .capital) == "“Hallo wereld")
+    }
+
+    /// A second round of eighty.
+    @Test(arguments: ["plaats de link hier", "link erbij", "link erin", "de link erin", "neem de link over", "plak de link nog een keer", "mag je de link plakken", "zou je de link die ik gekopieerd heb kunnen plakken", "voeg de link die ik gekopieerd heb toe aan mijn prompt"])
+    func theLinkOnceMore(_ sentence: String) { #expect(parser.parse(sentence) == [Self.link], "\(sentence)") }
+
+    @Test func aroundTheText() {
+        #expect(parser.parse("zet de link onder de tekst") == [.edit(.go(.all, toEnd: true)), .edit(.newLine), Self.link])
+        #expect(parser.parse("zet de link achter de laatste zin") == [.edit(.go(.all, toEnd: true)), Self.link])
+        for sentence in ["plak wat er op mijn klembord staat", "gebruik wat ik gekopieerd heb", "plak nog een keer", "paste what's on my clipboard"] { #expect(parser.parse(sentence) == [.paste(PasteOrder())], "\(sentence)") }
+        for sentence in ["haal de link weg", "verwijder de link", "wis die link", "remove the link"] { #expect(parser.parse(sentence) == [.edit(.removeLink)], "\(sentence)") }
+        for sentence in ["stop maar", "toch niet", "doe dat maar niet"] { #expect(parser.parse(sentence) == [.no], "\(sentence)") }
+        #expect(parser.parse("typ dubbele punt") == [.type(":")])
+        #expect(PilotRoute("laat zien wat ik gekopieerd heb", parser: parser) == .commands([.nib(.copied)]))
+        #expect(PilotRoute("wat staat er op mijn klembord", parser: parser) == .commands([.nib(.copied)]))
+    }
+
+    /// What was said to add goes after what was pasted, in one breath.
+    @Test func pasteAndSay() {
+        #expect(parser.parse("plak de link en zeg dat hij hem moet samenvatten") == [Self.link, .write("zeg dat hij hem moet samenvatten")])
+        #expect(parser.parse("plak de link en vraag om een samenvatting") == [Self.link, .write("vraag om een samenvatting")])
+        #expect(parser.parse("plak de link en voeg toe dat het haast heeft en verstuur het") == [Self.link, .write("voeg toe dat het haast heeft"), .send])
+        #expect(parser.parse("open Claude, plak de link en vraag om een samenvatting en verstuur het") == [.open("claude"), Self.link, .write("vraag om een samenvatting"), .send])
+        #expect(parser.parse("schrijf dat ik later kom en vraag of het vrijdag kan") == [.write("schrijf dat ik later kom en vraag of het vrijdag kan")])
+        for sentence in ["zeg dat hij hem moet samenvatten", "vraag of ze vrijdag kan"] { #expect(WritingTarget(sentence) == .adding, "\(sentence)") }
+        for sentence in ["schrijf verder", "vul aan", "maak deze zin af", "maak mijn prompt af", "ga verder met schrijven", "finish this sentence"] {
+            #expect(parser.parse(sentence) == [.write(sentence)], "\(sentence)")
+            #expect(WritingTarget(sentence) == .goingOn, "\(sentence)")
+        }
+        for sentence in ["herschrijf het formeler", "maak een prompt van dit", "maak een samenvatting van deze tekst", "vertaal het naar het Engels"] { #expect(WritingTarget(sentence) == .selection, "\(sentence)") }
+        #expect(WritingTarget.onlyNew("Dat betekent dat we de kasten verplaatsen.", after: "We verhuizen. Dat betekent") == "dat we de kasten verplaatsen.")
+    }
+
+    @Test func findsALink() {
+        let text = "Kijk op https://example.com/a en https://example.com/b, graag."
+        #expect(TextParts.link(near: 200, in: text).map { TextParts.text($0, of: text) } == "https://example.com/b")
+        #expect(TextParts.link(near: 20, in: text).map { TextParts.text($0, of: text) } == "https://example.com/a")
+        #expect(TextParts.link(near: 5, in: "geen link") == nil)
+    }
+
+    /// Dictated text holds words like these too: there they stay text.
+    @Test(arguments: ["Ik vervang maandag door dinsdag", "Vervang maandag door dinsdag", "De link staat hieronder", "Voeg toe dat het haast heeft", "Alles in hoofdletters"])
+    func staysTextWhileDictating(_ sentence: String) { #expect(DictationScript.pieces(sentence) == [.text(sentence)]) }
 }
 
 /// Where a piece of text starts and ends, orders in dictated text, and text that is written
@@ -251,5 +411,46 @@ struct PilotPromptTests {
         #expect(PromptRequest.withoutPreamble("Hier is een prompt voor een presentatie:\n\nMaak een presentatie.") == "Maak een presentatie.")
         #expect(PromptRequest.withoutPreamble("Hier is de link: https://example.com") == "Hier is de link: https://example.com")
         #expect(PromptRequest.withoutPreamble("Maak een presentatie.") == "Maak een presentatie.")
+    }
+}
+
+/// The third round: every way that came up to ask for the copied link.
+struct PilotLinkWordingTests {
+    private func commands(_ text: String) -> [PilotCommand]? { CommandParser(apps: ["Claude", "Slack"]).parse(text) }
+    private static let link = PilotCommand.paste(PasteOrder(kind: .link))
+
+    @Test(arguments: [
+        "Plak hier even het linkje dat ik net gekopieerd heb.", "Kun je de link die ik gekopieerd heb hier plakken?", "Doe hier even de link die ik net gekopieerd had", "Ik wil dat je de link plakt die ik gekopieerd heb",
+        "Voeg de gekopieerde link toe aan mijn prompt", "Gebruik de link die ik gekopieerd heb", "Hier moet de link komen die ik gekopieerd heb", "Hier komt de link", "Plak de url van de website die ik gekopieerd heb",
+        "Ja plak de link die ik heb gekopieerd", "Hé Nib plak de link", "Plak de Ling die ik gekopieerd heb", "Plak de link in het tekstvak", "Plak de link hierachter", "Gooi die link er even in", "Knal de link erin", "Put the url here",
+        "Pak de link die ik gekopieerd heb en zet hem hier neer", "Pak de gekopieerde link en plak hem in deze prompt",
+    ])
+    func oneLink(_ text: String) { #expect(commands(text) == [Self.link]) }
+
+    @Test func besideSomething() {
+        #expect(commands("Zet de link achter het woord pagina") == [.edit(.goBeside("pagina", isAfter: true)), Self.link])
+        #expect(commands("Plak de link na de eerste zin") == [.edit(.goBesidePart(.sentence, 1, isAfter: true)), Self.link])
+        #expect(commands("Zet de link voor de laatste alinea") == [.edit(.goBesidePart(.paragraph, 0, isAfter: false)), Self.link])
+        #expect(commands("Zet de cursor achter het woord pagina") == [.edit(.goBeside("pagina", isAfter: true))])
+        #expect(commands("Pak de link die ik gekopieerd heb en zet hem onderaan") == [.edit(.go(.all, toEnd: true)), .edit(.newLine), Self.link])
+    }
+
+    @Test func whichOneAndWhatElse() {
+        #expect(commands("Plak de Figma link") == [.nib(.pasteAbout(["figma"], .link))])
+        #expect(commands("Plak de link en plak de afbeelding") == [Self.link, .paste(PasteOrder(kind: .image))])
+        #expect(commands("Typ bekijk dit en plak dan de link die ik gekopieerd heb") == [.type("bekijk dit"), Self.link])
+        #expect(commands("Schrijf een prompt die deze pagina samenvat en plak de link eronder") == [.write("Schrijf een prompt die deze pagina samenvat"), .edit(.newLine), Self.link])
+    }
+
+    @Test(arguments: ["Mag ik de link", "Moet ik de link nog plakken", "Hier is de link", "Plak de link voor Jeroen", "Zet de afspraak voor de tweede zin", "Voeg een zin toe na de eerste zin"])
+    func somethingElse(_ text: String) { #expect(commands(text) == nil) }
+
+    @Test func whereItStands() {
+        let text = "Kijk hier naar. Vat het samen! Klaar?\n\nTweede alinea."
+        #expect(TextParts.nth(1, .sentence, in: text).map { TextParts.text($0, of: text) } == "Kijk hier naar.")
+        #expect(TextParts.nth(2, .sentence, in: text).map { TextParts.text($0, of: text) } == "Vat het samen!")
+        #expect(TextParts.nth(0, .paragraph, in: text).map { TextParts.text($0, of: text) } == "Tweede alinea.")
+        #expect(TextParts.nth(9, .sentence, in: text) == nil)
+        #expect(TextParts.needsSpace(behind: "https://example.com/a", for: "T") && !TextParts.needsSpace(behind: "https://example.com/a", for: ".") && !TextParts.needsSpace(behind: "woord", for: "T"))
     }
 }

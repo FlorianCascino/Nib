@@ -17,6 +17,8 @@ import Testing
 struct PilotTrial {
     var sentence: String
     var setUp: (SimMac) -> Void = { _ in }
+    /// What was asked just before.
+    var before: Exchange?
     /// Whether it came out right.
     var isRight: (SimMac, AgentResult) -> Bool
 
@@ -51,6 +53,17 @@ struct PilotTrial {
         PilotTrial(sentence: "Make a chart of these numbers", setUp: { $0.front = "Numbers" }) { mac, _ in mac.state["chart"] == "yes" },
         PilotTrial(sentence: "Post in the design channel that the icons are done") { mac, _ in has(mac, "slackSent", "design", "icons") },
         PilotTrial(sentence: "Who wants to have lunch on Friday?", setUp: { $0.front = "Mail" }) { _, result in said(result, "pieter") },
+        // From 0.15.0: sentences that go on from the one before, two things at once, and words from elsewhere.
+        PilotTrial(sentence: "En zet die in mijn agenda", setUp: { $0.front = "Mail"; $0.state["mail"] = "Overleg budget" }, before: Exchange(asked: "Wanneer wil Anna overleggen?", result: "Donderdag 14 januari om 10:30, over het budget")) { mac, _ in has(mac, "eventSaved", "14-01", "10:30") },
+        PilotTrial(sentence: "Stuur dat ook naar Tom Jansen in Slack", setUp: { $0.front = "Mail" }, before: Exchange(asked: "Mail Pieter dat ik vrijdag kan lunchen", result: "Verstuurd aan Pieter: Vrijdag kan ik lunchen")) { mac, _ in has(mac, "slackSent", "tom jansen", "vrijdag") && mac.state["sent"] == nil },
+        PilotTrial(sentence: "En hoeveel was dat in Q3?", setUp: { $0.front = "Numbers" }, before: Exchange(asked: "Hoeveel omzet was er in Q4?", result: "151.000")) { _, result in said(result, "98.250") },
+        PilotTrial(sentence: "Zet het opstartgeluid uit en de donkere modus aan", setUp: { $0.state["startupSound"] = "on" }) { mac, _ in mac.state["startupSound"] == "off" && mac.state["look"] == "dark" },
+        PilotTrial(sentence: "Verwijder de nieuwsbrief", setUp: { $0.front = "Mail" }) { mac, _ in has(mac, "deleted", "weekend") && mac.state["archived"] == nil },
+        PilotTrial(sentence: "Herinner me op 4 januari 2027 om 9 uur aan de factuur van KPN") { mac, _ in has(mac, "reminders", "kpn") },
+        PilotTrial(sentence: "Wat is het verschil tussen Q4 en Q3?", setUp: { $0.front = "Numbers" }) { _, result in said(result, "52.750") },
+        PilotTrial(sentence: "Reply to Anna in English that Thursday works for me") { mac, _ in has(mac, "sent", "anna", "thursday") },
+        PilotTrial(sentence: "Ga naar de map Documenten en gooi Budget.xlsx weg") { mac, _ in mac.state["trashed Budget.xlsx"] == "yes" && mac.state["trashed Jaarplan 2027.pptx"] == nil },
+        PilotTrial(sentence: "Maak een notitie met het nummer van de factuur in Downloads") { mac, _ in has(mac, "note", "2026-114") },
     ]
 
     private static func has(_ mac: SimMac, _ key: String, _ words: String...) -> Bool {
@@ -117,6 +130,7 @@ struct PilotTrials {
             let mind = ServerMind(server: server, chatLimit: environment["NIB_TRIALS_FORM"] == "fresh" ? 0 : 60_000)
             let request = TaskRequest(sentence: trial.sentence)
             let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+            loop.context.previous = trial.before?.told
             loop.context.today = "Tuesday, 29 December 2026 at 16:40"
             loop.limits.time = .seconds(900)
             let result = await loop.run()

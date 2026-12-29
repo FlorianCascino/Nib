@@ -37,6 +37,10 @@ final class SpeechListener {
     /// A phrase is being settled: late results belong to it, not to the next one.
     private var isClosingPhrase = false
     private var generation = 0
+    /// The same words in the other language, when that was asked for.
+    private var other: Task<String, Never>?
+    /// What was said, for a second model on this Mac. Only in memory.
+    private(set) var recording: AudioRecording?
 
     /// Silence that ends a phrase while listening hands-free.
     static let phrasePause: Duration = .milliseconds(750)
@@ -44,7 +48,9 @@ final class SpeechListener {
     /// - Parameters:
     ///   - hints: names on screen and command words, so the model prefers them.
     ///   - handsFree: report a finished phrase at every pause.
-    func start(locale: Locale, hints: [String], handsFree: Bool, microphone device: String = "", onUpdate: @escaping (Update) -> Void) async throws {
+    ///   - second: another language to try at the same time, when it is on this Mac.
+    ///   - records: keep the sound in memory for `recording`.
+    func start(locale: Locale, second: Locale? = nil, hints: [String], handsFree: Bool, microphone device: String = "", records: Bool = false, onUpdate: @escaping (Update) -> Void) async throws {
         generation += 1
         let mine = generation
         if isRunning { await tearDown() }
@@ -54,14 +60,24 @@ final class SpeechListener {
         let microphone = MicrophoneFeed(device: device)
         try microphone.start()
         self.microphone = microphone
+        recording = records ? AudioRecording() : nil
         isRunning = true
 
         let transcriber = Self.transcriber(for: await DictationTranscriber.supportedLocale(equivalentTo: locale) ?? locale)
         do {
             guard await AssetInventory.status(forModules: [transcriber]) == .installed else { throw Failure.languageMissing }
-            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else { throw Failure.languageUnsupported }
+            var modules: [any SpeechModule] = [transcriber]
+            var extra: DictationTranscriber?
+            if let second, let supported = await DictationTranscriber.supportedLocale(equivalentTo: second) {
+                let one = Self.transcriber(for: supported)
+                if await AssetInventory.status(forModules: [one]) == .installed, await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber, one]) != nil {
+                    modules.append(one)
+                    extra = one
+                }
+            }
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules) else { throw Failure.languageUnsupported }
             // Lingering: the model stays ready for the next sentence and macOS drops it after a while.
-            let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .lingering))
+            let analyzer = SpeechAnalyzer(modules: modules, options: .init(priority: .userInitiated, modelRetention: .lingering))
             if !hints.isEmpty {
                 let context = AnalysisContext()
                 context.contextualStrings[.general] = hints
@@ -79,7 +95,19 @@ final class SpeechListener {
                     self.receive(String(result.text.characters), isFinal: result.isFinal, handsFree: handsFree, onUpdate: onUpdate)
                 }
             }
-            try await analyzer.start(inputSequence: microphone.inputs(in: format))
+            if let extra {
+                other = Task {
+                    var settled = "", pending = ""
+                    do {
+                        for try await result in extra.results {
+                            let text = String(result.text.characters)
+                            if result.isFinal { settled = Self.joined(settled, text); pending = "" } else { pending = text }
+                        }
+                    } catch {} // the first language still counts
+                    return Self.joined(settled, pending)
+                }
+            }
+            try await analyzer.start(inputSequence: microphone.inputs(in: format, keeping: recording))
         } catch {
             if mine == generation { await cancel() }
             throw error
@@ -136,11 +164,12 @@ final class SpeechListener {
         return text
     }
 
-    /// Stops the microphone and returns everything that was said.
-    func finish() async -> String {
+    /// Stops the microphone and returns everything that was said, also in the other
+    /// language when that was asked for.
+    func finish() async -> (text: String, other: String) {
         guard isRunning else {
             generation += 1 // it was still starting
-            return ""
+            return ("", "")
         }
         let mine = generation
         pause?.cancel()
@@ -153,14 +182,22 @@ final class SpeechListener {
             try? await analyzer.finalizeAndFinishThroughEndOfInput()
             _ = try? await results?.value
         }
-        guard mine == generation else { return "" }
+        let second = await other?.value ?? ""
+        guard mine == generation else { return ("", "") }
         let text = Self.joined(settled, pending)
         clear()
-        return text
+        return (text, second)
+    }
+
+    /// The sound of what was just said, once.
+    func takeRecording() -> AudioRecording? {
+        defer { recording = nil }
+        return recording
     }
 
     func cancel() async {
         generation += 1
+        recording = nil
         if isRunning { await tearDown() }
     }
 
@@ -168,6 +205,7 @@ final class SpeechListener {
         pause?.cancel()
         microphone?.stop()
         results?.cancel()
+        other?.cancel()
         let analyzer = analyzer
         clear()
         await analyzer?.cancelAndFinishNow()
@@ -177,6 +215,7 @@ final class SpeechListener {
         analyzer = nil
         microphone = nil
         results = nil
+        other = nil
         pause = nil
         settled = ""
         pending = ""
@@ -284,12 +323,13 @@ nonisolated final class MicrophoneFeed: @unchecked Sendable {
     }
 
     /// The recorded audio, converted, until `stop`.
-    func inputs(in format: AVAudioFormat) -> AsyncStream<AnalyzerInput> {
+    func inputs(in format: AVAudioFormat, keeping recording: AudioRecording? = nil) -> AsyncStream<AnalyzerInput> {
         let (stream, output) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .unbounded)
         let raw = raw
         Task.detached(priority: .userInitiated) {
             var converter: AudioConverter?
             for await buffer in raw {
+                recording?.add(buffer)
                 if converter == nil || converter?.input != buffer.format { converter = AudioConverter(from: buffer.format, to: format) }
                 if let converted = converter?.convert(buffer) { output.yield(AnalyzerInput(buffer: converted)) }
             }

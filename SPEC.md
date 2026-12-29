@@ -684,21 +684,50 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 
 **Release 0.15.0: understands you better, and tells you why**
 
-**T85. Going on.** "En stuur die ook naar Jeroen" goes on in the last task's conversation for 5 minutes.
+**T85. Going on.** "En stuur die ook naar Jeroen", "en hoeveel was dat in Q3?": a sentence that points back takes along what was asked, what was done and how it ended, for 5 minutes, after a command as well as after a task. A question about a text stays about that text.
 
-**T86. Routines with blanks.** `{naam}` in a routine asks for it or takes it from the sentence ("weekrapport voor Philips"). "Draai mijn opdracht …" runs a command of the Shortcuts app (in 0.14.0). A quick field by its own key, without opening the panel.
+**T86. Routines with blanks.** `{Philips}` in the name of a routine is the part that differs: "weekrapport voor Shell" fills it in everywhere, and without a name Nib asks. "Bewaar dit als weekrapport waarbij Philips wisselt" makes one. "Draai mijn opdracht …" runs a command of the Shortcuts app (in 0.14.0). A field to type in, by its own key (⌃⌥P), without opening the panel; the app you are in stays in front.
 
-**T87. Your words.** A list of names and terms for the recogniser, with what it tends to hear instead; correcting a word adds it. Names on screen come along while dictating too. English sentences in a Dutch day: the other language gets a second try when the first gives nothing sensible.
+**T87. Your words.** A list of names and terms (Settings → Pilot) that the recogniser expects and that are put right afterwards; "nee, het is Deloitte, niet de lojte" adds one and corrects what was just typed. Names on screen come along while dictating too. Off unless you turn them on: listening for the other of Dutch and English at the same time (`LanguageChoice` picks the one that makes sense), and Murmur's speech model for the final text when Murmur has it loaded (127.0.0.1:9941; the sound stays in memory). Settings compares the two on ten sentences you read aloud. While you dictate, the words show at the cursor.
 
-**T88. A style per app.** Tidying up what you dictate can be short in Teams and formal in Outlook.
+**T88. A style per app.** What you asked to remember for an app ("onthoud voor Teams: schrijf kort") now counts when Nib writes, rewrites or tidies up a text there.
 
-**T89. Why not, and what now.** A task that fails says at which step and offers: again, with the bigger model, or point it out yourself. What you point out is remembered for that app. A task of several apps shows its plan first when you want that.
+**T89. Why not, and what now.** A task that fails says at which step and offers: again, with a better model that is on this Mac, or point it out yourself. Then you click the right place once; Nib remembers its name for that app and goes on from there. "Show the plan of a task first" (off) has the model write the steps, and waits for a yes.
 
-**T90. Trial tasks.** Forty tasks on the pretend Mac with a real model, run by hand per release (`PilotTrials`), so a change to the prompt can't quietly make things worse.
+**T90. Trial tasks.** Forty tasks on the pretend Mac with a real model, run by hand per release (`PilotTrials`), so a change to the prompt can't quietly make things worse. On 29 December, Qwen3.5 4B did 33 of 40 right in a full round. Looking at the seven misses led to six changes in Nib: a step held back by a condition may come again, one choice out of several can't be put off, a reminder stays a reminder, no Calendar app for a new appointment, nothing is thrown away that the sentence isn't about, and where things are in System Settings. Those seven again: four right. The other three are the model's own: it types in the wrong field, or an amount or number it made up. Nib stops the made-up amounts; larger models weren't tried here.
 
-**T91. While you work on.** "… op de achtergrond": a task works in another window without the mouse or your keyboard, in apps where Nib can press and fill in things directly. Where it can't, it says so and asks for the screen.
+**T91. While you work on.** "… op de achtergrond", "terwijl ik verder werk": a task works in another window without the mouse or your keyboard, by pressing and filling in through Accessibility and by keys sent to that one app. What an app doesn't take from behind, Nib asks to bring it forward for. Messages of tasks that finish during your focus time wait until it is over; questions don't.
+
+**Also in 0.15.0.** "Plak wat ik vanochtend uit Excel kopieerde"; the Server room shows how fast a model was the last time Pilot used it.
+
+**T93. More while you write (0.15.0).** Three more rounds of some eighty everyday sentences were tried on the rules, the last one only about asking for the copied link; what went to a model or did something else now works at once:
+
+- **The app first**: "open Claude en plak de link en verstuur het", "plak de link in Claude", "kopieer dit en plak het in Slack". Nib waits until there is a text field to write in. In Mail and Notes a text starts with something new, so there it stays a task.
+- **Which link**: "de link die ik gekopieerd heb" without a verb, "plak de vorige link", "de laatste twee links", "alle links" (today's), "de link van Figma", "tussen haakjes".
+- **Where**: "zet de link achter het woord pagina", "na de eerste zin", "voor de laatste alinea"; "zet de cursor achter het woord pagina". "Pak de link en zet hem hier neer" is one link. What the recogniser makes of "link" (ling, lint) counts too.
+- **Other words** (`ReplacePhrase`): "vervang maandag door dinsdag" changes the last one before the cursor, "overal" all of them, "het laatste woord" and "de laatste zin" that piece. "Vijf" finds "5" too, and a capital stays a capital. The cursor goes back to where it was. A word that isn't there is said, not guessed.
+- **Small things**: "alles in hoofdletters", "maak de laatste zin vet", "sla een regel over", "laatste zin mag weg", "haal de link weg", "kopieer mijn prompt", "klaar, versturen". "Wat heb ik gekopieerd?" shows it.
+- **With a model** (`WritingTarget`): "herschrijf de laatste zin" changes only that sentence; "maak mijn prompt duidelijker" and "haal de spelfouten eruit" change the message you are writing; "voeg toe dat het vrijdag klaar moet zijn" writes one sentence after what is there, also in one breath: "plak de link en zeg dat hij hem moet samenvatten". "Schrijf verder" and "maak deze zin af" go on where the text stops. In a document "maak dit korter" is about what Nib wrote there last. Tried with Qwen3.5 4B on 14 requests: with an example in the instructions 13 were usable, without it the old text came back.
 
 **Left out on purpose.** Cloud models; a picture with every step; always listening for "Hé Nib"; guessing ahead with a second model (was slower where others measured it on an M1 Max; first see what T78 shows).
+
+### Milestone U: Pilot in documents (0.15.0)
+
+Florian, 29 Dec 2026: "Ik wil dat je de ondersteuning bouwt om Pilot in programma's als PowerPoint, Word en Excel te gebruiken. Ook in Figma wil ik volop gebruik willen kunnen maken van Pilot. Voor het brainstormen, plaatsen van stickies, uitwerken van prototypes in Figma Make." Pressing buttons one by one is slow there and goes wrong easily, so in these apps Pilot works in the document itself. Same hard limits: only models on this Mac, keys unchanged, nothing saved or sent unasked.
+
+**T94. Orders for a document** (`Work/WorkApp`). One small language for all four: `cell B4 "=SUM(B1:B3)"`, `slide end "Title" "point"`, `comment 12 "text"`, `sticky yellow "idea"`. Rules write it, a model writes it (held to it by a grammar), and each app has hands that carry it out. A text from a model is always an argument, never part of a script.
+
+**T95. At once, without a model** (`WorkPhrase`, `ExcelPhrase`, `FigmaPhrase`, `WorkRoute`). "Nieuwe slide met de titel Planning", "verplaats slide 3 naar het einde", "maak hier een kop 2 van", "zet 1.250,50 in B4", "tel deze kolom op", "sorteer op omzet, hoogste eerst", "drie stickies: prijs, tijd en geld", "zet wat ik gekopieerd heb op stickies". "Open PowerPoint en …" and "… in Excel" go to that app from anywhere.
+
+**T96. With a model** (`WorkDesk`, `WorkPrompt`). The model gets the document as a numbered list and writes orders; each is carried out as soon as its line is there. Numbers stay right while things are added and taken away. Something is only taken away when the sentence says so, else Nib asks. In Excel the model never calculates: it writes a formula, or asks Excel for the outcome. "Maak hier een presentatie van" takes along the selection, the Word document or the web page you were looking at. What needs a menu or another app goes the ordinary way (`hands`). Needs a model in the Llama app; Apple's built-in one is too small.
+
+**T97. Word, PowerPoint and Excel** (`OfficeScripts`, `OfficeHands`). Through the AppleScript commands of the apps themselves, run outside Nib with a time limit. macOS asks once for each app. "Maak ongedaan" right after takes back all of it; Excel forgets what other programs did, so there Nib remembers the cells of the sheet itself (contents, not the formatting). `scripts/office-check.sh` tries every order in the real apps, in an empty document that is never saved. Settings → Pilot → Test… does the same for Word and PowerPoint in the app (`OfficeCheck`): about twenty orders in a new document that is closed without saving, and a report on the clipboard. Excel was tried that way on 29 December 2026; Word and PowerPoint refuse every edit without a licence, so on the build machines only their scripts could be read in.
+
+**T98. Figma and FigJam** (`FigmaPlugin`, `FigmaBridge`). A small plugin of Nib's own, imported into Figma once (Settings → Pilot). It speaks only with Nib, over a socket on 127.0.0.1:47821 that is open from your first sentence for Figma until Figma closes, and only with the token Nib wrote into it. Stickies, sections, grouping by theme, flows with arrows, tables, simple sketches of screens. One ⌘Z takes back a whole request.
+
+**T99. Figma Make** (`PromptRequest`). Make has no way in for other programs, but its chat box is a text field like any other: everything of T92 and T93 works there, and a prompt for it follows Figma's own five parts (goal, context, elements, behaviour, limits). "Maak van deze stickies een prompt voor Figma Make" reads the board and puts the prompt on the clipboard.
+
+**Not in this version.** Animations, templates, pictures, page margins, pivot tables and components are still done through menus, so by an ordinary task. Google's and Apple's own office apps too.
 
 ## 7. Open questions for Florian
 

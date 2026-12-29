@@ -404,8 +404,16 @@ private struct LocalModelsOverview: View {
                 "Llama app",
                 model.currentContext.map { "\($0 / 1024)k context" },
                 model.parameters.flatMap { $0 > 0 ? String(format: $0 >= 1_000_000_000 ? "%.0fB" : "%.0fM", Double($0) / ($0 >= 1_000_000_000 ? 1e9 : 1e6)) : nil },
+                // The number of parameters matters less than what you wait for.
+                models.speeds[model.shortName].flatMap(Self.pace),
             ].compactMap { $0 }.joined(separator: " · "),
-            help: model.id)
+            help: model.id + (models.speeds[model.shortName].flatMap(Self.pace).map { ". The last time in Pilot: \($0)" } ?? ""))
+    }
+
+    /// "reads 2,400, writes 90 tokens/s"
+    static func pace(_ speed: ModelSpeed) -> String? {
+        guard speed.readTime > 0, speed.writeTime > 0, speed.read > 0, speed.written > 0 else { return nil }
+        return "reads \(Int(Double(speed.read) / speed.readTime)), writes \(Int(Double(speed.written) / speed.writeTime)) tokens/s"
     }
 
     private func speechCard(_ speech: SpeechModelRun) -> some View {

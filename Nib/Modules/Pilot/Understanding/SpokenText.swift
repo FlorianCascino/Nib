@@ -111,6 +111,11 @@ nonisolated enum SpokenText {
         return (unit, 1)
     }
 
+    /// How a number is written out, in Dutch and in English.
+    static func names(of value: Int) -> [String] {
+        [dutchNumbers, englishUnits, englishTens].flatMap { $0.filter { $0.value == value }.keys }.sorted()
+    }
+
     /// The whole text as one number.
     static func number(_ words: [String]) -> Int? {
         guard let found = number(at: 0, in: words), found.count == words.count else { return nil }

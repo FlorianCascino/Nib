@@ -67,6 +67,8 @@ enum AppEvent: Equatable, Sendable {
     case recordingFinished(title: String, notes: String)
     /// The notes of a meeting, for Pilot to take the action points out of.
     case actionPoints(title: String, notes: String)
+    /// A local model did something for Pilot, and how fast it was.
+    case modelRan(name: String, speed: ModelSpeed)
     /// Pilot asks another section to do something. The section answers at once in the reply.
     case asked(NibRequest, NibReply)
 }

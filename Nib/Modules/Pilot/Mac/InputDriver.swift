@@ -85,8 +85,29 @@ final class InputDriver {
 
     // MARK: Keyboard
 
-    func press(_ press: KeyPress, times: Int = 1, pause: Duration = .milliseconds(25)) async -> Bool {
+    /// What was put in the app in front last, for as long as no key was pressed after it: an
+    /// app made of a web page shows it a moment later than it took it.
+    private(set) var written: (text: String, at: Date)?
+    private(set) var pressed: Date?
+    /// Return was the last key, and nothing was typed since.
+    private(set) var isOnNewLine = false
+
+    /// Text that got there another way than by typing.
+    func wrote(_ text: String) {
+        written = (text, .now)
+        isOnNewLine = false
+    }
+
+    /// - Parameter pid: only for this app, wherever it is; nil is the app in front.
+    func press(_ press: KeyPress, times: Int = 1, pause: Duration = .milliseconds(25), to pid: pid_t? = nil) async -> Bool {
         guard let code = Self.keyCode(press.key) else { return false }
+        defer {
+            if pid == nil {
+                pressed = .now
+                written = nil
+                isOnNewLine = press.key == "return"
+            }
+        }
         var flags: CGEventFlags = []
         if press.modifiers.contains(.command) { flags.insert(.maskCommand) }
         if press.modifiers.contains(.option) { flags.insert(.maskAlternate) }
@@ -96,7 +117,10 @@ final class InputDriver {
             for isDown in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: isDown)
                 event?.flags = flags
-                post(event)
+                if let pid {
+                    event?.setIntegerValueField(.eventSourceUserData, value: Self.signature)
+                    event?.postToPid(pid)
+                } else { post(event) }
             }
             try? await Task.sleep(for: pause)
         }
@@ -115,6 +139,7 @@ final class InputDriver {
             }
             try? await Task.sleep(for: .milliseconds(6))
         }
+        wrote(text)
     }
 
     /// macOS passes at most 20 UTF-16 units in one key event. Never splits a character.

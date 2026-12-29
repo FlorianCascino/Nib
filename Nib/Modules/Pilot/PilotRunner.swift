@@ -28,6 +28,9 @@ final class PilotRunner {
     /// Something for a model, after a command did its part.
     var onTask: ((TaskRequest) -> Void)?
     let agenda = AgendaKeeper()
+    let places = WorkPlaces()
+    /// What you asked to remember about an app: "in Teams schrijf ik kort".
+    var notes: (String) -> [String] = { _ in [] }
     /// The language to answer in, from what was said.
     var isDutch = false
 
@@ -177,12 +180,31 @@ final class PilotRunner {
         for (index, command) in commands.enumerated() {
             guard !isStopped else { return .failed("Stopped") }
             if index > 0 { try? await Task.sleep(for: .milliseconds(450)) } // let the app catch up
+            // "Open Claude en plak de link": it takes a moment before there is a field to write in.
+            if index > 0, case .open = commands[index - 1], command.writes { await waitForField() }
             let outcome = await perform(command, app: app, known: known)
             known = nil
             guard case .done(let text) = outcome else { return outcome }
             results.append(text)
         }
         return .done(results.count == 1 ? results[0] : "\(results.count) steps done")
+    }
+
+    /// Until the app in front has a text field with the keyboard, at most six seconds, or two
+    /// when it doesn't tell what has the keyboard.
+    private func waitForField() async {
+        var asked: pid_t?
+        for turn in 0..<60 {
+            if isStopped { return }
+            if let front = frontApp(), front.processIdentifier != asked {
+                asked = front.processIdentifier
+                ScreenReader.wake(front)
+            }
+            if let field = WritingField.focused() {
+                if field.isText { return }
+            } else if turn >= 20 { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
     }
 
     func perform(_ command: PilotCommand, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
@@ -200,12 +222,14 @@ final class PilotRunner {
         case .deny(let name):
             return await answer(topic: nil, denying: true, app: named(name) ?? app, known: name == nil ? known : nil)
         case .press(let key, let times):
+            // "Maak ongedaan" right after Nib changed a document: all of that at once.
+            if key == KeyPress(key: "z", modifiers: [.command]), times == 1, let outcome = await undoWork(within: 180, in: app) { return outcome }
             if let app { await context.paste.activate(app) }
             guard await input.press(key, times: times) else { return .failed("Nib doesn't know the key “\(key.key)”") }
             return .done("Pressed \(key.symbol)" + (times > 1 ? " \(times)×" : ""))
         case .type(let text):
             if let app { await context.paste.activate(app) }
-            return await type(text)
+            return await type(text, isSpaced: ["(", "“"].contains(text))
         case .pointer(let move):
             return await movePointer(move, app: app, known: known)
         case .scroll(let direction, let amount):
@@ -217,11 +241,16 @@ final class PilotRunner {
             return await menu(name, app: app)
         case .write(let request):
             return await write(request)
+        case .work(let app, let orders):
+            return await work(in: app, orders)
         case .nib(let request):
             let reply = NibReply(isDutch: isDutch)
             context.events.post(.asked(request, reply))
             // Something to paste goes the same way as the clipboard itself.
-            if let content = reply.content { return await put(content, named: content.plainText ?? "", app: app) }
+            if let content = reply.content {
+                if case .pasteSeveral = request, let text = content.plainText { return await putTogether(text, app: app) }
+                return await put(content, named: content.plainText ?? "", app: app)
+            }
             guard let text = reply.text else { return .failed("The \(request.section) section is off. Turn it on in Settings → Modules.") }
             if let action = reply.action {
                 return askFirst(text) {

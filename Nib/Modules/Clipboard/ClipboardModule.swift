@@ -60,20 +60,47 @@ final class ClipboardModule: AssistantModule {
         switch request {
         case .paste(let index):
             found = store.allItems()[safe: index].map { ($0, $0.pasteContent) }
-        case .pasteAbout(let words, let kind):
+        case .pasteAbout(let words, let kind, let moment):
             for item in store.allItems() {
+                if let moment, !moment.holds(item.createdAt) { continue }
                 guard let content = Self.content(of: item, kind) else { continue }
                 let source = item.sourceBundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.deletingPathExtension().lastPathComponent } ?? ""
                 guard NibRequest.names(words, item.searchableText, source) else { continue }
                 found = (item, content)
                 break
             }
+        case .copied:
+            func line(_ item: ClipItem) -> String {
+                let text = (item.pasteContent.plainText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+                return text.isEmpty ? (reply.isDutch ? "Een afbeelding" : "A picture") : text.count > 160 ? "\(text.prefix(159))…" : text
+            }
+            let items = store.allItems().prefix(3).map(line)
+            guard let latest = items.first else { return reply.answer("Er is nog niets gekopieerd", "Nothing was copied yet", isGood: false) }
+            let earlier = items.dropFirst().map { "• \($0)" }.joined(separator: "\n")
+            reply.answer(latest + (earlier.isEmpty ? "" : "\n\nDaarvoor:\n" + earlier), latest + (earlier.isEmpty ? "" : "\n\nBefore that:\n" + earlier))
+            return
+        case .pasteSeveral(let kind, let skip, let count):
+            var texts: [String] = []
+            for item in store.allItems() {
+                if count == 0, !CopiedMoment.today.holds(item.createdAt) { continue }
+                guard let content = Self.content(of: item, kind), let text = content.plainText, !text.isEmpty, !texts.contains(text) else { continue }
+                texts.append(text)
+                if texts.count == skip + (count == 0 ? 50 : count) { break }
+            }
+            let wanted = texts.dropFirst(skip)
+            guard !wanted.isEmpty else {
+                reply.answer(kind == .link ? "Zoveel links zijn er niet gekopieerd" : "Zoveel is er niet gekopieerd", kind == .link ? "Not that many links were copied" : "Not that much was copied", isGood: false)
+                return
+            }
+            // In the order they were copied.
+            reply.give(.text(wanted.reversed().joined(separator: "\n")))
+            return
         default: return
         }
         guard let found else {
             return switch request {
-            case .pasteAbout(_, .link): reply.answer("Er is geen link gekopieerd", "No link was copied", isGood: false)
-            case .pasteAbout(_, .image): reply.answer("Er is geen afbeelding gekopieerd", "No picture was copied", isGood: false)
+            case .pasteAbout(_, .link, _): reply.answer("Er is geen link gekopieerd", "No link was copied", isGood: false)
+            case .pasteAbout(_, .image, _): reply.answer("Er is geen afbeelding gekopieerd", "No picture was copied", isGood: false)
             default: reply.answer("Zoiets staat niet bij wat je gekopieerd hebt", "There is nothing like that in the clipboard history", isGood: false)
             }
         }

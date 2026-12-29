@@ -15,6 +15,7 @@ final class SystemStatsModule: AssistantModule {
     private(set) var sampler: SystemStatsSampler?
     let cleaner = CacheCleaner()
     let models = LocalModelsMonitor()
+    @ObservationIgnored private var subscription: EventSubscription?
     var showDot: Bool {
         didSet { UserDefaults.standard.set(showDot, forKey: Self.showDotKey) }
     }
@@ -28,10 +29,15 @@ final class SystemStatsModule: AssistantModule {
         sampler.start()
         self.sampler = sampler
         models.start()
+        subscription = context.events.subscribe { [weak self] event in
+            if case .modelRan(let name, let speed) = event { self?.models.ran(name, speed) }
+        }
     }
 
     func stop() {
         models.stop()
+        subscription?.cancel()
+        subscription = nil
         sampler?.stop()
         sampler = nil
     }

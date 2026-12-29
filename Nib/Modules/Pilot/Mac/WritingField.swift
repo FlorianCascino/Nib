@@ -52,9 +52,17 @@ struct WritingField {
     }
 
     /// What stands right before the cursor.
-    var before: String? {
-        guard let text, let cursor = selection?.lowerBound, cursor <= text.utf16.count else { return nil }
-        return TextParts.text(max(0, cursor - 40)..<cursor, of: text)
+    var before: String? { before(40) }
+
+    func before(_ length: Int) -> String? {
+        guard !isPlaceholder, let text, let cursor = selection?.lowerBound, cursor <= text.utf16.count else { return nil }
+        return TextParts.text(max(0, cursor - length)..<cursor, of: text)
+    }
+
+    /// The character right behind the cursor or the selection.
+    var after: String? {
+        guard !isPlaceholder, let text, let cursor = selection?.upperBound, cursor < text.utf16.count else { return nil }
+        return TextParts.text(cursor..<(cursor + 1), of: text)
     }
 
     /// True only when exactly this text is selected now: apps count differently, and a
@@ -74,10 +82,14 @@ struct WritingField {
         return false
     }
 
-    private static func isSame(_ a: String, _ b: String) -> Bool {
-        func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
-        return plain(a) == plain(b)
+    func place(_ cursor: Int) {
+        var range = CFRange(location: max(cursor, 0), length: 0)
+        if let value = AXValueCreate(.cfRange, &range) { AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) }
     }
+
+    private static func isSame(_ a: String, _ b: String) -> Bool { plain(a) == plain(b) }
+
+    static func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// The address of the page in the front window of a browser, or of an app that shows one.
     static func page(of app: NSRunningApplication) -> String? {

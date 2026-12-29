@@ -107,6 +107,8 @@ final class AgentLoop {
         /// What is on the clipboard, when the task speaks of it.
         var copied: String?
         var document: AgentDocument?
+        var previous: String?
+        var plan: String?
         /// The screen the model has already read while the person was talking.
         var prepared: Prepared?
     }
@@ -150,6 +152,10 @@ final class AgentLoop {
     private var noted: String?
     /// The last of those, for when the model doesn't see that it is finished.
     private var lastDeed: String?
+    /// The row, picture or file that was clicked last: what a Delete is about.
+    private var picked: String?
+    /// A step did nothing, so "done" in the same breath can't be taken at its word.
+    private var missed = false
     private var planning: Task<Void, Never>?
 
     init(request: TaskRequest, mind: any AgentMind, hands: any AgentHands, gate: SafetyGate) {
@@ -187,7 +193,7 @@ final class AgentLoop {
         // A long text leaves less room for the screen, which matters less then.
         let document = context.document?.cut(to: mind.isCompact ? 3000 : max(mind.chatLimit * 6 / 10, 12_000))
         let screenLimit = document == nil ? mind.screenLimit : min(mind.screenLimit, 2500)
-        var seen = Self.numbers(in: [request.text, context.selection ?? "", context.copied ?? "", document?.text ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
+        var seen = Self.numbers(in: [request.text, context.selection ?? "", context.copied ?? "", document?.text ?? "", context.previous ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
 
         while !isStopped {
             guard looks < limits.turns, steps < limits.steps else { return .failed(inTheirLanguage("Dit duurde te veel stappen, dus ik ben gestopt", "This took too many steps, so I stopped")) }
@@ -223,7 +229,7 @@ final class AgentLoop {
 
             let turn = AgentPrompt.Turn(request: request, record: record, feedback: feedback, passage: passage, view: view,
                                         appNotes: context.appNotes(view.snapshot.appName), remembered: context.remembered,
-                                        openApps: hands.openApps, document: document, selection: context.selection, copied: context.copied, carried: carried, today: context.today)
+                                        openApps: hands.openApps, document: document, previous: context.previous, plan: context.plan, selection: context.selection, copied: context.copied, carried: carried, today: context.today)
             feedback = nil
             passage = nil
             prepare(turn, isSameApp: isSameApp)
@@ -332,10 +338,11 @@ final class AgentLoop {
                     }
                     return .answer(worded(text) + inTheirLanguage(" (Let op: niet alle getallen hierin stonden op het scherm.)", " (Careful: not every number in this was on the screen.)"))
                 }
-                if case .done = ending, request.mode == .act, didAct, claimed == nil {
+                if case .done = ending, request.mode == .act, didAct || missed, claimed == nil {
+                    missed = false
                     claimed = ending
                     await timed(\.waiting) { await hands.settle(atMost: 2.5) }
-                    feedback = "Your steps are done, and you wrote \(Self.quoted(ending)). This is the screen now. Unless it shows that something went wrong or is still missing, write done again. Don't repeat what is done."
+                    feedback = (feedback.map { $0 + " " } ?? "") + "Your steps are done, and you wrote \(Self.quoted(ending)). This is the screen now. You were asked: \(request.text) Unless something went wrong or a part of that is still missing, write done again. Don't repeat what is done."
                     didAct = false
                     continue
                 }
@@ -385,6 +392,8 @@ final class AgentLoop {
     private func finished(_ ending: AgentStep) -> AgentResult {
         guard case .done(let text) = ending else { return .done(inTheirLanguage("Klaar", "Done")) }
         if request.isQuestion, !text.isEmpty { return .answer(worded(text)) }
+        // Pointing something out changes nothing, whatever the model makes of it.
+        if request.mode == .show { return .done(inTheirLanguage("Dat was het. Er is niets veranderd.", "That's it. Nothing was changed.")) }
         return .done(text.isEmpty ? inTheirLanguage("Klaar", "Done") : text)
     }
 
@@ -496,6 +505,8 @@ final class AgentLoop {
 
     /// What a model means when it writes something slightly else.
     private func understood(_ step: AgentStep, in view: AgentView) -> AgentStep {
+        // "Herinner me aan …" is a reminder, also when the model makes an appointment of it.
+        if case .event(let title, let start, _) = step, request.wantsReminder { return .remind(title, due: start) }
         guard case .click(.named(let name), .single) = step else { return step }
         // Something of the list, by name instead of by number.
         let named = view.table.numbered.filter { SpokenText.normalize(view.snapshot.elements[$0.id].label) == SpokenText.normalize(name) }
@@ -516,11 +527,23 @@ final class AgentLoop {
         }
 
         if case .set(let number, let isOn) = step, request.mode != .rehearse {
+            // One choice out of several goes off only when another one is chosen.
+            if !isOn, let element = view.element(number), element.kind == .radio {
+                missed = true
+                return .passed("\(summary) did nothing: “\(element.label)” is one choice out of several\(element.isOn == true ? "" : " and isn't chosen now"). Click the one that should be chosen.")
+            }
             guard let element = view.element(number), element.isOn != isOn else {
                 record.append("\(summary): it was already so")
                 return .carryOn
             }
             step = .click(.element(number), .single)
+        }
+
+        // Clicking a date together in Calendar is slow and goes wrong; the lines for it don't need the app.
+        if case .open(let name) = step, request.plansSomething, ["calendar", "agenda", "reminders", "herinneringen"].contains(SpokenText.normalize(name)), tried["calendar", default: 0] == 0 {
+            tried["calendar"] = 1
+            missed = true
+            return .passed("You don't need \(name) for this: write event \"title\" \"date time\" 60 for an appointment, or remind \"text\" \"date time\" for a reminder. That works from any app.")
         }
 
         if request.mode == .rehearse {
@@ -646,7 +669,7 @@ final class AgentLoop {
         }
         var verdict = gate.check(step, in: view)
         // A second message is another message, a second "Send" of the same one isn't.
-        let deed = "\(summary) \(view.snapshot.windowTitle) \(lastTyped)"
+        let deed = "\(summary) \(view.snapshot.windowTitle) \(lastTyped) \(picked ?? "")"
         if verdict != .go, settled.contains(deed), !mind.isReplay {
             tried["again", default: 0] += 1
             if tried["again", default: 0] > 1 { return .end(.done(inTheirLanguage("Gedaan: \(summary)", "Done: \(summary)"))) }
@@ -655,6 +678,18 @@ final class AgentLoop {
         // A task that sends or deletes a second time needs a yes: small models forget that
         // they already did.
         if case .countdown(let what) = verdict, lastDeed != nil, !mind.isReplay, !["confirm", "bevestig"].contains(where: summary.lowercased().contains) { verdict = .ask("\(what), once more?") }
+        // "Gooi de foto weg" with the invoice picked: look again, and if it stays that way, a person decides.
+        if verdict != .go, let picked, !mind.isReplay, SafetyGate.deletesWhatIsPicked(step, in: view) {
+            if !request.isAbout(picked) {
+                if tried["picked \(picked)", default: 0] == 0 {
+                    tried["picked \(picked)"] = 1
+                    tried[key] = 0
+                    close(.skipped)
+                    return .lookAgain("Not done: “\(picked)” is picked now, and the task is: \(request.text) Click the right one first.")
+                }
+                verdict = .ask("Delete “\(picked.prefix(60))”?")
+            } else if case .countdown = verdict { verdict = .countdown("Delete “\(picked.prefix(60))”") }
+        }
         // "Merge als alle checks groen zijn": first in words what the screen says about it.
         if verdict != .go, !mind.isReplay, tried["condition", default: 0] == 0, let condition = request.condition {
             tried["condition"] = 1
@@ -700,6 +735,7 @@ final class AgentLoop {
         case .did, .didAndMoved:
             close(.done)
             if case .type(let text, _) = step { lastTyped = text }
+            if case .click(.element(let number), _) = step, let element = view.element(number), [.row, .image, .link, .text, .tab].contains(element.kind) { picked = element.label.nonEmpty }
             tried["again"] = 0
             if verdict != .go {
                 settled.insert(deed)
@@ -861,9 +897,11 @@ nonisolated extension String {
 /// Dutch or not, by its everyday words.
 nonisolated enum SpokenLanguage {
     private static let dutch: Set<String> = ["de", "het", "een", "en", "van", "op", "naar", "in", "met", "voor", "dat", "dit", "mijn", "ik", "je", "wat", "waar", "hoe", "is", "zet", "maak", "zoek", "stuur", "klik",
-                                             "geef", "laat", "zien", "alle", "niet", "die", "bij", "aan", "uit", "mail", "vat", "samen", "schrijf", "welke", "wie", "wanneer", "er", "nieuwe", "nieuw", "deze", "om", "te"]
+                                             "geef", "laat", "zien", "alle", "niet", "die", "bij", "aan", "uit", "mail", "vat", "samen", "schrijf", "welke", "wie", "wanneer", "er", "nieuwe", "nieuw", "deze", "om", "te",
+                                             "plak", "wis", "vervang", "verwijder", "alles", "overal", "door", "zin", "regel", "woord", "alinea", "hoofdletters", "verstuur", "selecteer", "kopieer", "druk", "ga", "terug", "verder", "korter", "langer", "ongedaan", "sluit"]
     private static let english: Set<String> = ["the", "a", "an", "and", "of", "on", "to", "in", "with", "for", "that", "this", "my", "i", "you", "what", "where", "how", "is", "put", "make", "find", "send", "click",
-                                               "give", "show", "me", "all", "not", "those", "at", "from", "mail", "write", "which", "who", "when", "new", "open", "please", "search", "create"]
+                                               "give", "show", "me", "all", "not", "those", "at", "from", "mail", "write", "which", "who", "when", "new", "open", "please", "search", "create",
+                                               "paste", "delete", "replace", "remove", "everything", "line", "word", "sentence", "copy", "select", "go", "back", "shorter", "undo", "close"]
 
     static func isDutch(_ text: String) -> Bool {
         let words = SpokenText.words(text)

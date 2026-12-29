@@ -101,6 +101,8 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case edit(TextEdit)
     /// Sends the message or the prompt you are writing.
     case send
+    /// Something in the document of Word, PowerPoint, Excel or Figma.
+    case work(WorkApp, [WorkOrder])
     /// The address of the page in the browser.
     case pageLink(LinkUse, app: String?)
     /// The copied link or file.
@@ -121,6 +123,19 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case yes
     case no
     case stopListening
+
+    /// Needs a text field with the keyboard in it.
+    var writes: Bool {
+        switch self {
+        case .type, .write, .paste, .pasteChanged, .edit, .send: true
+        case .nib(let request):
+            switch request {
+            case .paste, .pasteAbout, .pasteSeveral: true
+            default: false
+            }
+        default: false
+        }
+    }
 }
 
 /// `SpokenTime` in a form that can be saved.

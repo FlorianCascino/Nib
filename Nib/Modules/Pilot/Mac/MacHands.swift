@@ -18,6 +18,13 @@ final class MacHands: AgentHands {
     /// The app being worked in, so a click elsewhere by the person doesn't send Nib astray.
     private var app: NSRunningApplication?
 
+    /// The task runs in the background: only what an app takes without coming to the front.
+    /// Your screen, pointer and keyboard stay yours.
+    var isAway = false
+
+    /// The app the task works in now.
+    private var working: NSRunningApplication? { isAway ? app : runner.frontApp() }
+
     var onSay: ((String) -> Void)?
     var onPause: ((Bool) -> Void)?
 
@@ -32,6 +39,7 @@ final class MacHands: AgentHands {
     func begin(in app: NSRunningApplication?, known: ScreenReading?) {
         self.app = app ?? runner.frontApp()
         first = known
+        guard !isAway else { return }
         person.start()
         // Nib's own panel may have the keyboard after typing a task.
         if let app = self.app, NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier { Task { await context.paste.activate(app) } }
@@ -57,7 +65,7 @@ final class MacHands: AgentHands {
 
     func look(limit: Int, reading isReading: Bool, withPicture: Bool, after old: ScreenTable?) async -> AgentView {
         await waitForSystemQuestion()
-        if let front = runner.frontApp() { app = front }
+        if !isAway, let front = runner.frontApp() { app = front }
         guard let app else { return AgentView() }
         watcher.watch(app.processIdentifier)
         func read() async -> ScreenReading {
@@ -75,7 +83,8 @@ final class MacHands: AgentHands {
         pictureArea = nil
         var picture: Data?
         let isPoor = now.snapshot.actionable.count < 4
-        if withPicture || isPoor, settings.lookAtScreen, ScreenText.isAllowed, !SafetyGate.isPrivate(app.bundleIdentifier),
+        // Behind other windows there is no picture of it.
+        if withPicture || isPoor, !isAway, settings.lookAtScreen, ScreenText.isAllowed, !SafetyGate.isPrivate(app.bundleIdentifier),
            let window = PilotRunner.windowFrame(of: app), let shot = await ScreenText.picture(of: window) {
             let (image, area) = (shot.image, shot.area)
             pictureArea = area
@@ -107,7 +116,7 @@ final class MacHands: AgentHands {
     }
 
     func settle(atMost: Double) async {
-        guard let app = runner.frontApp() else { return }
+        guard let app = working else { return }
         let target = ScreenReader.Target(app)
         let start = ContinuousClock.now
         let end = start + .seconds(atMost)
@@ -132,7 +141,7 @@ final class MacHands: AgentHands {
     }
 
     func stillFits(_ view: AgentView) async -> Bool {
-        guard let app = runner.frontApp(), app.processIdentifier == view.snapshot.pid else { return false }
+        guard let app = working, app.processIdentifier == view.snapshot.pid else { return false }
         return view.snapshot.hasSameControls(as: await ScreenReader.read(ScreenReader.Target(app), budget: 0.6, limit: 4000).snapshot)
     }
 
@@ -154,7 +163,8 @@ final class MacHands: AgentHands {
     func perform(_ step: AgentStep, in view: AgentView) async -> StepOutcome {
         guard !PilotWaiting.isScreenLocked else { return .failed("the screen is locked") }
         if step.plans { return await runner.agenda.add(step, isDutch: runner.isDutch) }
-        guard let app = runner.frontApp() else { return .failed("there is no app in front") }
+        guard let app = working else { return .failed("there is no app in front") }
+        if isAway, let outcome = await performAway(step, in: view, app: app) { return outcome }
         switch step {
         case .open, .menu: break
         default:
@@ -196,7 +206,7 @@ final class MacHands: AgentHands {
     private func changed(since before: Int?, _ target: ScreenReader.Target) async -> StepOutcome {
         for wait in [60, 90, 140] {
             try? await Task.sleep(for: .milliseconds(wait))
-            if runner.frontApp()?.processIdentifier != target.pid { return .didAndMoved }
+            if working?.processIdentifier != target.pid { return .didAndMoved }
             if await ScreenReader.pulse(target) != before { return .didAndMoved }
         }
         return .did
@@ -307,6 +317,84 @@ final class MacHands: AgentHands {
         return false
     }
 
+    // MARK: In the background
+
+    /// A step without coming to the front. Nil: the person let the app come forward after
+    /// all, so it goes the usual way.
+    private func performAway(_ step: AgentStep, in view: AgentView, app: NSRunningApplication) async -> StepOutcome? {
+        let target = ScreenReader.Target(app)
+        switch step {
+        case .open(let name): return await openAway(name)
+        // Choosing from a menu works behind other windows as it is.
+        case .menu(let path): return await menu(path, app: app)
+        case .click(.element(let number), .single):
+            guard let element = view.element(number), let ref = reading.ref(element.id) else { return .gone }
+            guard element.isEnabled else { return .failed("“\(element.label)” is greyed out") }
+            guard await ScreenReader.isUnchanged(ref, element) else { return .gone }
+            let before = await ScreenReader.pulse(target)
+            var isPressed = false
+            if element.kind == .field { isPressed = await ScreenReader.focus(ref) } else if element.canPress { isPressed = await ScreenReader.press(ref) }
+            if isPressed { return await changed(since: before, target) }
+        case .type(let text, let number?):
+            guard let element = view.element(number), let ref = reading.ref(element.id) else { return .gone }
+            guard let kind = await ScreenReader.fieldKind(ref) else { return .failed("“\(element.label.isEmpty ? element.kind.rawValue : element.label)” isn't a text field") }
+            guard kind != .password else { return .failed("that is a password field; only the person fills it in") }
+            let old = await ScreenReader.value(ref) ?? ""
+            let new = kind == .line ? text.replacingOccurrences(of: "\n", with: " ") : old + text
+            if await ScreenReader.set(ref, to: new) { return .did }
+        case .press(let key, let times):
+            let before = await ScreenReader.pulse(target)
+            // Keys can go to one app only. Whether it listens shows on its screen.
+            if await runner.input.press(key, times: times, to: app.processIdentifier), case .didAndMoved = await changed(since: before, target) { return .didAndMoved }
+        case .scroll(let direction, _):
+            // The list has what is out of sight as well, as far as the app tells.
+            let key: String? = direction == .up ? "pageUp" : direction == .down ? "pageDown" : nil
+            let before = await ScreenReader.pulse(target)
+            if let key, await runner.input.press(KeyPress(key: key), to: app.processIdentifier), case .didAndMoved = await changed(since: before, target) { return .didAndMoved }
+        default: break
+        }
+        // It doesn't take this from behind. Coming forward is for the person to decide.
+        let name = app.localizedName ?? "the app"
+        guard await runner.askYes(runner.isDutch ? "\(name) doet dit niet op de achtergrond. Mag \(name) naar voren komen?" : "\(name) doesn't do this in the background. May it come to the front?") else {
+            return .failed("this can't be done while \(name) is in the background, and the person doesn't want it in front")
+        }
+        isAway = false
+        person.start()
+        await context.paste.activate(app)
+        _ = await waitUntilFront { $0.processIdentifier == app.processIdentifier }
+        return nil
+    }
+
+    private func openAway(_ name: String) async -> StepOutcome {
+        nonisolated func quietly() -> sending NSWorkspace.OpenConfiguration {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            return configuration
+        }
+        switch Opening(name.trimmingCharacters(in: .whitespacesAndNewlines)) {
+        case .app(let wanted):
+            let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+            if let match = AppName.match(wanted, in: running.compactMap(\.localizedName)), let found = running.first(where: { $0.localizedName == match }) {
+                app = found
+                return .didAndMoved
+            }
+            let installed = InstalledApps.all()
+            guard let match = AppName.match(wanted, in: Array(installed.keys)), let url = installed[match] else { return .failed("there is no app called “\(wanted)” on this Mac") }
+            guard let opened = try? await NSWorkspace.shared.openApplication(at: url, configuration: quietly()) else { return .failed("\(match) couldn't be opened") }
+            app = opened
+            try? await Task.sleep(for: .seconds(1))
+            await settle(atMost: 5)
+            return .didAndMoved
+        case .site(let url), .file(let url):
+            guard let opened = try? await NSWorkspace.shared.open(url, configuration: quietly()) else { return .failed("that couldn't be opened") }
+            app = opened
+            try? await Task.sleep(for: .milliseconds(800))
+            await settle(atMost: 4)
+            return .didAndMoved
+        case .refused(let reason): return .failed(reason)
+        }
+    }
+
     private func open(_ name: String) async -> StepOutcome {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch Opening(trimmed) {
@@ -365,7 +453,7 @@ final class MacHands: AgentHands {
             guard await confirm("Choose “\(found.joined(separator: " › "))”?", step: .menu(found), in: view) else { return .failed("the person said no") }
         }
         do {
-            await context.paste.activate(app)
+            if !isAway { await context.paste.activate(app) }
             try await MenuPathExecutor.pressLater(path: found, pid: app.processIdentifier)
             return .didAndMoved
         } catch {
@@ -376,7 +464,7 @@ final class MacHands: AgentHands {
     // MARK: The person
 
     private func ring(_ step: AgentStep, in view: AgentView) {
-        guard let number = step.numbers.first, let element = view.element(number) else { return }
+        guard !isAway, let number = step.numbers.first, let element = view.element(number) else { return }
         runner.overlay.show(ring: element.frame)
     }
 
@@ -408,7 +496,7 @@ final class MacHands: AgentHands {
     }
 
     func waitForPerson() async {
-        guard person.isBusy else { return }
+        guard !isAway, person.isBusy else { return }
         onPause?(true)
         while person.isBusy, !Task.isCancelled, !runner.isStopped { try? await Task.sleep(for: .milliseconds(100)) }
         onPause?(false)

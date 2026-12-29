@@ -81,6 +81,9 @@ struct PlanLineTests {
     }
 
     @Test func whatYouWantToKnowEndsWithAnAnswer() async {
+        // One verb, two things to do: the end is looked at once more.
+        #expect(!TaskRequest(sentence: "Zet het opstartgeluid uit en de donkere modus aan").isSimple)
+        #expect(TaskRequest(sentence: "Zet het opstartgeluid uit").isSimple)
         #expect(TaskRequest(sentence: "Zoek op Wikipedia hoeveel inwoners Rotterdam heeft").wantsToKnow)
         #expect(TaskRequest(sentence: "find out when the train to Utrecht leaves").wantsToKnow)
         #expect(!TaskRequest(sentence: "Zoek de mail van Anna").wantsToKnow)
@@ -195,6 +198,23 @@ struct AgentLoopTests {
         #expect(try #require(mind.prompts.dropFirst().first).contains("the task has a condition"))
     }
 
+    /// A small model picked the invoice when it was asked to throw away a photo.
+    @Test func theWrongFileIsNotThrownAway() async {
+        let mac = SimMac.office()
+        let table = ScreenTable(mac.snapshot())
+        let invoice = table.number(of: "factuur-2026-114.pdf", in: mac.snapshot()), photo = table.number(of: "foto-strand.jpg", in: mac.snapshot())
+        let mind = ScriptedMind("click \(invoice)\npress cmd+delete", "click \(photo)\npress cmd+delete", "done \"De foto is weg\"")
+        let (result, _) = await run("Gooi de foto van het strand weg", on: mac, mind)
+        #expect(result.isGood)
+        #expect(mac.state["trashed foto-strand.jpg"] == "yes")
+        #expect(mac.state["trashed factuur-2026-114.pdf"] == nil)
+        #expect(mac.countdowns == ["Delete “foto-strand.jpg”"])
+        #expect(TaskRequest(sentence: "Verwijder dit bestand").isAbout("factuur-2026-114.pdf"))
+        #expect(TaskRequest(sentence: "Verwijder de facturen").isAbout("factuur-2026-114.pdf"))
+        #expect(TaskRequest(sentence: "Verwijder de nieuwsbrief").isAbout("Weekend deals, onze nieuwsbrief"))
+        #expect(!TaskRequest(sentence: "Verwijder de nieuwsbrief").isAbout("Overleg budget, Anna"))
+    }
+
     @Test func aFailedCheckGoesOn() async {
         let mac = SimMac.office()
         let mind = ScriptedMind("open \"System Settings\"\ndone \"Klaar\"", "click 6", "click 10\ndone \"Donker\"", "done \"Donker\"")
@@ -285,6 +305,39 @@ struct AgentLoopTests {
         #expect(result.isGood)
         #expect(mac.shown == ["Appearance", "Dark"])
         #expect(mac.events.isEmpty)
+    }
+
+    /// A small model said "dark mode is on" after only pointing at it.
+    @Test func showingNeverSaysThatSomethingChanged() async {
+        let mac = SimMac.office()
+        mac.front = "System Settings"
+        let (result, _) = await run("Laat zien waar de donkere modus zit", on: mac, ScriptedMind("show 6 \"Klik op Appearance\"", "done \"Donkere modus is ingeschakeld\""))
+        #expect(result == .done("Dat was het. Er is niets veranderd."))
+    }
+
+    /// "set … off" on one choice out of several does nothing, and the model hears it.
+    @Test func aChoiceCantBePutOff() async throws {
+        let mac = SimMac.office()
+        mac.front = "System Settings"
+        mac.state["pane"] = "Appearance"
+        let mind = ScriptedMind("set 10 off\ndone \"Donkere modus aan\"", "click 10\ndone \"Donkere modus aan\"", "done \"Donkere modus aan\"")
+        _ = await run("Zet het geluid uit en de donkere modus aan", on: mac, mind)
+        #expect(try #require(mind.prompts.dropFirst().first).contains("one choice out of several"))
+        #expect(mac.state["look"] == "dark")
+    }
+
+    /// What a small model wrote: Calendar first, and then the line that never needed it.
+    @Test func anAppointmentNeedsNoCalendarApp() async {
+        let mac = SimMac.office()
+        let (result, _) = await run("Herinner me op 4 januari 2027 om 9 uur aan de factuur van KPN", on: mac, ScriptedMind("open \"Reminders\"\nremind \"Factuur KPN\" \"2027-01-04 09:00\"\ndone \"Herinnering gezet\"", "done \"Herinnering gezet\""))
+        #expect(result.isGood)
+        #expect(mac.state["reminders"]?.contains("KPN") == true)
+        #expect(mac.front != "Reminders")
+        let other = SimMac.office()
+        _ = await run("Herinner me op 4 januari 2027 om 9 uur aan de factuur van KPN", on: other, ScriptedMind("event \"Factuur KPN\" \"2027-01-04 09:00\" 60\ndone \"Gepland\"", "done \"Gepland\""))
+        #expect(other.state["reminders"]?.contains("KPN") == true)
+        #expect(!TaskRequest(sentence: "Verwijder de afspraak van vrijdag uit mijn agenda").plansSomething)
+        #expect(!TaskRequest(sentence: "Wat staat er vrijdag in mijn agenda?").plansSomething)
     }
 
     @Test func askingUsesTheReply() async {

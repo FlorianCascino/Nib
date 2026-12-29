@@ -117,6 +117,82 @@ nonisolated struct Routine: Identifiable, Equatable, Codable, Sendable {
     var lastRun: Date?
 }
 
+/// A routine's name with a part that differs each time: "weekrapport voor {Philips}". What
+/// is between the braces is the word it was recorded with.
+nonisolated struct RoutineName: Equatable, Sendable {
+    var before: String
+    var after: String
+    /// Nil: this routine is always the same.
+    var value: String?
+
+    init(_ name: String) {
+        guard let match = name.firstMatch(of: /\{([^{}]+)\}/) else {
+            (before, after, value) = (name, "", nil)
+            return
+        }
+        before = String(name[..<match.range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        after = String(name[match.range.upperBound...]).trimmingCharacters(in: .whitespaces)
+        value = String(match.1).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Without the braces, to show.
+    var title: String { value == nil ? before : [before, "…", after].filter { !$0.isEmpty }.joined(separator: " ") }
+
+    enum Match: Equatable, Sendable {
+        case no
+        case yes
+        case with(String)
+        /// It is this one, but the part that differs wasn't said.
+        case missing
+    }
+
+    private static let glue: Set<String> = ["voor", "for", "van", "of", "met", "with", "aan", "to", "naar", "over", "about", "in", "bij"]
+
+    /// Whether a sentence is this name, and what is in the place of the blank.
+    func match(_ sentence: String) -> Match {
+        let said = SentenceWords(sentence)
+        var start = SpokenText.words(before)
+        let end = SpokenText.words(after)
+        guard value != nil else { return said.plain == start ? .yes : .no }
+        // "Weekrapport Shell" as well as "weekrapport voor Shell".
+        while start.count > 1, let last = start.last, Self.glue.contains(last) { start.removeLast() }
+        guard !start.isEmpty, Array(said.plain.prefix(start.count)) == start, Array(said.plain.suffix(end.count)) == end, said.count >= start.count + end.count else { return .no }
+        var rest = said
+        rest.remove((said.count - end.count)..<said.count)
+        rest.remove(0..<start.count)
+        rest.dropFirst(while: Self.glue)
+        guard rest.count > 0 else { return .missing }
+        return rest.count <= 6 ? .with(rest.text) : .no
+    }
+}
+
+nonisolated extension Routine {
+    var title: String { RoutineName(name).title }
+
+    /// The same routine for another one: every place where the recorded word stood.
+    func filled(with new: String) -> Routine {
+        guard let old = RoutineName(name).value, !new.isEmpty else { return self }
+        func fill(_ text: String) -> String {
+            guard let search = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: old) + "(?![\\p{L}\\p{N}])", options: [.caseInsensitive]) else { return text }
+            return search.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: NSRegularExpression.escapedTemplate(for: new))
+        }
+        var routine = self
+        routine.request.text = fill(request.text)
+        routine.steps = steps.map { step in
+            var step = step
+            step.label = fill(step.label)
+            switch step.action {
+            case .type(let text): step.action = .type(fill(text))
+            case .open(let what): step.action = .open(fill(what))
+            case .menu(let path): step.action = .menu(path.map(fill))
+            default: break
+            }
+            return step
+        }
+        return routine
+    }
+}
+
 /// Runs a routine's steps as they were recorded. It is a mind like any other, so every step
 /// goes through the same checks; it just needs no model. When something isn't where it was,
 /// it hands over to the real one.

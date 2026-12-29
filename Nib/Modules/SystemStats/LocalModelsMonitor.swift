@@ -18,6 +18,10 @@ final class LocalModelsMonitor {
 
     @ObservationIgnored private var loop: Task<Void, Never>?
 
+    /// How fast each model was the last time Pilot used it, by its short name.
+    private(set) var speeds: [String: ModelSpeed] = [:]
+    func ran(_ name: String, _ speed: ModelSpeed) { speeds[name] = speed }
+
     static let migratedKey = "serverRoom.llamaAppHandedBack"
 
     var runningModels: [LlamaModel] {

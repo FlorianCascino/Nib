@@ -14,7 +14,7 @@ nonisolated enum AppHints {
         (["com.apple.ical"], "cmd+n makes an event from one sentence with title, day and time, then enter. cmd+t goes to today, cmd+f searches."),
         (["com.apple.notes"], "cmd+n makes a note and puts the keyboard in it: type without a number."),
         (["com.apple.reminders"], "cmd+n makes a reminder: type it without a number and press enter."),
-        (["com.apple.systempreferences", "com.apple.settings"], "Choose a topic in the list on the left; its settings show on the right. The search field on top finds a setting by name."),
+        (["com.apple.systempreferences", "com.apple.settings"], "Choose a topic in the list on the left; its settings show on the right. The search field on top finds a setting by name. Where things are: startup sound, volume, input and output in Sound; light or dark in Appearance; default browser, hot corners and the Dock in Desktop & Dock; resolution and Night Shift in Displays; sleep of the screen in Lock Screen; low power in Battery; login items, language, date and updates in General."),
         (["com.tinyspeck.slackmacgap"], "cmd+k jumps to a person or channel: type the name, press enter. Check whose conversation is open, then type in the message field and press enter to send."),
         (["com.microsoft.teams"], "cmd+e searches for a person or chat. Check whose conversation is open, then type in the message field and press enter to send."),
         (["com.apple.mobilesms", "net.whatsapp"], "Check whose conversation is open before typing. Enter sends."),

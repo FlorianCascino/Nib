@@ -21,6 +21,10 @@ nonisolated enum AgentPrompt {
         var openApps: [String] = []
         /// What the task is about: a file, or the notes of a meeting.
         var document: AgentDocument?
+        /// What was asked and done just before, when this task goes on from there.
+        var previous: String?
+        /// The steps the person has agreed to.
+        var plan: String?
         /// What was selected when the person started: "vat dit samen" is about that.
         var selection: String?
         /// What the person copied, when the task is about that.
@@ -121,7 +125,9 @@ nonisolated enum AgentPrompt {
         if let copied = turn.copied, !copied.isEmpty { parts.append("On the clipboard, copied by the person (press cmd+v pastes it):\n<<<\n\(copied.prefix(isCompact ? 1000 : 4000))\n>>>") }
         if let document = turn.document { parts.append("The task is about this text, “\(document.name)”, and not about the screen:\n<<<\n\(document.text)\n>>>" + (document.isCut ? "\n(Only the first part fits. Say so when you answer.)" : "")) }
         if !turn.today.isEmpty { parts.append("Now: \(turn.today)") }
+        if let previous = turn.previous { parts.append(previous) }
         parts.append(task(turn))
+        if let plan = turn.plan { parts.append("The person agreed to this plan. Follow it, unless the screen shows that it can't be done like that:\n\(plan)") }
         if !turn.record.isEmpty {
             let shown = turn.record.suffix(isCompact ? 8 : 24)
             let earlier = turn.record.count - shown.count
