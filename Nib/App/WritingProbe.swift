@@ -114,6 +114,15 @@ enum WritingProbe {
             open.arguments = arguments
             try? open.run()
             try? await Task.sleep(for: .seconds(app == "TextEdit" ? 4 : 9))
+            for turn in 0..<20 where runner.frontApp()?.localizedName != app || (app == "TextEdit" && WritingField.focused() == nil) {
+                if runner.frontApp()?.localizedName == app, app == "TextEdit" {
+                    _ = await runner.input.press(KeyPress(key: "n", modifiers: [.command]))
+                } else {
+                    NSWorkspace.shared.runningApplications.first { $0.localizedName == app }?.activate()
+                }
+                if turn % 5 == 0 { out("   waiting for \(app), front \(runner.frontApp()?.localizedName ?? "-")") }
+                try? await Task.sleep(for: .seconds(3))
+            }
             if app != "TextEdit" {
                 for name in ["Bericht", "Opsteller"] {
                     await say("klik op het veld \(name)")

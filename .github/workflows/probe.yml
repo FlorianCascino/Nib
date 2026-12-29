@@ -20,8 +20,11 @@ jobs:
           python3 scripts/probe/serve.py 8123 & python3 scripts/probe/serve.py 9931 &
           printf '' > /tmp/probe.txt
           defaults write com.apple.TextEdit RichText -int 0
-          for app in TextEdit Safari "Google Chrome"; do
-            (dist/Nib.app/Contents/MacOS/Nib --try-writing "$app" > "/tmp/out.txt" 2>&1 & p=$!; for i in $(seq 1 150); do sleep 1; kill -0 $p 2>/dev/null || break; done; kill $p 2>/dev/null || true)
+          ls /Applications | grep -i chrome
+          (open -na "Google Chrome" --args --no-first-run --no-default-browser-check --disable-search-engine-choice-screen "http://127.0.0.1:8123/chat.html"; sleep 25) || true
+          screencapture -x /tmp/shot.png && sips -Z 900 -s format jpeg -s formatOptions 40 /tmp/shot.png --out /tmp/shot.jpg >/dev/null && echo "PIC $(base64 -i /tmp/shot.jpg | tr -d '\n')" | fold -w 4000
+          for app in "Google Chrome" TextEdit; do
+            (dist/Nib.app/Contents/MacOS/Nib --try-writing "$app" > "/tmp/out.txt" 2>&1 & p=$!; for i in $(seq 1 240); do sleep 1; kill -0 $p 2>/dev/null || break; done; kill $p 2>/dev/null || true)
             grep -E "TRY|MODEL|atal" /tmp/out.txt || tail -30 /tmp/out.txt
             screencapture -x /tmp/shot.png && sips -Z 900 -s format jpeg -s formatOptions 40 /tmp/shot.png --out /tmp/shot.jpg >/dev/null && echo "PIC $(base64 -i /tmp/shot.jpg | tr -d '\n')" | fold -w 4000
           done
