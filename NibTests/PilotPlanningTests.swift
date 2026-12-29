@@ -258,3 +258,58 @@ struct PilotPlanningStepTests {
         guard case .refuse = gate.check(.remind("x", due: nil), in: AgentView()) else { Issue.record("not refused"); return }
     }
 }
+
+/// A model server refuses a grammar with one wrong quote, and then no task works at all.
+struct PlanGrammarTests {
+    /// The names a rule uses, or nil when a quote or bracket doesn't close.
+    private static func names(in rule: String) -> Set<String>? {
+        var found: Set<String> = [], name = "", depth = 0
+        var rest = Substring(rule)
+        func isName(_ character: Character) -> Bool { character.isLetter || character == "-" || (!name.isEmpty && character.isNumber) }
+        while let character = rest.popFirst() {
+            if isName(character) { name.append(character); continue }
+            if !name.isEmpty { found.insert(name); name = "" }
+            switch character {
+            case "\"", "[":
+                let end: Character = character == "[" ? "]" : "\""
+                var isEmpty = true
+                while true {
+                    guard let next = rest.popFirst() else { return nil }
+                    if next == end { break }
+                    if next == "\\", rest.popFirst() == nil { return nil }
+                    isEmpty = false
+                }
+                // Nothing between two quotes is a quote that went missing.
+                if isEmpty { return nil }
+            case "{":
+                guard let end = rest.firstIndex(of: "}"), rest[..<end].allSatisfy({ $0.isNumber || $0 == "," }) else { return nil }
+                rest = rest[rest.index(after: end)...]
+            case "(": depth += 1
+            case ")":
+                depth -= 1
+                if depth < 0 { return nil }
+            case " ", "|", "?", "*", "+": break
+            default: return nil
+            }
+        }
+        if !name.isEmpty { found.insert(name) }
+        return depth == 0 ? found : nil
+    }
+
+    @Test(arguments: [(1, false), (3, true), (6, false), (12, true)]) func everyRuleHoldsTogether(lines: Int, spots: Bool) throws {
+        let rules = PlanLine.grammar(maxLines: lines, allowsSpots: spots).split(separator: "\n").map { $0.components(separatedBy: " ::= ") }
+        #expect(rules.allSatisfy { $0.count == 2 })
+        let known = Set(rules.map { $0[0].trimmingCharacters(in: .whitespaces) })
+        for rule in rules {
+            let used = try #require(Self.names(in: rule[1]), "\(rule[0]) doesn't close: \(rule[1])")
+            #expect(used.isSubset(of: known), "\(rule[0]) uses \(used.subtracting(known))")
+        }
+    }
+
+    @Test func aLostQuoteIsNoticed() {
+        #expect(Self.names(in: #""" date """#) == nil)
+        #expect(Self.names(in: #""\"" date "\"""#) == ["date"])
+        #expect(Self.names(in: #""open " text"#) == ["text"])
+        #expect(Self.names(in: #"("up" | "down""#) == nil)
+    }
+}

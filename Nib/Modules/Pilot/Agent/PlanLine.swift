@@ -263,8 +263,8 @@ nonisolated enum PlanLine {
         end ::= ("answer " | "done " | "fail ") text
         target ::= num | text\(spot)
         num ::= [1-9] [0-9]{0,3} | "0"
-        day ::= "\"" date "\""
-        moment ::= "\"" date " " [0-2] [0-9] ":" [0-5] [0-9] "\""
+        day ::= "\\"" date "\\""
+        moment ::= "\\"" date " " [0-2] [0-9] ":" [0-5] [0-9] "\\""
         date ::= [0-9]{4} "-" [0-1] [0-9] "-" [0-3] [0-9]
         keys ::= (("cmd" | "shift" | "alt" | "ctrl") "+"){0,3} ("enter" | "esc" | "tab" | "space" | "backspace" | "delete" | "plus" | "minus" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "f" [1-9] | [a-z0-9] | "," | "." | "/")
         text ::= "\\"" ([^"\\\\\\n] | "\\\\" ["\\\\n])+ "\\""
