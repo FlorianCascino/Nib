@@ -55,9 +55,9 @@ nonisolated enum WorkPrompt {
     private static func examples(_ app: WorkApp) -> String {
         switch app {
         case .word: """
-            Example. The document has "4 heading1 Aanpak" and "5 heading1 Planning". Task: schrijf een inleiding onder de kop aanpak
-            add 4 "We werken in drie stappen. Eerst brengen we in kaart wat er nu gebeurt, daarna ontwerpen we de nieuwe werkwijze en tot slot voeren we die in."
-            done "Er staat een inleiding onder Aanpak"
+            Example. The document has "6 heading1 Bereikbaarheid" and "7 heading1 Parkeren". Task: schrijf onder bereikbaarheid hoe je er met de trein komt
+            add 6 "Het kantoor ligt op vijf minuten lopen van het station. Neem de uitgang aan de westkant en volg de gracht tot de tweede brug."
+            done "Er staat een alinea over de trein onder Bereikbaarheid"
             """
         case .powerpoint: """
             Example. Task: maak twee slides over thuiswerken
