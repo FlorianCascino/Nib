@@ -9,6 +9,8 @@ nonisolated struct ElementRef: @unchecked Sendable {
 /// What an app shows, with the references needed to act on it.
 nonisolated struct ScreenReading: Sendable {
     var snapshot: ScreenSnapshot
+    /// Read with what you would have to scroll to.
+    var isWholePage = false
     fileprivate var refs: [ElementRef]
 
     init(snapshot: ScreenSnapshot = ScreenSnapshot(), refs: [ElementRef] = []) {
@@ -43,20 +45,22 @@ nonisolated enum ScreenReader {
 
     /// Reads off the main thread. Stops at `budget` seconds or `limit` elements, so a huge
     /// web page can't hold things up.
+    /// - Parameter wholePage: also what you would have to scroll to, and all of the text in a
+    ///   field: for questions about what a page says.
     @concurrent
-    static func read(_ target: Target, budget: TimeInterval = 1.5, limit: Int = 6000) async -> ScreenReading {
+    static func read(_ target: Target, budget: TimeInterval = 1.5, limit: Int = 6000, wholePage: Bool = false) async -> ScreenReading {
         guard AXIsProcessTrusted() else { return ScreenReading() }
         _ = patience
         let app = AXUIElementCreateApplication(target.pid)
         AXUIElementSetMessagingTimeout(app, 0.6)
         guard answers(app) else { return silent(target) }
         let wasAwake = wake(app, bundleID: target.bundleID)
-        var reading = readOnce(app, target, budget: budget, limit: limit)
+        var reading = readOnce(app, target, budget: budget, limit: limit, wholePage: wholePage)
         // Chrome and Electron apps build their tree only after being asked; give a page
         // that still looks empty one more chance.
         if !wasAwake, reading.snapshot.actionable.count < 25 {
             try? await Task.sleep(for: .milliseconds(350))
-            reading = readOnce(app, target, budget: budget, limit: limit)
+            reading = readOnce(app, target, budget: budget, limit: limit, wholePage: wholePage)
         }
         return reading
     }
@@ -94,8 +98,9 @@ nonisolated enum ScreenReader {
         return AXUIElementSetAttributeValue(app, name as CFString, kCFBooleanTrue) != .success
     }
 
-    private static func readOnce(_ app: AXUIElement, _ target: Target, budget: TimeInterval, limit: Int) -> ScreenReading {
-        var walker = Walker(deadline: ProcessInfo.processInfo.systemUptime + budget, limit: limit)
+    private static func readOnce(_ app: AXUIElement, _ target: Target, budget: TimeInterval, limit: Int, wholePage: Bool = false) -> ScreenReading {
+        var walker = Walker(deadline: ProcessInfo.processInfo.systemUptime + budget, limit: limit, wholePage: wholePage)
+        walker.reading.isWholePage = wholePage
         walker.reading.snapshot.appName = target.name
         walker.reading.snapshot.bundleID = target.bundleID
         walker.reading.snapshot.pid = target.pid
@@ -140,13 +145,15 @@ nonisolated enum ScreenReader {
         var reading = ScreenReading()
         let deadline: TimeInterval
         let limit: Int
+        let wholePage: Bool
 
-        init(deadline: TimeInterval, limit: Int) {
+        init(deadline: TimeInterval, limit: Int, wholePage: Bool) {
             self.deadline = deadline
             self.limit = limit
+            self.wholePage = wholePage
         }
 
-        mutating func walk(_ element: AXUIElement, parent: Int?, clip: CGRect?, depth: Int) {
+        mutating func walk(_ element: AXUIElement, parent: Int?, clip: CGRect?, depth: Int, isInWeb: Bool = false) {
             guard depth < 60 else { return }
             guard reading.snapshot.elements.count < limit, ProcessInfo.processInfo.systemUptime < deadline else {
                 reading.snapshot.isComplete = false
@@ -170,7 +177,9 @@ nonisolated enum ScreenReader {
 
             // Scrolled out of view: a person can't see it, so a sentence can't mean it.
             // Containers without a size of their own still get read.
-            if let clip, !frame.isEmpty, !clip.intersects(frame), kind != .menuItem { return }
+            // A question is about the whole page, but not about the thousands of rows of a list.
+            let isOutOfView = clip.map { !frame.isEmpty && !$0.intersects(frame) } ?? false && kind != .menuItem
+            if isOutOfView, !wholePage || (role == "AXRow" && !isInWeb) { return }
             let isScroll = role == "AXScrollArea" || role == "AXWebArea" || role == kAXWindowRole
             var inner = clip
             if isScroll, !frame.isEmpty { inner = clip.map { $0.intersection(frame) } ?? frame }
@@ -182,7 +191,8 @@ nonisolated enum ScreenReader {
             if label.isEmpty { label = text(9) }
 
             let id = reading.snapshot.elements.count
-            var item = ScreenElement(id: id, parent: parent, kind: kind, label: String(label.prefix(400)), frame: frame)
+            var item = ScreenElement(id: id, parent: parent, kind: kind, label: String(label.prefix(wholePage && kind == .text ? 3000 : 400)), frame: frame)
+            item.isOutOfView = isOutOfView
             item.isEnabled = (values[7] as? NSNumber)?.boolValue ?? true
             if kind == .checkbox || kind == .radio, let number = values[4] as? NSNumber { item.isOn = number.intValue != 0 }
             item.end = id + 1
@@ -194,7 +204,11 @@ nonisolated enum ScreenReader {
             }
             if kind == .field {
                 item.isSecure = subrole == "AXSecureTextField"
-                if !item.isSecure { item.value = String(text(4).prefix(400)) }
+                if !item.isSecure {
+                    let value = text(4)
+                    item.value = String(value.prefix(wholePage ? 20_000 : 400))
+                    if value.utf16.count > 400 { item.valueLength = value.count }
+                }
                 item.isFocused = (values[11] as? NSNumber)?.boolValue ?? false
             } else if role == "AXPopUpButton" || role == "AXMenuButton" {
                 let chosen = text(4)
@@ -207,7 +221,7 @@ nonisolated enum ScreenReader {
             reading.snapshot.elements.append(item)
             reading.refs.append(ElementRef(element: element))
 
-            for child in children { walk(child, parent: id, clip: inner, depth: depth + 1) }
+            for child in children { walk(child, parent: id, clip: isOutOfView ? clip : inner, depth: depth + 1, isInWeb: isInWeb || role == "AXWebArea") }
 
             let end = reading.snapshot.elements.count
             reading.snapshot.elements[id].end = end
@@ -288,6 +302,29 @@ nonisolated enum ScreenReader {
 
     @concurrent
     static func value(_ ref: ElementRef) async -> String? { attribute(ref.element, kAXValueAttribute) as? String }
+
+    /// All the text of something: what is in a field, else the words inside it.
+    @concurrent
+    static func wholeText(_ ref: ElementRef, limit: Int = 60_000) async -> String? {
+        guard attribute(ref.element, kAXSubroleAttribute) as? String != "AXSecureTextField" else { return nil }
+        if let value = attribute(ref.element, kAXValueAttribute) as? String, !value.isEmpty { return String(value.prefix(limit)) }
+        var parts: [String] = []
+        var length = 0
+        let end = ProcessInfo.processInfo.systemUptime + 1.5
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            guard depth < 40, length < limit, ProcessInfo.processInfo.systemUptime < end else { return }
+            if attribute(element, kAXRoleAttribute) as? String == kAXStaticTextRole {
+                if let text = attribute(element, kAXValueAttribute) as? String, !text.isEmpty {
+                    parts.append(text)
+                    length += text.count
+                }
+                return
+            }
+            for child in AX.children(element) { walk(child, depth + 1) }
+        }
+        walk(ref.element, 0)
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
 
     // MARK: Acting
 

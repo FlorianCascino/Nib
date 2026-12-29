@@ -98,13 +98,15 @@ final class SimMac: AgentHands {
 
     // MARK: AgentHands
 
-    func look(limit: Int, reading: Bool, withPicture: Bool) async -> AgentView {
+    func look(limit: Int, reading: Bool, withPicture: Bool, after old: ScreenTable? = nil) async -> AgentView {
         looks += 1
         beforeLook?(self, looks)
         let snapshot = snapshot()
-        lastView = AgentView(snapshot: snapshot, table: ScreenTable(snapshot, limit: limit, reading: reading), picture: withPicture ? Data([1]) : nil)
+        lastView = AgentView(snapshot: snapshot, table: ScreenTable(snapshot, limit: limit, reading: reading, after: old), picture: withPicture ? Data([1]) : nil)
         return lastView
     }
+
+    func read(_ number: Int, in view: AgentView) async -> String? { view.element(number).flatMap { $0.isSecure ? nil : $0.value ?? $0.label } }
 
     /// Which things are on the screen, whatever is filled in.
     private var shape: [String] {

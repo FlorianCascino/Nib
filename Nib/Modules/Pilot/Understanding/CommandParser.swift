@@ -16,6 +16,8 @@ nonisolated struct CommandParser: Sendable {
         // "Om half vier …" or "… over tien minuten" holds for everything in the sentence.
         // Text to type or write may contain a time itself, so there only a leading one counts.
         let words = SpokenText.words(text)
+        // "Houd mijn Mac wakker tot vijf uur": the time belongs to what is asked.
+        if let direct = DirectPhrase.parse(Self.withoutPoliteness(words)) { return [direct] }
         if let found = SpokenTime.find(in: words) {
             let first = found.range.lowerBound == 0 ? "" : words[0]
             let isText = Self.typeVerbs.contains(first) || Self.writeVerbs.contains(first)
@@ -59,7 +61,7 @@ nonisolated struct CommandParser: Sendable {
     /// Commands that make sense later. "Yes" or "show numbers" don't.
     private static func canWait(_ command: PilotCommand) -> Bool {
         switch command {
-        case .click, .clickHere, .approve, .deny, .press, .type, .scroll, .open, .menu: true
+        case .click, .clickHere, .approve, .deny, .press, .type, .scroll, .open, .menu, .nib, .mac: true
         default: false
         }
     }
@@ -99,6 +101,7 @@ nonisolated struct CommandParser: Sendable {
             return .type(literal)
         }
         if let keys = Self.editing[joined] { return .press(keys, times: 1) }
+        if let direct = DirectPhrase.parse(words) { return direct }
         if writes(words) { return .write(text) }
         if let number = SpokenText.number(words) { return .pick(number) }
         if ["nummer", "number"].contains(first), let number = SpokenText.number(Array(words.dropFirst())) { return .pick(number) }
@@ -184,7 +187,7 @@ nonisolated struct CommandParser: Sendable {
         add(["kopieer", "kopieer dit", "kopieren", "copy", "copy that", "copy this"], cmd("c"))
         add(["plak", "plakken", "plak dit", "paste", "paste that"], cmd("v"))
         add(["knip", "knippen", "cut", "cut that"], cmd("x"))
-        add(["ongedaan maken", "maak ongedaan", "maak dat ongedaan", "undo", "undo that"], cmd("z"))
+        add(["ongedaan maken", "maak ongedaan", "maak dat ongedaan", "maak dit ongedaan", "maak het ongedaan", "ongedaan", "undo", "undo that", "undo this", "undo it"], cmd("z"))
         add(["opnieuw uitvoeren", "redo"], cmd("z", .shift))
         add(["alles selecteren", "selecteer alles", "select all"], cmd("a"))
         add(["opslaan", "bewaar", "bewaar dit", "sla op", "save", "save this"], cmd("s"))

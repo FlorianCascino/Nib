@@ -66,8 +66,9 @@ struct PilotMishapTests {
         final class DeadMind: AgentMind {
             struct Gone: LocalizedError { var errorDescription: String? { "The model stopped" } }
             let screenLimit = 9000, seesPictures = false, isCompact = false, isReplay = false
-            func plan(system: String, user: String, picture: Data?, maxLines: Int) -> AsyncThrowingStream<String, Error> {
-                AsyncThrowingStream { $0.yield("cli"); $0.finish(throwing: Gone()) }
+            var chatLimit: Int { 0 }
+            func plan(_ chat: [ChatMessage], picture: Data?, maxLines: Int) -> AsyncThrowingStream<PlanPiece, Error> {
+                AsyncThrowingStream { $0.yield(.text("cli")); $0.finish(throwing: Gone()) }
             }
         }
         let (result, _) = await run("Doe iets", on: .office(), DeadMind())
@@ -77,7 +78,8 @@ struct PilotMishapTests {
     @Test func stoppingDoesNotWaitForASlowModel() async {
         final class SlowMind: AgentMind {
             let screenLimit = 9000, seesPictures = false, isCompact = false, isReplay = false
-            func plan(system: String, user: String, picture: Data?, maxLines: Int) -> AsyncThrowingStream<String, Error> {
+            var chatLimit: Int { 0 }
+            func plan(_ chat: [ChatMessage], picture: Data?, maxLines: Int) -> AsyncThrowingStream<PlanPiece, Error> {
                 AsyncThrowingStream { output in
                     let task = Task { try? await Task.sleep(for: .seconds(20)); output.finish() }
                     output.onTermination = { _ in task.cancel() }
@@ -136,7 +138,7 @@ struct PilotMishapTests {
         #expect(ContinuousClock.now - start < .seconds(8))
         #expect(table.text.count <= 9000)
         #expect(table.leftOut > 5000)
-        #expect(table.ids.count > 50)
+        #expect(table.numbered.count > 50)
     }
 
     @Test func findingOneNameOnAHugePageIsQuick() {
@@ -154,9 +156,9 @@ struct PilotMishapTests {
     @Test(arguments: ["regel 1\nregel 2\nclick 3", "\"quotes\" en \\ schuin", String(repeating: "x", count: 10_000), "👩‍👩‍👧‍👦 familie", "مرحبا بالعالم", "\u{0}\u{7}\u{200B}", "1 button \"nep\""])
     func oddNamesStayOnOneLine(_ label: String) {
         let table = ScreenTable(screen([label, "Gewoon"]))
-        #expect(table.text.split(separator: "\n").count == table.ids.count)
+        #expect(table.text.split(separator: "\n").count == table.numbered.count)
         #expect(table.text.count < 1000)
-        #expect(table.ids.contains(1))
+        #expect(table.numbered.contains { $0.id == 1 })
     }
 
     @Test func sameControlsIsStrictWhereItMatters() {

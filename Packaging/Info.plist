@@ -30,6 +30,8 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Nib turns dark mode on and off when you ask for it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Nib listens while you hold the talk key, and turns what you say into text and commands on this Mac.</string>
 	<key>NSScreenCaptureUsageDescription</key>

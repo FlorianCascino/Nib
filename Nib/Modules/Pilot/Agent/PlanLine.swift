@@ -22,6 +22,8 @@ nonisolated enum AgentStep: Equatable, Codable, Sendable {
     case wait(Int)
     /// Wants to see a picture of the window with the next look.
     case look
+    /// Wants the whole text of something the list only shows the beginning of.
+    case read(Int)
     case say(String)
     /// Something to remember until the task is over.
     case note(String)
@@ -44,7 +46,7 @@ nonisolated enum AgentStep: Equatable, Codable, Sendable {
     /// The numbers in the model's list may no longer fit after this.
     var needsNewLook: Bool {
         switch self {
-        case .open, .menu, .scroll, .wait, .look, .ask, .drag: true
+        case .open, .menu, .scroll, .wait, .look, .read, .ask, .drag: true
         case .press(let key, _): key.key == "return" || !key.modifiers.isEmpty || key.key == "escape"
         default: false
         }
@@ -97,6 +99,7 @@ nonisolated enum PlanLine {
             return parts.isEmpty ? nil : .menu(parts)
         case "wait": return .wait(min(max(numbers(rest).first ?? 1, 1), 20))
         case "look", "screenshot": return .look
+        case "read": return leadingNumber(rest).map { .read($0.value) }
         case "say": return text(rest).map { .say($0) }
         case "note", "remember": return text(rest).map { .note($0) }
         case "ask": return text(rest).map { .ask($0) }
@@ -222,7 +225,7 @@ nonisolated enum PlanLine {
         return """
         root ::= line ("\\n" line){0,\(max(maxLines - 1, 0))}
         line ::= act | end
-        act ::= ("click " | "double " | "right ") target | "type " (num " ")? text | "set " num " " ("on" | "off") | "press " keys (" " [1-9] "x")? | "scroll " ("up" | "down" | "left" | "right") (" " num)? | "drag " num " " num | "open " text | "menu " text | "wait " [1-9] | "look" | "say " text | "note " text | "ask " text | "show " num " " text
+        act ::= ("click " | "double " | "right ") target | "type " (num " ")? text | "set " num " " ("on" | "off") | "press " keys (" " [1-9] "x")? | "scroll " ("up" | "down" | "left" | "right") (" " num)? | "drag " num " " num | "open " text | "menu " text | "wait " [1-9] | "look" | "read " num | "say " text | "note " text | "ask " text | "show " num " " text
         end ::= ("answer " | "done " | "fail ") text
         target ::= num | text\(spot)
         num ::= [1-9] [0-9]{0,3} | "0"
@@ -294,6 +297,7 @@ nonisolated extension AgentStep {
         case .menu(let path): return "Choose \(path.joined(separator: " › "))"
         case .wait(let seconds): return "Wait \(seconds) s"
         case .look: return "Look at a picture"
+        case .read(let number): return "Read \(label(number))"
         case .say(let text): return text
         case .note(let text): return "Remember: \(text)"
         case .ask(let text): return "Ask: \(text)"

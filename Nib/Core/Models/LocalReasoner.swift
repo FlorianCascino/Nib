@@ -49,9 +49,31 @@ final class LocalReasoner {
 
     @ObservationIgnored private var loadedByNib: [String: URL] = [:]
     @ObservationIgnored private var unloadTask: Task<Void, Never>?
+    @ObservationIgnored private var early: Task<Void, Never>?
+    @ObservationIgnored private var pressure: (any DispatchSourceMemoryPressure)?
+    @ObservationIgnored private var lastUse = ContinuousClock.now
 
-    /// A model Nib loaded leaves memory again after this long without work.
-    static let idleTime: Duration = .seconds(300)
+    /// How long a model that Nib loaded stays in memory without work.
+    enum Stay: String, CaseIterable, Sendable {
+        case minutes, hour, day
+
+        var time: Duration {
+            switch self {
+            case .minutes: .seconds(300)
+            case .hour: .seconds(3600)
+            case .day: .seconds(10 * 3600)
+            }
+        }
+        var title: String {
+            switch self {
+            case .minutes: "5 minutes"
+            case .hour: "An hour"
+            case .day: "The working day"
+            }
+        }
+    }
+
+    @ObservationIgnored var stay = Stay.hour { didSet { if stay != oldValue { scheduleUnload() } } }
 
     // MARK: Apple's model
 
@@ -93,6 +115,13 @@ final class LocalReasoner {
             switch self {
             case .apple: 3600
             case .llama(let model): ModelAdvice.screenLimit(context: model.currentContext)
+            }
+        }
+        /// Characters of conversation that fit. Apple's model has no room for one.
+        var chatLimit: Int {
+            switch self {
+            case .apple: 0
+            case .llama(let model): ModelAdvice.chatLimit(context: model.currentContext)
             }
         }
     }
@@ -142,9 +171,27 @@ final class LocalReasoner {
         }
     }
 
+    /// Lets the model read the beginning of a conversation already, while the person is still
+    /// talking. What it has read by then, it doesn't have to read again.
+    func readAhead(_ chat: [ChatMessage], with engine: Engine) {
+        early?.cancel()
+        guard case .llama(let model) = engine else { return }
+        early = Task { [weak self] in
+            guard let self, let server = try? await self.ready(model.id), !Task.isCancelled else { return }
+            defer { self.scheduleUnload() }
+            var body = Self.body(model.id, Self.messages(chat, picture: nil), maxTokens: 1)
+            body["stream"] = false
+            guard let request = try? Self.request(server, body) else { return }
+            _ = try? await Self.session.data(for: request)
+        }
+    }
+
     /// The next steps of a task, piece by piece as the model writes them.
-    func plan(system: String, user: String, picture: Data?, grammar: String, maxLines: Int, with engine: Engine) -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { output in
+    func plan(_ chat: [ChatMessage], picture: Data?, grammar: String, maxLines: Int, with engine: Engine) -> AsyncThrowingStream<PlanPiece, Error> {
+        // Still reading ahead: this goes on where that was.
+        early?.cancel()
+        early = nil
+        return AsyncThrowingStream { output in
             let task = Task { @MainActor [weak self] in
                 guard let self else { return output.finish() }
                 self.busyWith = engine.name
@@ -152,12 +199,12 @@ final class LocalReasoner {
                 do {
                     switch engine {
                     case .apple:
-                        let session = LanguageModelSession(instructions: system)
+                        let session = LanguageModelSession(instructions: chat.first { $0.role == .system }?.text ?? "")
                         let options = GenerationOptions(temperature: 0)
-                        let plan = try await session.respond(to: user, generating: ShortPlan.self, options: options).content
-                        for step in plan.steps.prefix(maxLines) { output.yield(step.line + "\n") }
+                        let plan = try await session.respond(to: chat.last?.text ?? "", generating: ShortPlan.self, options: options).content
+                        for step in plan.steps.prefix(maxLines) { output.yield(.text(step.line + "\n")) }
                     case .llama(let model):
-                        try await self.stream(model.id, system: system, user: user, picture: picture, grammar: grammar) { output.yield($0) }
+                        try await self.stream(model, chat, picture: picture, grammar: grammar) { output.yield($0) }
                     }
                     output.finish()
                 } catch {
@@ -166,6 +213,22 @@ final class LocalReasoner {
             }
             output.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// How fast a model is here, with a text about as long as a full screen.
+    func measure(_ engine: Engine) async throws -> ModelSpeed {
+        guard case .llama(let model) = engine else { throw Failure.noModel }
+        busyWith = engine.name
+        defer { busyWith = nil }
+        // Different every time, or it would only show how well it remembers.
+        let names = ["Save", "Reply", "Archive", "Search", "Attach", "Share", "Print", "Close"]
+        let list = (1...260).map { "\($0) button \"\(names.randomElement() ?? "Save") \(Int.random(in: 100...999))\"" }.joined(separator: "\n")
+        var speed = ModelSpeed()
+        try await stream(model, [.system("You count and copy."), .user("\(list)\n\nWrite the first ten lines of this list again, exactly as they are.")], picture: nil, grammar: nil) { piece in
+            if case .speed(let now) = piece { speed = now }
+        }
+        guard speed.read > 0 else { throw Failure.badAnswer }
+        return speed
     }
 
     /// Apple's errors in words a person can use.
@@ -179,18 +242,27 @@ final class LocalReasoner {
         }
     }
 
-    private func stream(_ model: String, system: String, user: String, picture: Data?, grammar: String, onPiece: (String) -> Void) async throws {
-        let server = try await ready(model)
-        defer { scheduleUnload() }
-        var content: Any = user
-        if let picture {
-            content = [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + picture.base64EncodedString()]], ["type": "text", "text": user]] as [[String: Any]]
+    /// A picture belongs to the last message.
+    private static func messages(_ chat: [ChatMessage], picture: Data?) -> [[String: Any]] {
+        chat.enumerated().map { index, message in
+            guard let picture, index == chat.count - 1 else { return ["role": message.role.rawValue, "content": message.text] }
+            let content: [[String: Any]] = [["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + picture.base64EncodedString()]], ["type": "text", "text": message.text]]
+            return ["role": message.role.rawValue, "content": content]
         }
-        let body: [String: Any] = [
-            "model": model, "messages": [["role": "system", "content": system], ["role": "user", "content": content]] as [[String: Any]],
-            "temperature": 0, "max_tokens": 700, "stream": true, "cache_prompt": true, "grammar": grammar,
-            "chat_template_kwargs": ["enable_thinking": false],
-        ]
+    }
+
+    private static func body(_ model: String, _ messages: [[String: Any]], maxTokens: Int) -> [String: Any] {
+        ["model": model, "messages": messages, "temperature": 0, "max_tokens": maxTokens, "cache_prompt": true, "chat_template_kwargs": ["enable_thinking": false]]
+    }
+
+    private func stream(_ model: LlamaModel, _ chat: [ChatMessage], picture: Data?, grammar: String?, onPiece: (PlanPiece) -> Void) async throws {
+        let server = try await ready(model.id)
+        defer { scheduleUnload() }
+        // Room for a letter, but no model that keeps on going.
+        var body = Self.body(model.id, Self.messages(chat, picture: picture), maxTokens: min(4096, max(700, (model.currentContext ?? 8192) / 4)))
+        body["stream"] = true
+        if let grammar { body["grammar"] = grammar }
+        body["timings_per_token"] = true
         let (bytes, response) = try await Self.session.bytes(for: try Self.request(server, body))
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             var data = Data()
@@ -198,18 +270,21 @@ final class LocalReasoner {
             throw LlamaServerError(message: LlamaServer.errorMessage(data) ?? "The local model gave an error.")
         }
         for try await line in bytes.lines {
-            guard let piece = Self.piece(in: line) else { continue }
-            onPiece(piece)
+            for piece in Self.pieces(in: line) { onPiece(piece) }
         }
     }
 
-    /// The text in one line of a streamed answer.
-    nonisolated static func piece(in line: String) -> String? {
-        guard line.hasPrefix("data:") else { return nil }
+    /// What one line of a streamed answer says.
+    nonisolated static func pieces(in line: String) -> [PlanPiece] {
+        guard line.hasPrefix("data:") else { return [] }
         let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-        guard data != "[DONE]", let object = (try? JSONSerialization.jsonObject(with: Data(data.utf8))) as? [String: Any],
-              let delta = (object["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any] else { return nil }
-        return delta["content"] as? String
+        guard data != "[DONE]", let object = (try? JSONSerialization.jsonObject(with: Data(data.utf8))) as? [String: Any] else { return [] }
+        let choice = (object["choices"] as? [[String: Any]])?.first
+        var pieces: [PlanPiece] = []
+        if let text = (choice?["delta"] as? [String: Any])?["content"] as? String, !text.isEmpty { pieces.append(.text(text)) }
+        if let speed = ModelSpeed(timings: object["timings"]) { pieces.append(.speed(speed)) }
+        if choice?["finish_reason"] as? String == "length" { pieces.append(.cutOff) }
+        return pieces
     }
 
     private static func request(_ server: URL, _ body: [String: Any]) throws -> URLRequest {
@@ -306,6 +381,7 @@ final class LocalReasoner {
         guard let probe = await LlamaServer.probe() else { throw Failure.serverMissing }
         guard Self.isLocal(probe.url) else { throw Failure.notLocal }
         guard let entry = probe.models.first(where: { $0.id == model }) else { throw Failure.modelMissing(LlamaModel(id: model).shortName) }
+        lastUse = .now
         guard !entry.isLoaded, !entry.isSleeping else { return probe.url }
         if !entry.isLoading {
             try await LlamaServer.load(model, at: probe.url)
@@ -321,17 +397,39 @@ final class LocalReasoner {
     }
 
     /// Frees the memory again, but only of models Nib loaded itself.
-    private func scheduleUnload() {
+    private func scheduleUnload(after time: Duration? = nil) {
+        lastUse = .now
         guard !loadedByNib.isEmpty else { return }
+        watchMemory()
         unloadTask?.cancel()
+        let time = time ?? stay.time
         unloadTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.idleTime)
+            try? await Task.sleep(for: time)
             guard !Task.isCancelled else { return }
             await self?.unloadAll()
         }
     }
 
+    /// Your other work goes first: when macOS runs short of memory, a model that has nothing
+    /// to do leaves early.
+    private func watchMemory() {
+        guard pressure == nil else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let level = self.pressure?.data, !self.loadedByNib.isEmpty else { return }
+                if level.contains(.critical), self.busyWith == nil { Task { await self.unloadAll() } }
+                else if self.stay != .minutes { self.scheduleUnload(after: Stay.minutes.time) }
+            }
+        }
+        source.resume()
+        pressure = source
+    }
+
     func unloadAll() async {
+        early?.cancel()
+        pressure?.cancel()
+        pressure = nil
         let models = loadedByNib
         loadedByNib = [:]
         for (model, server) in models { try? await LlamaServer.unload(model, at: server) }

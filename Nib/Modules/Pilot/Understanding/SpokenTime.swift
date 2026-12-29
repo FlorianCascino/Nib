@@ -134,7 +134,7 @@ nonisolated enum SpokenTime: Equatable, Sendable {
         return finish(first.value, 0, first.count)
     }
 
-    private static func duration(at start: Int, in words: [String]) -> (seconds: Int, count: Int)? {
+    static func duration(at start: Int, in words: [String]) -> (seconds: Int, count: Int)? {
         func word(_ offset: Int) -> String? { start + offset < words.count ? words[start + offset] : nil }
         func unit(_ text: String?) -> Int? {
             switch text {

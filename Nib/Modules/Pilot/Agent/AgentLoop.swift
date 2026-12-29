@@ -10,7 +10,11 @@ protocol AgentMind: AnyObject {
     var isCompact: Bool { get }
     /// Plays back recorded steps, so doing the same twice is on purpose.
     var isReplay: Bool { get }
-    func plan(system: String, user: String, picture: Data?, maxLines: Int) -> AsyncThrowingStream<String, Error>
+    /// How long a conversation may get, in characters. Beyond that a new one starts with what
+    /// happened so far. Nothing: every turn is a new one.
+    var chatLimit: Int { get }
+    /// - Parameter picture: belongs to the last message.
+    func plan(_ chat: [ChatMessage], picture: Data?, maxLines: Int) -> AsyncThrowingStream<PlanPiece, Error>
 }
 
 /// What a step came to.
@@ -26,7 +30,12 @@ nonisolated enum StepOutcome: Equatable, Sendable {
 /// The Mac, as the loop sees it.
 @MainActor
 protocol AgentHands: AnyObject {
-    func look(limit: Int, reading: Bool, withPicture: Bool) async -> AgentView
+    /// - Parameters:
+    ///   - reading: a question about what is there, so the whole page counts and not only what is in sight.
+    ///   - old: the list the model has now; what is still there keeps its number.
+    func look(limit: Int, reading: Bool, withPicture: Bool, after old: ScreenTable?) async -> AgentView
+    /// The whole text of something on the list. Nil when it has none, or it is a password.
+    func read(_ number: Int, in view: AgentView) async -> String?
     func perform(_ step: AgentStep, in view: AgentView) async -> StepOutcome
     /// Waits until the screen has stopped changing, `atMost` seconds.
     func settle(atMost: Double) async
@@ -93,6 +102,14 @@ final class AgentLoop {
         var remembered: [String] = []
         var today = ""
         var selection: String?
+        /// The screen the model has already read while the person was talking.
+        var prepared: Prepared?
+    }
+
+    struct Prepared: Sendable {
+        var appName: String
+        var setting: String
+        var table: ScreenTable
     }
 
     let request: TaskRequest
@@ -109,7 +126,12 @@ final class AgentLoop {
 
     private(set) var isStopped = false
     private(set) var looks = 0
+    private(set) var pace = TaskPace()
     private var record: [String] = []
+    /// The conversation with the model, and how much of `record` it has heard.
+    private var chat: [ChatMessage] = []
+    private var told = 0
+    private var passage: String?
     private var steps = 0
     private var tried: [String: Int] = [:]
     /// Things that can't be undone and are done: once is enough.
@@ -144,9 +166,12 @@ final class AgentLoop {
         var empty = 0
         var claimed: AgentStep?
         var lastFingerprint: Int?
+        var lastTable: ScreenTable?
         var didAct = false
         var lastSnapshot: ScreenSnapshot?
         var carried: String?
+        /// What the steps of the last answer should have led to, for Nib to check by itself.
+        var proofs: [Proof] = []
         /// Every number on the screens so far: an answer with another one was made up.
         let seeks = request.isQuestion || request.wantsToKnow
         var seen = Self.numbers(in: [request.text, context.selection ?? "", context.today, context.remembered.joined(separator: " ")].joined(separator: " "))
@@ -156,7 +181,8 @@ final class AgentLoop {
             guard ContinuousClock.now - start < limits.time else { return .failed(inTheirLanguage("Dit duurde te lang, dus ik ben gestopt", "This took too long, so I stopped")) }
 
             onPhase?(.looking)
-            let view = await hands.look(limit: mind.screenLimit, reading: request.isQuestion, withPicture: wantsPicture && mind.seesPictures)
+            let old = chat.isEmpty ? (mind.chatLimit > 0 && !request.isQuestion ? context.prepared?.table : nil) : lastTable
+            let view = await timed(\.looking) { await hands.look(limit: mind.screenLimit, reading: request.isQuestion, withPicture: wantsPicture && mind.seesPictures, after: old) }
             looks += 1
             guard !isStopped else { return .stopped }
             if didAct, feedback == nil, lastFingerprint == view.fingerprint {
@@ -169,29 +195,54 @@ final class AgentLoop {
                 let text = last.gist(limit: mind.isCompact ? 400 : 900)
                 if !text.isEmpty { carried = "\(last.appName) said before this:\n\(text)" }
             }
+            let isSameApp = lastSnapshot?.appName == view.snapshot.appName
             lastSnapshot = view.snapshot
+            lastTable = view.table
             if wantsPicture, !mind.seesPictures { feedback = "There is no picture: this model can't see. Use the list." }
             wantsPicture = false
+            if let passage { seen.formUnion(Self.numbers(in: passage)) }
 
-            let turn = AgentPrompt.Turn(request: request, record: record, feedback: feedback, view: view,
+            // Text that arrived and a switch that is right need no second opinion.
+            if let claimed, case .done = claimed, request.isSimple, !proofs.isEmpty, proofs.allSatisfy({ $0.holds(in: view.snapshot) }), !view.snapshot.elements.contains(where: \.isDialog) {
+                return finished(claimed)
+            }
+
+            let turn = AgentPrompt.Turn(request: request, record: record, feedback: feedback, passage: passage, view: view,
                                         appNotes: context.appNotes(view.snapshot.appName), remembered: context.remembered,
                                         openApps: hands.openApps, selection: context.selection, carried: carried, today: context.today)
             feedback = nil
+            passage = nil
+            prepare(turn, isSameApp: isSameApp)
             onPhase?(.thinking)
             let maxLines = request.mode == .rehearse ? 12 : (mind.isCompact ? 3 : 6)
-            let lines = answer(to: turn, maxLines: maxLines)
+            let lines = answer(picture: view.picture, maxLines: maxLines)
+            pace.turns += 1
+            // What it wrote, as far as Nib did something with it.
+            var written: [String] = []
+            var speed = ModelSpeed()
+            proofs = []
             var count = 0
             var ending: AgentStep?
             var useless: [String] = []
             var error: String?
 
+            var mark = ContinuousClock.now
             batch: for await line in lines {
+                pace.thinking += Self.seconds(since: mark)
+                defer { mark = .now }
                 guard !isStopped else { break }
                 switch line {
                 case .problem(let text):
                     error = text
                     break batch
+                case .speed(let now):
+                    speed = now
+                case .cutOff(let half):
+                    // Half a text typed as if it were whole is worse than none.
+                    feedback = "Your last line was too long and stopped halfway, so nothing was done with it: \(half.prefix(60))… Write a long text in parts: type the first part in the field, then more lines with type and no number to go on where you were."
+                    count += 1
                 case .text(let raw):
+                    written.append(raw)
                     guard let step = PlanLine.parse(raw) else {
                         useless.append(raw)
                         continue
@@ -205,8 +256,10 @@ final class AgentLoop {
                     switch next {
                     case .skipped: break
                     case .passed(let remark): feedback = remark
-                    case .carryOn, .lookAgain, .end: if step.acts { didAct = true }
+                    case .carryOn, .lookAgain, .end:
+                        if step.acts { didAct = true }
                     }
+                    if step.acts { if let proof = Proof(step, in: view), next == .carryOn || next == .lookAgain(nil) { proofs = [proof] } else if next != .carryOn { proofs = [] } }
                     switch next {
                     case .carryOn, .skipped, .passed: break
                     case .lookAgain(let remark):
@@ -221,15 +274,23 @@ final class AgentLoop {
                 }
             }
             planning?.cancel()
+            pace.add(speed)
             guard !isStopped else { return .stopped }
-            if let error { return .failed(error) }
+            if let error {
+                // A conversation that turned out too long for the model: once more, in short.
+                guard chat.count > 2, tried["afresh", default: 0] == 0 else { return .failed(error) }
+                tried["afresh"] = 1
+                chat = []
+                continue
+            }
+            if mind.chatLimit > 0 { chat.append(.assistant(written.isEmpty ? "wait 1" : written.joined(separator: "\n"))) } else { chat = [] }
 
             if let ending {
                 // It said "done" in the same breath as the steps: only the new screen tells.
                 // An answer in the same breath as the steps can't come from the screen they led to.
                 if case .answer = ending, didAct, claimed == nil {
                     claimed = ending
-                    await hands.settle(atMost: 4)
+                    await timed(\.waiting) { await hands.settle(atMost: 4) }
                     feedback = "You answered before you saw this screen. Answer only with what it says now, or go on looking."
                     didAct = false
                     continue
@@ -244,7 +305,7 @@ final class AgentLoop {
                 }
                 if case .done = ending, request.mode == .act, didAct, claimed == nil {
                     claimed = ending
-                    await hands.settle(atMost: 2.5)
+                    await timed(\.waiting) { await hands.settle(atMost: 2.5) }
                     feedback = "Your steps are done, and you wrote \(Self.quoted(ending)). This is the screen now. Unless it shows that something went wrong or is still missing, write done again. Don't repeat what is done."
                     didAct = false
                     continue
@@ -261,11 +322,10 @@ final class AgentLoop {
                         // Better its own note than nothing.
                         return .answer(noted.map { text.contains(where: \.isNumber) ? text : $0 } ?? text)
                     }
-                    if request.isQuestion, !text.isEmpty { return .answer(worded(text)) }
-                    return .done(text.isEmpty ? inTheirLanguage("Klaar", "Done") : text)
+                    return finished(ending)
                 case .fail(let text):
                     // One more try with a picture, when it hadn't seen one.
-                    if view.picture == nil, mind.seesPictures, !didAct, record.count < 40, tried["fail", default: 0] == 0, view.table.ids.count < 40 {
+                    if view.picture == nil, mind.seesPictures, !didAct, record.count < 40, tried["fail", default: 0] == 0, view.table.numbered.count < 40 {
                         tried["fail"] = 1
                         wantsPicture = true
                         feedback = "You wrote \(Self.quoted(ending)). Here is a picture as well. Look again before you give up."
@@ -276,6 +336,7 @@ final class AgentLoop {
                 }
             }
             claimed = nil
+            proofs = []
             if request.mode == .rehearse, count > 0 { return .done(inTheirLanguage("Dit zou ik doen", "This is what I would do")) }
             if count == 0 {
                 empty += 1
@@ -286,10 +347,68 @@ final class AgentLoop {
             }
             if didAct {
                 onPhase?(.working)
-                await hands.settle(atMost: 4)
+                await timed(\.waiting) { await hands.settle(atMost: 4) }
             }
         }
         return .stopped
+    }
+
+    private func finished(_ ending: AgentStep) -> AgentResult {
+        guard case .done(let text) = ending else { return .done(inTheirLanguage("Klaar", "Done")) }
+        if request.isQuestion, !text.isEmpty { return .answer(worded(text)) }
+        return .done(text.isEmpty ? inTheirLanguage("Klaar", "Done") : text)
+    }
+
+    private func timed<T>(_ part: WritableKeyPath<TaskPace, Double>, _ work: () async -> T) async -> T {
+        let start = ContinuousClock.now
+        defer { pace[keyPath: part] += Self.seconds(since: start) }
+        return await work()
+    }
+
+    // MARK: The conversation
+
+    /// Adds what is new to the conversation, or starts one.
+    private func prepare(_ turn: AgentPrompt.Turn, isSameApp: Bool) {
+        if !chat.isEmpty, mind.chatLimit > 0, turn.view.table.highest < 9000 {
+            let message = AgentPrompt.next(turn, news: record.suffix(record.count - told).map { String($0.prefix(600)) }, isSameApp: isSameApp)
+            if chat.reduce(message.count, { $0 + $1.text.count }) <= mind.chatLimit {
+                chat.append(.user(message))
+                told = record.count
+                return
+            }
+        }
+        told = record.count
+        var setting: String?
+        if chat.isEmpty, mind.chatLimit > 0, !request.isQuestion, let prepared = context.prepared, prepared.appName == turn.view.snapshot.appName, turn.view.table.changes != nil { setting = prepared.setting }
+        chat = [.system(AgentPrompt.system(mode: request.mode, isCompact: mind.isCompact)), .user(AgentPrompt.opening(turn, isCompact: mind.isCompact, setting: setting))]
+    }
+
+    /// Something Nib can see for itself after a step.
+    private enum Proof {
+        case text(String), state(ElementKind, String, Bool), app(String)
+
+        init?(_ step: AgentStep, in view: AgentView) {
+            switch step {
+            case .type(let text, _?) where text.count > 1: self = .text(Self.plain(text))
+            case .set(let number, let isOn):
+                guard let element = view.element(number), !element.label.isEmpty else { return nil }
+                self = .state(element.kind, element.label, isOn)
+            case .open(let name):
+                guard case .app(let app) = Opening(name) else { return nil }
+                self = .app(app)
+            default: return nil
+            }
+        }
+
+        private static func plain(_ text: String) -> String { String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(200)) }
+
+        func holds(in now: ScreenSnapshot) -> Bool {
+            switch self {
+            case .text(let text): now.elements.contains { $0.kind == .field && !$0.isSecure && Self.plain($0.value ?? "").contains(text) }
+            case .state(let kind, let label, let isOn): now.elements.contains { $0.kind == kind && $0.label == label && $0.isOn == isOn }
+            case .app(let name): SpokenText.normalize(now.appName) == SpokenText.normalize(name)
+            }
+        }
     }
 
     /// Numbers of two digits or more, without the signs in them: "672.330" and "672 330" are the same.
@@ -336,8 +455,8 @@ final class AgentLoop {
     private func understood(_ step: AgentStep, in view: AgentView) -> AgentStep {
         guard case .click(.named(let name), .single) = step else { return step }
         // Something of the list, by name instead of by number.
-        let named = view.table.ids.enumerated().filter { SpokenText.normalize(view.snapshot.elements[$0.element].label) == SpokenText.normalize(name) }
-        if named.count == 1 { return .click(.element(named[0].offset + 1), .single) }
+        let named = view.table.numbered.filter { SpokenText.normalize(view.snapshot.elements[$0.id].label) == SpokenText.normalize(name) }
+        if named.count == 1 { return .click(.element(named[0].number), .single) }
         // Another app: that isn't on this screen, so it wants to go there.
         if named.isEmpty, let app = hands.openApps.first(where: { SpokenText.normalize($0) == SpokenText.normalize(name) }) { return .open(app) }
         return step
@@ -382,9 +501,18 @@ final class AgentLoop {
             if tried["look \(view.fingerprint)", default: 0] > 0 || view.picture != nil { return .lookAgain("You already have the picture of this screen.") }
             tried["look \(view.fingerprint)"] = 1
             return .lookAgain(nil)
+        case .read(let number):
+            onStep?(StepRecord(text: summary, state: .done))
+            let name = view.element(number)?.label.nonEmpty ?? "number \(number)"
+            guard let text = await timed(\.looking, { await hands.read(number, in: view) }), !text.isEmpty else { return .lookAgain("“\(name.prefix(60))” has no text to read.") }
+            let limit = mind.isCompact ? 1500 : max(mind.screenLimit, 4000)
+            record.append("You read “\(name.prefix(60))”: \(text.count) characters")
+            passage = "The text of “\(name.prefix(60))”:\n<<<\n\(text.prefix(limit))\n>>>" + (text.count > limit ? "\n(\(text.count - limit) more characters don't fit)" : "")
+            return .lookAgain(nil)
         case .wait(let seconds):
             onPhase?(.waiting)
             let started = ContinuousClock.now
+            defer { pace.waiting += Self.seconds(since: started) }
             await hands.settle(atMost: Double(seconds))
             // Quiet already: give a page that hasn't started yet the time that was asked.
             while !isStopped, Self.seconds(since: started) < min(Double(seconds), 6) { try? await Task.sleep(for: .milliseconds(150)) }
@@ -393,7 +521,7 @@ final class AgentLoop {
         case .ask(let question):
             onPhase?(.waiting)
             onStep?(StepRecord(text: summary, state: .done))
-            guard let reply = await hands.ask(question), !isStopped else {
+            guard let reply = await timed(\.waiting, { await hands.ask(question) }), !isStopped else {
                 return .end(isStopped ? .stopped : .failed(inTheirLanguage("Geen antwoord op: \(question)", "No reply to: \(question)")))
             }
             record.append("You asked: \(question) The person said: \(reply)")
@@ -423,7 +551,8 @@ final class AgentLoop {
         }
 
         // Some keys and scrolling change nothing the list tells, so those get more tries.
-        let key = "\(step) \(view.fingerprint)"
+        // By place and not by number, which can be a new one for the same thing.
+        let key = "\(step.summary(name: { _ in "" }, hidesText: false)) \(step.numbers.compactMap { view.table.id(of: $0) }) \(view.fingerprint)"
         let patience = switch step {
         case .press, .scroll: 4
         default: 1
@@ -433,7 +562,7 @@ final class AgentLoop {
         if tried[key, default: 0] > patience + 1, let deed = lastDeed { return .end(.done(inTheirLanguage("Gedaan: \(deed)", "Done: \(deed)"))) }
         if tried[key, default: 0] > patience + 1 { return .end(.failed(inTheirLanguage("Ik kom niet verder: “\(summary)” doet niets", "I'm stuck: “\(summary)” does nothing"))) }
 
-        await hands.waitForPerson()
+        await timed(\.waiting) { await hands.waitForPerson() }
         guard !isStopped else { return .end(.stopped) }
 
         var line = StepRecord(text: summary, recorded: RecordedStep(step, in: view))
@@ -466,14 +595,14 @@ final class AgentLoop {
         case .countdown(let what):
             onPhase?(.waiting)
             onStep?(line)
-            guard await hands.countDown(what, step: step, in: view) else {
+            guard await timed(\.waiting, { await hands.countDown(what, step: step, in: view) }) else {
                 close(.skipped)
                 return .end(.stopped)
             }
         case .ask(let question):
             onPhase?(.waiting)
             onStep?(line)
-            guard await hands.confirm(question, step: step, in: view), !isStopped else {
+            guard await timed(\.waiting, { await hands.confirm(question, step: step, in: view) }), !isStopped else {
                 close(.skipped)
                 return .end(isStopped ? .stopped : .failed(inTheirLanguage("Niet gedaan: je zei geen ja op “\(question)”", "Not done: you didn't say yes to “\(question)”")))
             }
@@ -482,7 +611,7 @@ final class AgentLoop {
 
         onPhase?(.working)
         onStep?(line)
-        let outcome = await hands.perform(step, in: view)
+        let outcome = await timed(\.acting) { await hands.perform(step, in: view) }
         guard !isStopped else {
             close(.skipped)
             return .end(.stopped)
@@ -519,7 +648,7 @@ final class AgentLoop {
         var line = StepRecord(text: text.isEmpty ? inTheirLanguage("Klik op “\(label)”", "Click “\(label)”") : text)
         onStep?(line)
         let start = ContinuousClock.now
-        let goesOn = await hands.show(line.text, step: step, in: view)
+        let goesOn = await timed(\.waiting) { await hands.show(line.text, step: step, in: view) }
         line.state = goesOn ? .done : .skipped
         line.duration = Self.seconds(since: start)
         onStep?(line)
@@ -533,21 +662,27 @@ final class AgentLoop {
     private enum Line: Sendable {
         case text(String)
         case problem(String)
+        /// The answer stopped in the middle of this line.
+        case cutOff(String)
+        case speed(ModelSpeed)
     }
 
     /// Lines as they are ready, so the first step starts while the model writes the next.
-    private func answer(to turn: AgentPrompt.Turn, maxLines: Int) -> AsyncStream<Line> {
-        let system = AgentPrompt.system(mode: request.mode, isCompact: mind.isCompact, hasPicture: turn.view.picture != nil)
-        let user = AgentPrompt.user(turn, isCompact: mind.isCompact)
-        let pieces = mind.plan(system: system, user: user, picture: turn.view.picture, maxLines: maxLines)
+    private func answer(picture: Data?, maxLines: Int) -> AsyncStream<Line> {
+        let pieces = mind.plan(chat, picture: picture, maxLines: maxLines)
         let (stream, output) = AsyncStream.makeStream(of: Line.self)
         planning = Task {
             var splitter = LineSplitter()
+            var isCutOff = false
             do {
                 for try await piece in pieces {
-                    for line in splitter.add(piece) { output.yield(.text(line)) }
+                    switch piece {
+                    case .text(let text): for line in splitter.add(text) { output.yield(.text(line)) }
+                    case .speed(let speed): output.yield(.speed(speed))
+                    case .cutOff: isCutOff = true
+                    }
                 }
-                if let last = splitter.finish() { output.yield(.text(last)) }
+                if let last = splitter.finish() { output.yield(isCutOff ? .cutOff(last) : .text(last)) }
             } catch is CancellationError {
                 // Stopped, or enough lines.
             } catch {
@@ -590,6 +725,7 @@ nonisolated extension AgentStep {
         case .type(_, let into): into.map { [$0] } ?? []
         case .scroll(_, let over): over.map { [$0] } ?? []
         case .drag(let from, let to): [from, to]
+        case .read(let number): [number]
         default: []
         }
     }

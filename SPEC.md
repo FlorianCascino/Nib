@@ -633,6 +633,64 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 
 **Left out on purpose.** Models in the cloud and their keys; other systems than macOS; letting other programs drive Pilot (a way in for anything running on the Mac); drawing on the screen.
 
+### Milestone T: a quicker and more useful Pilot (0.14.0 – 0.17.0)
+
+Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that day (Claude Doc "Nib: Pilot beter maken"). Same hard limits as Milestones R and S: only models on this Mac, the same keys, paying and signing always wait for a yes. Four releases, each usable by itself.
+
+**Release 0.14.0: right first, then quick**
+
+**T74. What went wrong.** Seen by replaying 0.13.2.
+
+- A text field gave the model 120 characters. For a question it now gets the whole field, up to what fits; in a task the first 400 characters of the field with the keyboard and 120 of the others, with how much more there is.
+- A `type` line that stopped at the limit of the answer was typed as if it were finished. The answer may now be longer, and a line that is still cut off is never carried out: the model hears it and goes on in parts.
+- "Maak dit ongedaan" was a rewrite; it is ⌘Z.
+- "Vat deze pagina samen" read only what was in view. A question now reads the whole page or document, without scrolling.
+- Any task in the history of the last 30 days can be kept as a routine or done again, also after Nib has quit. Typed text isn't in the history, so a step that typed asks for the text or a model.
+- "Start een focustimer", "ga naar de vorige dia", "open mijn downloads", "zet het geluid uit" are no names of apps or buttons.
+
+*Accept:* each sentence and the long field in `PilotUseCaseTests`, `PilotAgentTests`.
+
+**T75. One conversation.** Until now each step gave the model the whole screen again. Now a task is one conversation: the first turn has the screen, the next ones only what happened and what changed on it. Numbers stay with their thing as long as it is there. Another app or window, or more than half new: the whole new list, still in the same conversation. When the conversation gets too long for the model it starts afresh with what happened so far, as before. Apple's model (4,096 tokens) always starts afresh.
+*Accept:* the pretend Mac's tasks with a real model do at least as well as in the old form; the measured reading per step is in the text of this task.
+
+**T76. Reading while you talk.** The screen is read and handed to the model as soon as the key is held, and the task comes after it. A question back ("is it done?") is only asked when Nib can't see the answer itself: text that arrived, a switch that is right and an app that is in front need no second opinion.
+
+**T77. Ready for longer.** A model that Nib loaded stays 5 minutes, an hour (default) or the whole day; when macOS reports memory pressure it goes at once. Waiting for an app listens to its own messages (`AXObserver`) instead of asking again and again.
+
+**T78. Where the time goes.** Every task keeps how long it looked, thought and acted, and how fast the model read and wrote: in Now and in the history. **Test Pilot** in Settings checks permissions, microphone, language, model and its speed on this Mac, and says in words what is slow or missing.
+
+**Release 0.15.0: straight to it, without a model**
+
+**T79. Nib's own sections.** "Focus 25 minuten", "stop de timer", "houd mijn Mac wakker tot vijf uur", "start een opname", "plak het vorige item". Over the event bus (`AppEvent.asked`), because modules don't import each other.
+
+**T80. The Mac's own knobs.** Volume, mute, music (play, pause, next), dark mode, window left, right, full, next screen, screenshot, lock (only when you ask for it).
+
+**T81. Calendar and reminders.** Through EventKit, after macOS's own question for access. "Wat staat er morgen in mijn agenda", "zet vrijdag om drie uur overleg met Jeroen in mijn agenda", "herinner me morgen aan de offerte". What it understood is shown first and waits for a yes when it adds something. Models can use the same as steps (`calendar`, `event`, `remind`).
+
+**T82. Files.** "Zoek het voorstel van vorige week" through Spotlight's index, the results in a list; "vat dit bestand samen" reads text, PDF and Word files without opening them.
+
+**Release 0.16.0: work that goes on without you**
+
+**T83. Again and again.** "Elke werkdag om half negen open Outlook en Teams", "maandag om negen uur …". A list with a switch per line. Missed because the Mac slept: done up to 30 minutes later, otherwise skipped and told.
+
+**T84. When something happens.** "Als Murmur klaar is …", "als de timer afloopt …", "als Claude Code klaar is …": events Nib already gets. Only what you set up yourself.
+
+**T85. Going on.** "En stuur die ook naar Jeroen" goes on in the last task's conversation for 5 minutes.
+
+**T86. Routines with blanks.** `{naam}` in a routine asks for it or takes it from the sentence ("weekrapport voor Philips"). "Voer opdracht … uit" runs a command of the Shortcuts app. A quick field by its own key, without opening the panel.
+
+**Release 0.17.0: understands you better, and tells you why**
+
+**T87. Your words.** A list of names and terms for the recogniser, with what it tends to hear instead; correcting a word adds it. Names on screen come along while dictating too. English sentences in a Dutch day: the other language gets a second try when the first gives nothing sensible.
+
+**T88. A style per app.** Tidying up what you dictate can be short in Teams and formal in Outlook.
+
+**T89. Why not, and what now.** A task that fails says at which step and offers: again, with the bigger model, or point it out yourself. What you point out is remembered for that app. A task of several apps shows its plan first when you want that.
+
+**T90. Trial tasks.** Forty tasks on the pretend Mac with a real model, run by hand per release (`PilotTrials`), so a change to the prompt can't quietly make things worse.
+
+**Left out on purpose.** Cloud models; a picture with every step; always listening for "Hé Nib"; guessing ahead with a second model (was slower where others measured it on an M1 Max; first see what T78 shows).
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?

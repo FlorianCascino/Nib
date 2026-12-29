@@ -81,4 +81,11 @@ nonisolated enum ModelAdvice {
         // A list of names is about 3 characters per token.
         return min(max((context - 2700) * 3, 2400), 14_000)
     }
+
+    /// Characters of conversation that fit, with room for a long answer. Longer than this and
+    /// a small model loses the thread, whatever its context.
+    static func chatLimit(context: Int?) -> Int {
+        guard let context, context > 0 else { return 18_000 }
+        return min(max((context - context / 4 - 300) * 3, 0), 80_000)
+    }
 }

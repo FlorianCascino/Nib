@@ -16,6 +16,7 @@ final class ClipboardModule: AssistantModule {
     @ObservationIgnored private var picker: ClipboardPickerController?
     @ObservationIgnored private var context: ModuleContext?
     @ObservationIgnored private var folderShortcuts: [KeyboardShortcuts.Name] = []
+    @ObservationIgnored private var subscription: EventSubscription?
 
     static let globalShortcuts: [KeyboardShortcuts.Name] = [
         .clipboardPicker, .clipboardHistory, .snippetsPicker, .pastePreviousItem, .pastePlainText,
@@ -47,6 +48,29 @@ final class ClipboardModule: AssistantModule {
         hotkeys.register(.pastePreviousItem) { [weak self] in self?.pasteHistoryItem(at: 1, plainText: false) }
         hotkeys.register(.pastePlainText) { [weak self] in self?.pasteHistoryItem(at: 0, plainText: true) }
         registerFolderShortcuts()
+        subscription = context.events.subscribe { [weak self] event in
+            if case .asked(let request, let reply) = event { self?.answer(request, reply) }
+        }
+    }
+
+    /// Asked by voice.
+    private func answer(_ request: NibRequest, _ reply: NibReply) {
+        guard let store else { return }
+        let found: ClipItem?
+        switch request {
+        case .paste(let index):
+            found = store.allItems()[safe: index]
+        case .pasteAbout(let words):
+            found = store.allItems().first { item in
+                let source = item.sourceBundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.deletingPathExtension().lastPathComponent } ?? ""
+                let text = "\(item.searchableText) \(source)".lowercased()
+                return words.allSatisfy(text.contains)
+            }
+        default: return
+        }
+        guard let found else { return reply.answer("There is nothing like that in the clipboard history", isGood: false) }
+        paste(found, plainText: false)
+        reply.answer("Pasted")
     }
 
     /// One global shortcut per snippet folder, opening the picker on that folder.
@@ -63,6 +87,8 @@ final class ClipboardModule: AssistantModule {
     }
 
     func stop() {
+        subscription?.cancel()
+        subscription = nil
         watcher?.stop()
         watcher = nil
         picker?.hide()

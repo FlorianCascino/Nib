@@ -60,6 +60,7 @@ final class PilotModule: AssistantModule {
         runner.overlay.onAway = { [events = context.events] isAway in events.post(.mascotAway(isAway)) }
         self.runner = runner
         applyCompanion()
+        reasoner.stay = settings.stay
         let tasks = PilotTasks(context: context, settings: settings, runner: runner, reasoner: reasoner, store: store, live: live)
         tasks.onLine = { [weak self] text, tone, time in self?.show(text, tone: tone, for: time) }
         tasks.isListening = { [weak self] in self?.mode != .idle }
@@ -230,8 +231,10 @@ final class PilotModule: AssistantModule {
     private func warmUp(for text: String) {
         guard !hasWarmed, !live.isRunning, SpokenText.words(text).count >= 4, parser.parse(text) == nil else { return }
         hasWarmed = true
-        Task { [reasoner, settings] in
-            if let engine = try? await reasoner.engine(for: settings.thinker, .heavy) { reasoner.warm(engine) }
+        let reading = reading
+        Task { [weak self] in
+            guard let screen = await reading?.value, let self, self.mode == .commanding else { return }
+            await self.tasks?.readAhead(text, screen)
         }
     }
 
@@ -460,6 +463,16 @@ final class PilotModule: AssistantModule {
 
     /// From the history.
     func runAgain(_ entry: PilotEntry) { submit(entry.spoken, mode: entry.mode ?? .act) }
+
+    /// Keeps a task from the history under a name. The one that was just done still has what
+    /// was typed; for an older one a model fills that in.
+    func keep(_ entry: PilotEntry, as name: String) {
+        if let last = tasks?.last, entry.id == store.entries.first?.id, last.request.text == entry.spoken {
+            store.keep(Routine(name: name, request: last.request, steps: last.steps))
+        } else if let steps = entry.recorded {
+            store.keep(Routine(name: name, request: TaskRequest(sentence: entry.spoken), steps: steps))
+        }
+    }
 
     var canKeepLast: Bool { tasks?.last != nil }
     func keepLast(as name: String) { handle(.keepRoutine(name), spoken: name, reading: nil) }

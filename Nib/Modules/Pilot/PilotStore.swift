@@ -56,6 +56,16 @@ final class PilotStore {
         save()
     }
 
+    /// The steps of the same request that went well not long ago, when they mean the same
+    /// today. Asked again within minutes, it probably wasn't right the first time.
+    func known(_ request: TaskRequest, now: Date = .now) -> [RecordedStep]? {
+        guard request.mode == .act, !request.isQuestion, !request.wantsToKnow else { return nil }
+        let words = SpokenText.normalize(request.text)
+        guard let entry = contents.entries.first(where: { SpokenText.normalize($0.spoken) == words && ($0.mode ?? .act) == .act }), entry.tone == .good,
+              now.timeIntervalSince(entry.date) > 600, let steps = entry.recorded, !steps.isEmpty, steps.allSatisfy(\.isAlwaysTheSame) else { return nil }
+        return steps
+    }
+
     func remove(entry id: UUID) { contents.entries.removeAll { $0.id == id }; save() }
     func clearEntries() { contents.entries.removeAll(); save() }
 

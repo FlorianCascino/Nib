@@ -63,6 +63,21 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
         return !Set(words.dropFirst()).isDisjoint(with: ["hoeveel", "wanneer", "wat", "welke", "welk", "wie", "waarom", "hoelang", "hoe", "of", "when", "what", "which", "who", "why", "how", "whether", "if"])
     }
 
+    /// One thing to do and no "if" in it, so what Nib sees for itself settles whether it is done.
+    var isSimple: Bool {
+        guard mode == .act, !isQuestion, !wantsToKnow else { return false }
+        let words = SpokenText.words(text)
+        guard words.count <= 14, Set(words).isDisjoint(with: Self.conditions) else { return false }
+        return words.count(where: Self.deeds.contains) <= 1
+    }
+
+    static let conditions: Set<String> = ["als", "indien", "tenzij", "mits", "alleen", "wanneer", "zodra", "totdat", "if", "unless", "only", "when", "until", "daarna", "vervolgens", "then"]
+    private static let deeds: Set<String> = [
+        "zet", "zetten", "maak", "maken", "stuur", "sturen", "verstuur", "versturen", "mail", "schrijf", "schrijven", "typ", "type", "plak", "plakken", "sluit", "sluiten", "sla", "opslaan", "bewaar", "verwijder", "archiveer",
+        "beantwoord", "antwoord", "meld", "vul", "invullen", "boek", "plan", "deel", "delen", "exporteer", "print", "klik", "merge", "merg", "verplaats", "hernoem", "noem", "kopieer", "download", "upload",
+        "put", "make", "create", "send", "write", "paste", "close", "save", "delete", "archive", "reply", "fill", "submit", "book", "share", "export", "click", "move", "rename", "copy", "add", "set", "turn",
+    ]
+
     private static let showing = [
         "laat zien", "laat me zien", "laat eens zien", "wijs aan", "wijs me", "waar zit", "waar staat", "waar vind ik", "waar kan ik", "waar is", "waar moet ik", "hoe kan ik",
         "hoe moet ik", "hoe zet ik", "hoe maak ik", "hoe doe ik", "hoe verander ik", "leer me", "show me", "point at", "point out", "where is", "where are", "where do i", "where can i", "how do i",

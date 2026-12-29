@@ -63,6 +63,8 @@ enum AppEvent: Equatable, Sendable {
     case mascotAway(Bool)
     /// Nib's panel opened or closed, with Nib in it.
     case panelShown(Bool)
+    /// Pilot asks another section to do something. The section answers at once in the reply.
+    case asked(NibRequest, NibReply)
 }
 
 /// One line under the notch while you talk to Nib.

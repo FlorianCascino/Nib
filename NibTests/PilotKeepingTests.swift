@@ -37,10 +37,13 @@ struct ModelAdviceTests {
     }
 
     @Test func readsAStreamedAnswer() {
-        #expect(LocalReasoner.piece(in: #"data: {"choices":[{"delta":{"content":"click 3\n"}}]}"#) == "click 3\n")
-        #expect(LocalReasoner.piece(in: "data: [DONE]") == nil)
-        #expect(LocalReasoner.piece(in: ": ping") == nil)
-        #expect(LocalReasoner.piece(in: #"data: {"choices":[{"delta":{"role":"assistant","content":null}}]}"#) == nil)
+        #expect(LocalReasoner.pieces(in: #"data: {"choices":[{"delta":{"content":"click 3\n"}}]}"#) == [.text("click 3\n")])
+        #expect(LocalReasoner.pieces(in: "data: [DONE]").isEmpty)
+        #expect(LocalReasoner.pieces(in: ": ping").isEmpty)
+        #expect(LocalReasoner.pieces(in: #"data: {"choices":[{"delta":{"role":"assistant","content":null}}]}"#).isEmpty)
+        #expect(LocalReasoner.pieces(in: #"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#) == [.cutOff])
+        #expect(LocalReasoner.pieces(in: #"data: {"choices":[],"timings":{"prompt_n":40,"cache_n":900,"prompt_ms":20.0,"predicted_n":8,"predicted_ms":100.0}}"#)
+            == [.speed(ModelSpeed(read: 40, reused: 900, readTime: 0.02, written: 8, writeTime: 0.1))])
     }
 
     @Test func appleStepsBecomeTheSameLines() {

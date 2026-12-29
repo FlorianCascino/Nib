@@ -83,6 +83,10 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case menu(String)
     /// Change the selected text, or write something at the cursor, with the local model.
     case write(String)
+    /// For another section of Nib: the focus timer, the clipboard, Murmur.
+    case nib(NibRequest)
+    /// The volume, a window, the dark mode.
+    case mac(MacAction)
     case showNumbers
     case showGrid
     case pick(Int)

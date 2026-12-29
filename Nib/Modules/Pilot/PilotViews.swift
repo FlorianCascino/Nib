@@ -406,6 +406,8 @@ private struct PilotEntryRow: View {
     let module: PilotModule
     let entry: PilotEntry
     let isOpen: Bool
+    @State private var isKeeping = false
+    @State private var name = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -429,10 +431,31 @@ private struct PilotEntryRow: View {
                         NSPasteboard.general.setString(entry.result, forType: .string)
                     }
                     if !entry.spoken.isEmpty, !entry.spoken.hasSuffix("…") { SectionButton(title: "Again") { module.runAgain(entry) } }
+                    if entry.recorded != nil { SectionButton(title: "Keep as routine") { isKeeping.toggle() } }
                     SectionButton(title: "Remove") { module.store.remove(entry: entry.id) }
                     if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).lineLimit(1) }
                 }
                 .padding(.leading, 14)
+                if isKeeping {
+                    TextField("Name of the routine", text: $name)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.07)))
+                        .padding(.leading, 14)
+                        .onSubmit {
+                            let name = name.trimmingCharacters(in: .whitespaces)
+                            guard !name.isEmpty else { return }
+                            module.keep(entry, as: name)
+                            isKeeping = false
+                        }
+                }
+                if let pace = entry.pace, entry.duration ?? 0 >= 1 {
+                    Text([pace.summary, pace.speed.map { "the model \($0)" }].compactMap(\.self).joined(separator: "; "))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).fixedSize(horizontal: false, vertical: true).padding(.leading, 14)
+                }
             }
         }
         .padding(.horizontal, Spacing.s)
@@ -573,6 +596,7 @@ struct PilotSettingsView: View {
 
     var body: some View {
         Form {
+            PilotCheckupSection(module: module)
             Section("Speech") {
                 Picker("Language", selection: $settings.language) {
                     ForEach(PilotSettings.languages, id: \.id) { Text($0.name).tag($0.id) }
@@ -629,8 +653,11 @@ struct PilotSettingsView: View {
                     ForEach(models) { Text($0.shortName).tag($0.id) }
                     if case .llama(let id) = settings.pointer, !models.contains(where: { $0.id == id }) { Text(LlamaModel(id: id).shortName).tag(id) }
                 }
+                Picker("A model stays ready for", selection: $settings.stay) {
+                    ForEach(LocalReasoner.Stay.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
                 Toggle("Tidy up dictated text with a model", isOn: $settings.tidy).disabled(settings.thinker == .off)
-                Text("Simple commands need no model. Otherwise one is loaded when a sentence calls for it, and it leaves memory again after 5 minutes. Get models in the Llama app; for this Mac with \(Int(ModelAdvice.memoryOfThisMac.rounded())) GB:")
+                Text("Simple commands need no model. Otherwise one is loaded when a sentence calls for it. While it is ready, Nib starts sooner; when macOS runs short of memory it leaves early. Get models in the Llama app; for this Mac with \(Int(ModelAdvice.memoryOfThisMac.rounded())) GB:")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(advice) { pick in
                     HStack {
@@ -678,6 +705,7 @@ struct PilotSettingsView: View {
         }
         .onChange(of: settings.language) { module.refreshLanguage() }
         .onChange(of: settings.showsCompanion) { module.applyCompanion() }
+        .onChange(of: settings.stay) { module.reasoner.stay = settings.stay }
         .onChange(of: settings.dictateKey) { module.applyKeys() }
         .onChange(of: settings.commandKey) { module.applyKeys() }
     }

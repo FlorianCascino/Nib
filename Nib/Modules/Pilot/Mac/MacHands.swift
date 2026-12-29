@@ -39,25 +39,38 @@ final class MacHands: AgentHands {
 
     private var first: ScreenReading?
 
-    func end() { person.stop() }
+    func end() {
+        person.stop()
+        watcher.stop()
+    }
+
+    /// Hears from the app itself when something changes.
+    private let watcher = AppWatcher()
 
     // MARK: Looking
 
-    var openApps: [String] {
+    var openApps: [String] { Self.openApps }
+
+    static var openApps: [String] {
         NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }.compactMap(\.localizedName)
     }
 
-    func look(limit: Int, reading isReading: Bool, withPicture: Bool) async -> AgentView {
+    func look(limit: Int, reading isReading: Bool, withPicture: Bool, after old: ScreenTable?) async -> AgentView {
         await waitForSystemQuestion()
         if let front = runner.frontApp() { app = front }
         guard let app else { return AgentView() }
+        watcher.watch(app.processIdentifier)
+        func read() async -> ScreenReading {
+            // A question is about all of the page, and that may take a moment longer.
+            await ScreenReader.read(ScreenReader.Target(app), budget: isReading ? 2.5 : 1.2, limit: isReading ? 6000 : 4000, wholePage: isReading)
+        }
         var now: ScreenReading
-        if let first, first.snapshot.pid == app.processIdentifier, !first.snapshot.elements.isEmpty { now = first } else { now = await ScreenReader.read(ScreenReader.Target(app), budget: 1.2, limit: 4000) }
+        if let first, first.isWholePage == isReading, first.snapshot.pid == app.processIdentifier, !first.snapshot.elements.isEmpty { now = first } else { now = await read() }
         first = nil
         // Just opened, or busy: worth a little patience, there is nothing to plan on yet.
         for _ in 0..<8 where !now.snapshot.isAnswering && !Task.isCancelled && !runner.isStopped {
             try? await Task.sleep(for: .milliseconds(400))
-            now = await ScreenReader.read(ScreenReader.Target(app), budget: 1.2, limit: 4000)
+            now = await read()
         }
         pictureArea = nil
         var picture: Data?
@@ -79,13 +92,19 @@ final class MacHands: AgentHands {
             if withPicture { picture = ScreenText.jpeg(image, longestSide: 1400) }
         }
         reading = now
-        view = AgentView(snapshot: now.snapshot, table: await Self.table(now.snapshot, limit: limit, reading: isReading), picture: picture)
+        view = AgentView(snapshot: now.snapshot, table: await Self.table(now.snapshot, limit: limit, reading: isReading, after: old), picture: picture)
         return view
     }
 
     /// Off the main actor: a long page takes a moment.
     @concurrent
-    private static func table(_ snapshot: ScreenSnapshot, limit: Int, reading: Bool) async -> ScreenTable { ScreenTable(snapshot, limit: limit, reading: reading) }
+    static func table(_ snapshot: ScreenSnapshot, limit: Int, reading: Bool, after old: ScreenTable? = nil) async -> ScreenTable { ScreenTable(snapshot, limit: limit, reading: reading, after: old) }
+
+    func read(_ number: Int, in view: AgentView) async -> String? {
+        guard let element = view.element(number), !element.isSecure else { return nil }
+        guard let ref = reading.ref(element.id) else { return element.value ?? element.label }
+        return await ScreenReader.wholeText(ref) ?? element.label.nonEmpty
+    }
 
     func settle(atMost: Double) async {
         guard let app = runner.frontApp() else { return }
@@ -101,8 +120,9 @@ final class MacHands: AgentHands {
             let now = impression?.pulse
             // An app without a window is probably about to show one.
             if let impression, now == last, impression.hasWindow || ContinuousClock.now - start > .seconds(2) {
-                // A page that is still empty often sits still for a moment too.
-                if isSecondTime || atMost < 3 { return }
+                // A page that is still empty often sits still for a moment too, unless the app
+                // told of changes itself and has been quiet since.
+                if isSecondTime || atMost < 3 || watcher.isQuiet(target.pid) { return }
                 isSecondTime = true
             } else {
                 isSecondTime = false

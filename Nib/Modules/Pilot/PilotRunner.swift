@@ -207,6 +207,17 @@ final class PilotRunner {
             return await menu(name, app: app)
         case .write(let request):
             return await write(request)
+        case .nib(let request):
+            if case .paste = request, let app { await context.paste.activate(app) }
+            let reply = NibReply()
+            context.events.post(.asked(request, reply))
+            guard let text = reply.text else { return .failed("The \(request.section) section is off. Turn it on in Settings → Modules.") }
+            return reply.isGood ? .done(text) : .failed(text)
+        case .mac(let action):
+            switch await MacControls.perform(action, app: app ?? frontApp(), input: input) {
+            case .done(let text): return .done(text)
+            case .failed(let text): return .failed(text)
+            }
         case .showNumbers:
             return await showNumbers(app: app, known: known)
         case .showGrid:
@@ -616,6 +627,10 @@ final class PilotRunner {
     }
 
     private func open(_ name: String, known: ScreenReading?) async -> Outcome {
+        if case .file(let url) = Opening(name) {
+            guard NSWorkspace.shared.open(url) else { return .failed("“\(url.lastPathComponent)” couldn't be opened") }
+            return .done("Opened \(FileManager.default.displayName(atPath: url.path))")
+        }
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
         if let match = AppName.match(name, in: running.compactMap(\.localizedName)), let app = running.first(where: { $0.localizedName == match }) {
             app.unhide()

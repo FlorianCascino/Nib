@@ -29,6 +29,7 @@ final class MurmurModule: AssistantModule {
     @ObservationIgnored private var events: EventBus?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var wasActive = false
+    @ObservationIgnored private var subscription: EventSubscription?
 
     init() {
         showInNib = UserDefaults.standard.object(forKey: Self.hostKey) as? Bool ?? true
@@ -67,11 +68,33 @@ final class MurmurModule: AssistantModule {
                 }
             })
         }
+        subscription = context.events.subscribe { [weak self] event in
+            if case .asked(let request, let reply) = event { self?.answer(request, reply) }
+        }
         sendHosting()
         send("ping")
     }
 
+    /// Asked by voice.
+    private func answer(_ request: NibRequest, _ reply: NibReply) {
+        switch request {
+        case .record, .stopRecording:
+            guard isInstalled else { return reply.answer("Murmur isn't on this Mac", isGood: false) }
+            guard isRunning, speaksToNib else {
+                launch()
+                return reply.answer("Murmur is starting. Ask again in a moment.", isGood: false)
+            }
+            let wants = request == .record
+            guard state.isRecording != wants else { return reply.answer(wants ? "Murmur is recording already" : "Murmur isn't recording", isGood: false) }
+            send(wants ? "start" : "stop")
+            reply.answer(wants ? "Murmur is recording" : "Recording stopped")
+        default: break
+        }
+    }
+
     func stop() {
+        subscription?.cancel()
+        subscription = nil
         let distributed = DistributedNotificationCenter.default()
         for observer in observers {
             distributed.removeObserver(observer)
