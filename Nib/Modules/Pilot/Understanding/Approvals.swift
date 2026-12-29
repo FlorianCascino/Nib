@@ -74,7 +74,7 @@ nonisolated enum Risk {
         case go
         /// Named exactly, but hard to undo: a few seconds to stop it.
         case countdown
-        /// Nib had to guess: point at it and wait for a yes.
+        /// Nib had to guess, or it pays, orders or signs: point at it and wait for a yes.
         case ask
     }
 
@@ -85,13 +85,31 @@ nonisolated enum Risk {
         "production", "productie", "discard", "overwrite", "overschrijven", "revoke", "unsubscribe", "shutdown", "restart",
     ]
 
+    /// What costs money or binds you. No setting and no order given beforehand replaces a yes.
+    private static let binding: Set<String> = [
+        "pay", "payment", "betaal", "betalen", "betaling", "buy", "koop", "kopen", "purchase", "checkout", "afrekenen", "order", "bestel", "bestellen", "bestelling", "subscribe",
+        "abonneer", "transfer", "overboeken", "overmaken", "sign", "onderteken", "ondertekenen",
+    ]
+
     /// The first hard-to-undo word in a text.
     static func word(in text: String, except terms: [String] = []) -> String? {
-        SpokenText.words(text).first { word in words.contains(word) && !Topic.mentions(terms, in: word) }
+        SpokenText.words(text).first { word in words.contains(word) && (binding.contains(word) || !Topic.mentions(terms, in: word)) }
     }
 
-    /// `score` as the matcher gave it; `askFirst` is the setting "Pause before sending, deleting or paying".
+    /// Whether a button pays, orders or signs. A long label is something to read, and
+    /// "Sign in" signs nothing.
+    static func binds(_ label: String) -> Bool {
+        let words = SpokenText.words(label)
+        guard words.count <= 8 else { return false }
+        return words.indices.contains { index in
+            let next = index + 1 < words.count ? words[index + 1] : ""
+            return binding.contains(words[index]) && !(words[index] == "sign" && ["in", "up", "out", "off"].contains(next))
+        }
+    }
+
+    /// `score` as the matcher gave it; `askFirst` is the setting "Count down before sending, deleting or merging".
     static func care(label: String, score: Double, askFirst: Bool) -> Care {
+        if binds(label) { return .ask }
         let risky = word(in: label) != nil
         if score < 0.85 { return .ask }
         if risky, score < 0.9 { return .ask }
