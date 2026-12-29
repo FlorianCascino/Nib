@@ -236,3 +236,20 @@ struct PilotWritingKeyTests {
         #expect(HoldKeyMachine.delay(for: .leftOption) > HoldKeyMachine.delay(for: .rightOption))
     }
 }
+
+struct PilotPromptTests {
+    @Test func whatTheModelIsAsked() {
+        let link = "https://example.com/a"
+        #expect(PromptRequest.order("Schrijf een prompt voor een presentatie en plak de link erin", link: link) == "Schrijf een prompt voor een presentatie\nThe link: \(link)\nWrite that link out in the text, exactly like that.")
+        #expect(PromptRequest.order("Schrijf een prompt", link: nil) == "Schrijf een prompt")
+        #expect(PromptRequest.guidance(for: "Schrijf een prompt voor Claude")?.contains("voorbeeld.nl") == true)
+        #expect(PromptRequest.guidance(for: "Write a prompt for a review")?.contains("example.org") == true)
+        #expect(PromptRequest.guidance(for: "Schrijf een vriendelijke afwijzing") == nil)
+    }
+
+    @Test func noTalkAroundIt() {
+        #expect(PromptRequest.withoutPreamble("Hier is een prompt voor een presentatie:\n\nMaak een presentatie.") == "Maak een presentatie.")
+        #expect(PromptRequest.withoutPreamble("Hier is de link: https://example.com") == "Hier is de link: https://example.com")
+        #expect(PromptRequest.withoutPreamble("Maak een presentatie.") == "Maak een presentatie.")
+    }
+}

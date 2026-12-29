@@ -202,12 +202,11 @@ extension PilotRunner {
             return .failed(Self.nothingSelected)
         }
 
-        var order = request
-        if let link { order += "\nThe copied link is \(link)\nPut that link in the text, exactly like that." }
+        var order = PromptRequest.order(request, link: link)
         if selected != nil, let copied { order += "\nThe copied text that the request is about:\n<text>\n\(copied)\n</text>" }
         onProgress?("Writing on this Mac…", .busy)
         do {
-            var result = try await reasoner.write(order, text: selected ?? copied, with: settings.thinker)
+            var result = PromptRequest.withoutPreamble(try await reasoner.write(order, text: selected ?? copied, with: settings.thinker, guidance: PromptRequest.guidance(for: request)))
             guard !isStopped else {
                 giveBack()
                 return .failed("Stopped")
@@ -456,7 +455,7 @@ extension PilotRunner {
         if let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], let file = files.first {
             return NSWorkspace.shared.open(file) ? .done(say("Geopend: \(file.lastPathComponent)", "Opened \(file.lastPathComponent)")) : .failed(file.lastPathComponent)
         }
-        guard let link = board.string(forType: .string).flatMap(CopiedText.link) ?? hiddenLink(), let url = URL(string: link.contains("://") || link.hasPrefix("mailto:") ? link : "https://" + link) else {
+        guard let link = board.string(forType: .string).flatMap({ CopiedText.link(in: $0) }) ?? hiddenLink(), let url = URL(string: link.contains("://") || link.hasPrefix("mailto:") ? link : "https://" + link) else {
             return .failed(say("Er staat geen link op je klembord", "There is no link on the clipboard"))
         }
         // A web page is only looked at. Another kind of link can make an app do something.
