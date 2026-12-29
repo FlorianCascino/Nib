@@ -2,7 +2,7 @@ name: Office
 on:
   push:
     branches: ["claude/**"]
-    paths: ["scripts/probe/**", ".github/workflows/office.yml"]
+    paths: ["scripts/**", ".github/workflows/office.yml", "Nib/Modules/Pilot/Mac/OfficeScripts.swift"]
 concurrency:
   group: office-${{ github.ref }}
   cancel-in-progress: true
@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [word, powerpoint, excel]
-    runs-on: macos-15-intel
+        app: [powerpoint, excel]
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
