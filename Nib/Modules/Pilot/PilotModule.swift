@@ -25,7 +25,7 @@ final class PilotModule: AssistantModule {
     let store: PilotStore
 
     @ObservationIgnored private var context: ModuleContext?
-    @ObservationIgnored private var runner: PilotRunner?
+    @ObservationIgnored private(set) var runner: PilotRunner?
     @ObservationIgnored private var tasks: PilotTasks?
     /// A model is being made ready for the sentence that is being said.
     @ObservationIgnored private var hasWarmed = false

@@ -59,6 +59,9 @@ nonisolated enum FigmaPlugin {
     const isBoard = figma.editorType === 'figjam';
     /** The things Nib was told about last, by their number. */
     let known = [];
+    /** What was selected when the work began, and what was made since. What Nib makes gets
+        selected too, and that isn't what the work is about. */
+    let scope = null, fresh = [];
     /** Where the things of one piece of work go. */
     let work = null;
 
@@ -69,10 +72,13 @@ nonisolated enum FigmaPlugin {
           reply.page = await read();
         } else if (message.kind === 'begin') {
           work = null;
+          scope = figma.currentPage.selection.slice();
+          fresh = [];
           reply.results = [];
         } else if (message.kind === 'end') {
           // All of it together is one step to take back.
           figma.commitUndo();
+          scope = null;
         } else {
           reply.results = [];
           const made = [];
@@ -83,6 +89,7 @@ nonisolated enum FigmaPlugin {
               reply.results.push({ ok: false, text: String((error && error.message) || error) });
             }
           }
+          for (const node of made) fresh.push(node);
           const shown = made.filter(function (node) { return !node.removed; });
           if (shown.length) {
             const tops = shown.filter(function (node) { return node.parent === figma.currentPage; });
@@ -106,7 +113,7 @@ nonisolated enum FigmaPlugin {
       return node.name;
     }
     function kindOf(node) {
-      if (node.type === 'STICKY') return 'sticky';
+      if (node.type === 'STICKY' || whole(node) !== node) return 'sticky';
       if (node.type === 'SHAPE_WITH_TEXT') return 'shape';
       if (node.type === 'CONNECTOR') return 'arrow';
       return 'text';
@@ -114,13 +121,16 @@ nonisolated enum FigmaPlugin {
     function groupOf(node) {
       let up = node.parent;
       while (up && up.type !== 'PAGE' && up.type !== 'DOCUMENT') {
-        if (up.type === 'SECTION' || (up.type === 'FRAME' && up.parent && (up.parent.type === 'PAGE' || up.parent.type === 'SECTION'))) return up.name;
+        if (up.type === 'SECTION' || (up.type === 'FRAME' && up.name !== 'Sticky' && up.parent && (up.parent.type === 'PAGE' || up.parent.type === 'SECTION'))) return up.name;
         up = up.parent;
       }
       return '';
     }
-    function colourOf(node) {
-      if (node.type !== 'STICKY') return '';
+    /** In a design file a sticky is a card with a text on it: the card is what moves. */
+    function whole(node) { return node.type === 'TEXT' && node.parent && node.parent.type === 'FRAME' && node.parent.name === 'Sticky' ? node.parent : node; }
+    function colourOf(one) {
+      const node = whole(one);
+      if (node.type !== 'STICKY' && node.name !== 'Sticky') return '';
       const paint = node.fills !== figma.mixed && node.fills[0];
       if (!paint || paint.type !== 'SOLID') return '';
       let best = '', least = 0.12;
@@ -144,7 +154,7 @@ nonisolated enum FigmaPlugin {
       return found;
     }
     async function read() {
-      const chosen = figma.currentPage.selection;
+      const chosen = scope && scope.length ? scope.concat(fresh).filter(function (node) { return !node.removed; }) : scope ? [] : figma.currentPage.selection;
       const nodes = collect(chosen.length ? chosen : figma.currentPage.children).slice(0, 400);
       known = nodes;
       return {
@@ -354,12 +364,12 @@ nonisolated enum FigmaPlugin {
           return 'Text changed';
         }
         case 'colour': {
-          const name = (place.match(/[a-z]+$/) || ['yellow'])[0], nodes = chosen(place).filter(function (node) { return 'fills' in node && node.type !== 'TEXT'; });
+          const name = (place.match(/[a-z]+$/) || ['yellow'])[0], nodes = chosen(place).map(whole).filter(function (node) { return 'fills' in node && node.type !== 'TEXT'; });
           for (const node of nodes) node.fills = solid(name);
           return nodes.length + ' coloured';
         }
         case 'group': {
-          const nodes = chosen(place).map(function (node) { return node.type === 'TEXT' && node.parent.type === 'FRAME' && node.parent.name === 'Sticky' ? node.parent : node; }).filter(function (node) { return node.type !== 'CONNECTOR' && node.type !== 'SECTION'; });
+          const nodes = chosen(place).map(whole).filter(function (node) { return node.type !== 'CONNECTOR' && node.type !== 'SECTION'; });
           const section = newSection(texts[0]), wide = columns(nodes.length);
           const width = Math.max.apply(null, nodes.map(function (node) { return node.width; })), height = Math.max.apply(null, nodes.map(function (node) { return node.height; }));
           nodes.forEach(function (node, index) {
@@ -384,7 +394,7 @@ nonisolated enum FigmaPlugin {
           return nodes.length + ' arranged';
         }
         case 'delete': {
-          const nodes = chosen(place);
+          const nodes = chosen(place).map(whole);
           for (const node of nodes) node.remove();
           return nodes.length + ' deleted';
         }
@@ -397,6 +407,7 @@ nonisolated enum FigmaPlugin {
           if (!count) throw new Error('“' + texts[0] + '” isn’t on this page');
           return 'Changed in ' + count + (count === 1 ? ' place' : ' places');
         }
+        case 'count': return String(collect(figma.currentPage.selection.length ? figma.currentPage.selection : figma.currentPage.children).filter(function (node) { return kindOf(node) === 'sticky'; }).length);
         default: throw new Error('Nib can’t do “' + order.verb + '” in Figma');
       }
     }
@@ -420,7 +431,9 @@ nonisolated enum FigmaPlugin {
         section.resizeWithoutConstraints(width, height);
         section.x = spot.x; section.y = spot.y;
         let y = 40;
-        for (const part of parts) {
+        // Tabs are at the bottom, whatever comes after them.
+        const isTabs = function (part) { return split(part)[0] === 'tabs'; };
+        for (const part of parts.filter(function (part) { return !isTabs(part); }).concat(parts.filter(isTabs))) {
           const [kind, text] = split(part), tall = { heading: 60, text: 60, field: 56, button: 56, image: 180, list: 160, tabs: 64 }[kind];
           const box = figma.createShapeWithText();
           box.shapeType = kind === 'button' ? 'ROUNDED_RECTANGLE' : 'SQUARE';

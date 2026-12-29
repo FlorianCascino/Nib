@@ -255,6 +255,7 @@ extension PilotRunner {
         let count = board.changeCount
         func giveBack() { if board.changeCount != count { context.paste.putBack(kept, ifStill: board.changeCount) } }
 
+        if WorkRoute.isPromptFrom(request, front: WorkApp(bundleID: app?.bundleIdentifier)) { return await promptFromDocument(request) }
         let (link, copied) = copiedPart(for: ClipboardMention(request))
         let target = WritingTarget(request)
         var selected = target.comesAfter ? nil : ScreenReader.selectedText()
@@ -295,7 +296,7 @@ extension PilotRunner {
         var order = PromptRequest.order(request, link: link)
         if selected != nil, let copied { order += "\nThe copied text that the request is about:\n<text>\n\(copied)\n</text>" }
         if target.comesAfter { order = WritingTarget.addingOrder(order, after: before) }
-        let guidance = [target.comesAfter ? nil : PromptRequest.guidance(for: request), style(), target.guidance(for: request)].compactMap(\.self)
+        let guidance = [target.comesAfter ? nil : PromptRequest.guidance(for: request, isForMake: app?.bundleIdentifier == WorkApp.figma.bundleID), style(), target.guidance(for: request)].compactMap(\.self)
         onProgress?("Writing on this Mac…", .busy)
         do {
             var result = PromptRequest.withoutPreamble(try await reasoner.write(order, text: selected ?? copied, with: settings.thinker, guidance: guidance.joined(separator: "\n")))
@@ -317,6 +318,25 @@ extension PilotRunner {
             giveBack()
             return .failed(error.localizedDescription)
         }
+    }
+
+    /// "Maak van deze stickies een prompt voor Figma Make": reads the board or the document,
+    /// and leaves the prompt on the clipboard, because it belongs somewhere else.
+    private func promptFromDocument(_ request: String) async -> Outcome {
+        guard let app = WorkApp(bundleID: frontApp()?.bundleIdentifier) else { return .failed(say("Nib ziet geen document", "Nib sees no document")) }
+        onProgress?(say("Lezen wat er staat…", "Reading what is there…"), .busy)
+        do {
+            let hands = try await places.hands(app, isNew: false, paste: context.paste) { _ in false }
+            let page = try await hands.read()
+            guard !page.isEmpty else { return .failed(say("Er staat nog niets om een prompt van te maken", "There is nothing yet to make a prompt of")) }
+            guard !isStopped else { return .failed("Stopped") }
+            onProgress?("Writing on this Mac…", .busy)
+            let guidance = [PromptRequest.guidance(for: request, isForMake: app == .figma), style()].compactMap(\.self).joined(separator: "\n")
+            let result = PromptRequest.withoutPreamble(try await reasoner.write(request, text: page.text(limit: 12_000), with: settings.thinker, guidance: guidance))
+            guard !isStopped else { return .failed("Stopped") }
+            context.paste.write(.text(result), plainText: true)
+            return .done(say("De prompt staat op je klembord. Klik in het tekstvak waar hij heen moet en zeg “plak”", "The prompt is on the clipboard. Click in the field where it belongs and say “paste”"))
+        } catch { return .failed(error.localizedDescription) }
     }
 
     /// Pastes a text of Nib's own making and puts the clipboard back as it was.

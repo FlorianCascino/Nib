@@ -9,14 +9,35 @@ nonisolated enum PromptRequest {
     }
 
     /// Extra instructions for the model that writes it; nil when it isn't a prompt.
-    static func guidance(for request: String) -> String? {
+    /// - Parameter isForMake: it goes to Figma Make, which builds what the prompt describes.
+    static func guidance(for request: String, isForMake: Bool = false) -> String? {
         guard asks(request) else { return nil }
+        if isForMake || isAboutMake(request) { return make(isDutch: SpokenLanguage.isDutch(request)) }
         return """
         The person wants a prompt: the instruction they will send to an AI assistant. Give that instruction itself, spoken to the assistant, in the language of the request: what to do, with what, and in what form the result should come. \
         Two to six sentences, or a short list when there is much to say. Add no features, facts, names or wishes of your own: when something matters and wasn't said, let the assistant ask about it first. \
         Don't carry out the instruction, and don't write "prompt" in it.
 
         """ + (SpokenLanguage.isDutch(request) ? dutch : english)
+    }
+
+    /// "Schrijf een prompt voor Figma Make …", "… voor een prototype van …"
+    static func isAboutMake(_ request: String) -> Bool {
+        let plain = " " + SpokenText.normalize(request) + " "
+        return [" figma make ", " in make ", " voor make ", " for make ", " prototype ", " prototypes ", " klikbaar ", " klikbare ", " clickable "].contains { plain.contains($0) }
+    }
+
+    /// Figma's own advice: task, context, elements, behaviour, constraints. A change to
+    /// something that is there already needs only the change.
+    private static func make(isDutch: Bool) -> String {
+        """
+        The person wants a prompt for Figma Make, an AI that builds a working prototype of an app or website from a description. Give that prompt itself, in the language of the request. \
+        When it is about something new, write these five parts, each one to four short sentences or points, with these words in front: \(isDutch ? "Doel, Context, Onderdelen, Gedrag, Grenzen" : "Goal, Context, Elements, Behaviour, Limits"). \
+        The goal is what has to be built. Context is who uses it and why. Elements are the screens and what is on each of them. Behaviour is what happens when someone clicks, fills in or makes a mistake. Limits are the platform, the style and what must not be in it. \
+        Work out what the request and the material ask for, and use their words, names and figures. Leave a part out when you would have to make it up. No colours, brands or features that nobody asked for. \
+        When it is about changing something that exists already, write only the change in one to three sentences, and end with what has to stay as it is. \
+        Don't build it yourself, no code, no introduction.
+        """
     }
 
     private static let dutch = """

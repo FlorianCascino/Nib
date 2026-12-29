@@ -13,6 +13,8 @@ nonisolated enum WorkRoute: Equatable, Sendable {
     ///   - general: what the ordinary rules make of it.
     static func find(_ sentence: String, front: WorkApp?, isTyping: Bool = false, general: [PilotCommand]?) -> WorkRoute? {
         let text = WorkPhrase.trimmed(sentence)
+        // A prompt is a text for an AI, wherever it is written.
+        if PromptRequest.asks(text) { return nil }
         if let (app, rest) = WorkApp.opened(in: text) ?? WorkApp.named(in: text) {
             if let orders = WorkPhrase.parse(rest, in: app) { return .orders(app, orders) }
             // "Open Word en plak de link" is known already.
@@ -77,6 +79,29 @@ nonisolated enum WorkRoute: Equatable, Sendable {
         if front != .figma, !set.isDisjoint(with: ["stickies", "sticky", "geeltjes", "figjam"]) { return .figma }
         if front != .excel, first != "werk", !set.isDisjoint(with: ["spreadsheet", "werkblad", "rekenblad", "worksheet"]), isNew { return .excel }
         return nil
+    }
+
+    /// "Maak van deze stickies een prompt voor Figma Make": the prompt is about what is in
+    /// the document or on the board.
+    static func isPromptFrom(_ request: String, front: WorkApp?) -> Bool {
+        guard front != nil, PromptRequest.asks(request) else { return false }
+        let words = Set(SpokenText.words(request))
+        return !words.isDisjoint(with: ["stickies", "sticky", "geeltjes", "bord", "board", "brainstorm", "flow", "schets", "sketch", "document", "voorstel", "presentatie", "presentation", "slides", "slide", "sheet", "tabel", "table", "ideeen", "ideeën", "ideas"]) && !words.isDisjoint(with: ["deze", "dit", "die", "het", "this", "these", "the", "mijn", "my", "selectie", "geselecteerde", "selected"])
+    }
+
+    /// What to try in the app in front.
+    static func phrases(for app: WorkApp?, dutch: Bool) -> [String]? {
+        switch app {
+        case nil: nil
+        case .word: dutch ? ["Zet opmerkingen waar het onduidelijk is", "Schrijf een samenvatting bovenaan", "Maak hier een kop 2 van", "Vervang overal klant door opdrachtgever", "Zet er een inhoudsopgave in", "Hoeveel woorden heeft dit document?", "Maak hier een presentatie van"]
+            : ["Put comments where it is unclear", "Write a summary at the top", "Make this a heading 2", "Replace client with customer everywhere", "Add a table of contents", "How many words are in this document?", "Turn this into a presentation"]
+        case .powerpoint: dutch ? ["Maak vijf slides over ons nieuwe voorstel", "Nieuwe slide met de titel Planning", "Maak de titel van deze slide korter", "Verplaats deze slide naar het einde", "Schrijf bij elke slide sprekersnotities", "Vertaal deze slide naar het Engels", "Lijn deze links uit"]
+            : ["Make five slides about our new proposal", "New slide titled Planning", "Make the title of this slide shorter", "Move this slide to the end", "Write speaker notes for every slide", "Translate this slide into Dutch", "Align these left"]
+        case .excel: dutch ? ["Voeg een kolom toe met de winst", "Sorteer op omzet, hoogste eerst", "Tel deze kolom op", "Welke maand had de hoogste omzet?", "Maak een grafiek van de omzet per maand", "Kleur alles onder de 1000 rood", "Zet 250 in B4"]
+            : ["Add a column with the profit", "Sort by revenue, highest first", "Sum this column", "Which month had the highest revenue?", "Make a chart of revenue per month", "Colour everything below 1000 red", "Put 250 in B4"]
+        case .figma: dutch ? ["Bedenk tien ideeën voor een betere lunch", "Drie stickies: prijs, tijd en kwaliteit", "Groepeer deze stickies op thema", "Zet wat ik gekopieerd heb op stickies", "Maak een flow van het bestelproces", "Schets een inlogscherm", "Maak van deze stickies een prompt voor Figma Make"]
+            : ["Think of ten ideas for a better lunch", "Three stickies: price, time and quality", "Group these stickies by theme", "Put what I copied on stickies", "Make a flow of the order process", "Sketch a login screen", "Turn these stickies into a prompt for Figma Make"]
+        }
     }
 
     /// The text of a window or web page, without its buttons, for a task about it.

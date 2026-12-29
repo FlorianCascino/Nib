@@ -387,4 +387,33 @@ struct PilotWorkRouteTests {
 
     @Test(arguments: ["Schrijf een prompt voor een inlogscherm", "Plak de link die ik gekopieerd heb", "Maak mijn prompt duidelijker", "Verstuur het", "Typ hallo"])
     func inFigmaMakeYouJustWrite(_ sentence: String) { #expect(route(sentence, .figma, isTyping: true) == nil) }
+
+    @Test(arguments: [("Maak van deze stickies een prompt voor Figma Make", WorkApp.figma, true), ("Schrijf een prompt voor Figma Make op basis van dit document", .word, true), ("Turn these stickies into a prompt for Figma Make", .figma, true), ("Zet deze stickies om in een prompt", .figma, true), ("Schrijf een prompt voor een inlogscherm", .figma, false)])
+    func promptsFromWhatIsThere(_ sentence: String, _ front: WorkApp, _ isAboutIt: Bool) {
+        #expect(WorkRoute.isPromptFrom(sentence, front: front) == isAboutIt)
+        var parser = CommandParser()
+        parser.front = front
+        #expect(PilotRoute(sentence, parser: parser) == .commands([.write(sentence)]))
+    }
+
+    /// What the panel suggests has to work: by the rules, in the document, or as a prompt.
+    @Test(arguments: WorkApp.allCases, [true, false])
+    func suggestionsWork(_ app: WorkApp, _ isDutch: Bool) {
+        var parser = CommandParser()
+        parser.front = app
+        for phrase in WorkRoute.phrases(for: app, dutch: isDutch) ?? [] {
+            switch PilotRoute(phrase, parser: parser) {
+            case .commands(let commands): #expect(commands.contains { if case .work = $0 { true } else if case .write = $0 { PromptRequest.asks(phrase) } else { false } }, "\(phrase) → \(commands)")
+            case .task(let request): #expect(request.work != nil, "\(phrase)")
+            default: Issue.record("\(phrase)")
+            }
+        }
+    }
+
+    @Test func promptsForFigmaMake() {
+        #expect(PromptRequest.guidance(for: "Schrijf een prompt voor Figma Make voor een inlogscherm")?.contains("Doel, Context") == true)
+        #expect(PromptRequest.guidance(for: "write a prompt for a clickable booking app")?.contains("Goal, Context") == true)
+        #expect(PromptRequest.guidance(for: "Schrijf een prompt om deze link te vertalen")?.contains("Figma") == false)
+        #expect(PromptRequest.guidance(for: "Schrijf een prompt om de knop groter te maken", isForMake: true)?.contains("Doel, Context") == true)
+    }
 }

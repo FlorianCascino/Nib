@@ -154,7 +154,7 @@ private struct PilotNowPage: View {
             keyRow(module.settings.commandKey, "Tap twice: hands-free")
             if let shortcut = KeyboardShortcuts.getShortcut(for: .pilotQuickAsk) { keyRow(String(describing: shortcut), "Type it, from any app") }
             Text("For example").font(.caption).foregroundStyle(.white.opacity(0.55)).padding(.top, 5)
-            ForEach(Self.phrases(dutch: module.settings.speaksDutch), id: \.self) { phrase in
+            ForEach(WorkRoute.phrases(for: WorkApp(bundleID: module.runner?.frontApp()?.bundleIdentifier), dutch: module.settings.speaksDutch) ?? Self.phrases(dutch: module.settings.speaksDutch), id: \.self) { phrase in
                 Button { draft = phrase } label: {
                     Text("“\(phrase)”").font(.system(size: 12)).foregroundStyle(.white.opacity(0.85)).lineLimit(1).minimumScaleFactor(0.8).contentShape(Rectangle())
                 }
@@ -742,6 +742,8 @@ struct PilotSettingsView: View {
                 Toggle("Nib flies along over the screen", isOn: $settings.showsCompanion)
                 Toggle("Read answers aloud", isOn: $settings.speaks)
             }
+
+            PilotWorkSection(module: module)
 
             Section("Models on this Mac") {
                 Picker("Tasks, questions and writing", selection: thinker) {

@@ -711,6 +711,24 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 
 **Left out on purpose.** Cloud models; a picture with every step; always listening for "Hé Nib"; guessing ahead with a second model (was slower where others measured it on an M1 Max; first see what T78 shows).
 
+### Milestone U: Pilot in documents (0.15.0)
+
+Florian, 29 Dec 2026: "Ik wil dat je de ondersteuning bouwt om Pilot in programma's als PowerPoint, Word en Excel te gebruiken. Ook in Figma wil ik volop gebruik willen kunnen maken van Pilot. Voor het brainstormen, plaatsen van stickies, uitwerken van prototypes in Figma Make." Pressing buttons one by one is slow there and goes wrong easily, so in these apps Pilot works in the document itself. Same hard limits: only models on this Mac, keys unchanged, nothing saved or sent unasked.
+
+**T94. Orders for a document** (`Work/WorkApp`). One small language for all four: `cell B4 "=SUM(B1:B3)"`, `slide end "Title" "point"`, `comment 12 "text"`, `sticky yellow "idea"`. Rules write it, a model writes it (held to it by a grammar), and each app has hands that carry it out. A text from a model is always an argument, never part of a script.
+
+**T95. At once, without a model** (`WorkPhrase`, `ExcelPhrase`, `FigmaPhrase`, `WorkRoute`). "Nieuwe slide met de titel Planning", "verplaats slide 3 naar het einde", "maak hier een kop 2 van", "zet 1.250,50 in B4", "tel deze kolom op", "sorteer op omzet, hoogste eerst", "drie stickies: prijs, tijd en geld", "zet wat ik gekopieerd heb op stickies". "Open PowerPoint en …" and "… in Excel" go to that app from anywhere.
+
+**T96. With a model** (`WorkDesk`, `WorkPrompt`). The model gets the document as a numbered list and writes orders; each is carried out as soon as its line is there. Numbers stay right while things are added and taken away. Something is only taken away when the sentence says so, else Nib asks. In Excel the model never calculates: it writes a formula, or asks Excel for the outcome. "Maak hier een presentatie van" takes along the selection, the Word document or the web page you were looking at. What needs a menu or another app goes the ordinary way (`hands`). Needs a model in the Llama app; Apple's built-in one is too small.
+
+**T97. Word, PowerPoint and Excel** (`OfficeScripts`, `OfficeHands`). Through the AppleScript commands of the apps themselves, run outside Nib with a time limit. macOS asks once for each app. "Maak ongedaan" right after takes back all of it; Excel forgets what other programs did, so there Nib remembers the cells of the sheet itself (contents, not the formatting). `scripts/office-check.sh` tries every order in the real apps, in an empty document that is never saved.
+
+**T98. Figma and FigJam** (`FigmaPlugin`, `FigmaBridge`). A small plugin of Nib's own, imported into Figma once (Settings → Pilot). It speaks only with Nib, over a socket on 127.0.0.1:47821 that is open from your first sentence for Figma until Figma closes, and only with the token Nib wrote into it. Stickies, sections, grouping by theme, flows with arrows, tables, simple sketches of screens. One ⌘Z takes back a whole request.
+
+**T99. Figma Make** (`PromptRequest`). Make has no way in for other programs, but its chat box is a text field like any other: everything of T92 and T93 works there, and a prompt for it follows Figma's own five parts (goal, context, elements, behaviour, limits). "Maak van deze stickies een prompt voor Figma Make" reads the board and puts the prompt on the clipboard.
+
+**Not in this version.** Animations, templates, pictures, page margins, pivot tables and components are still done through menus, so by an ordinary task. Google's and Apple's own office apps too.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?

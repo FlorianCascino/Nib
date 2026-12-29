@@ -13,7 +13,8 @@ final class FigmaBridge {
 
     /// Everything of the plugin, for the person to import once.
     static let folder = URL.applicationSupportDirectory.appending(path: "Nib/Figma plugin", directoryHint: .isDirectory)
-    static var manifest: URL { folder.appending(path: "manifest.json") }
+    private let folder: URL
+    private let port: UInt16
 
     private var listener: NWListener?
     private var plugin: NWConnection?
@@ -24,6 +25,11 @@ final class FigmaBridge {
 
     var isConnected: Bool { plugin != nil }
 
+    init(folder: URL = FigmaBridge.folder, port: UInt16 = FigmaPlugin.port) {
+        self.folder = folder
+        self.port = port
+    }
+
     // MARK: The files
 
     /// Writes the plugin, or brings it up to date. The token stays the same, so Figma needs
@@ -31,8 +37,8 @@ final class FigmaBridge {
     @discardableResult
     func install() throws -> URL {
         let manager = FileManager.default
-        try manager.createDirectory(at: Self.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let secret = Self.folder.appending(path: ".token")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let secret = folder.appending(path: ".token")
         if let known = try? String(contentsOf: secret, encoding: .utf8), known.count >= 32 {
             token = known
         } else {
@@ -41,11 +47,11 @@ final class FigmaBridge {
             try token.write(to: secret, atomically: true, encoding: .utf8)
         }
         for (name, text) in [("manifest.json", FigmaPlugin.manifest), ("code.js", FigmaPlugin.code), ("ui.html", FigmaPlugin.ui(token: token))] {
-            let file = Self.folder.appending(path: name)
+            let file = folder.appending(path: name)
             if (try? String(contentsOf: file, encoding: .utf8)) != text { try text.write(to: file, atomically: true, encoding: .utf8) }
         }
-        for name in [".token", "ui.html"] { try? manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.folder.appending(path: name).path) }
-        return Self.manifest
+        for name in [".token", "ui.html"] { try? manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: folder.appending(path: name).path) }
+        return folder.appending(path: "manifest.json")
     }
 
     // MARK: Listening
@@ -65,7 +71,7 @@ final class FigmaBridge {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         parameters.defaultProtocolStack.applicationProtocols.insert(socket, at: 0)
-        guard let port = NWEndpoint.Port(rawValue: FigmaPlugin.port) else { return }
+        guard let port = NWEndpoint.Port(rawValue: port) else { return }
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
         let listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [weak self] connection in

@@ -23,6 +23,11 @@ nonisolated enum PilotRoute: Equatable, Sendable {
         // Showing and rehearsing are for tasks: a rule would just do it.
         let request = TaskRequest(sentence: text, mode: mode)
         if mode == .act, request.mode == .act, !request.isInBackground {
+            // "Zet deze stickies om in een prompt": a text about what is there.
+            if WorkRoute.isPromptFrom(text, front: parser.front) {
+                self = .commands([.write(text)])
+                return
+            }
             let commands = parser.parse(text)
             switch WorkRoute.find(text, front: parser.front, isTyping: parser.isTyping, general: commands) {
             case .orders(let app, let orders)?:

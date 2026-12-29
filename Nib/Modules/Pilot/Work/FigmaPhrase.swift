@@ -7,6 +7,7 @@ nonisolated enum FigmaPhrase {
         let isSticky = said.has(stickies)
         let points = said.has("deze", "die", "dit", "ze", "selectie", "these", "this", "them", "those", "selection", "geselecteerde", "selected")
 
+        if isSticky, ["hoeveel", "how"].contains(said.first), words.count <= 7 { return [WorkOrder(.count, "stickies")] }
         if said.has(WorkPhrase.removing), !said.has(WorkPhrase.thinking), points || isSticky, words.count <= 6 { return [WorkOrder(.delete, "selection")] }
         if points, words.count <= 7, ["maak", "kleur", "make", "color", "colour", "geef", "zet"].contains(said.first), let tint = words.lazy.compactMap({ tints[$0] }).first { return [WorkOrder(.colour, "selection \(tint)")] }
 
