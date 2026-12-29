@@ -628,6 +628,9 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 **T72. Paying waits for a yes, also when you name the button (0.13.1).** "Klik op betalen" is a direct command and only counted down, while Settings promises a yes. Now a button or menu item that pays, orders, transfers or signs always asks (`Risk.binds`), whatever the setting, and a standing order never answers a question about paying. "Sign in" and long texts don't count.
 *Accept:* `RiskTests.payingWaitsForAYes`, `leavesPayingToYou`.
 
+**T73. Quieter alerts (0.13.2).** Coming by Nib is enough: alerts that were waiting when the scene or panel opened are removed when it closes, with their dot and macOS notification (replaces "dot until seen" in T25). One that arrives during the visit stays, unless the Alerts section is open. Web apps (replaces the working and done rules of T32): no blue dot; one "<app> is done" at the end of the whole run. A stop button on the page means the run goes on; 15 s of silence after it has gone ends it, or 90 s on a page without one. A run survives another tab in front, long pages are read from the end, and a window in front counts as looked at only if you touched the Mac in the last minute.
+*Accept:* `AlertActionTests.comingByClearsWhatWasWaiting`, `WebAppWatcherTests`. Not checked on the real Solaria page.
+
 **Left out on purpose.** Models in the cloud and their keys; other systems than macOS; letting other programs drive Pilot (a way in for anything running on the Mac); drawing on the screen.
 
 ## 7. Open questions for Florian

@@ -140,8 +140,73 @@ import Testing
         #expect(tracker.observe(4, at: start + 9) == .started)
         #expect(tracker.observe(5, at: start + 12) == nil)
         #expect(tracker.observe(5, at: start + 15) == nil)
-        #expect(tracker.observe(5, at: start + 21) == .finished(seconds: 9))
+        #expect(tracker.observe(5, at: start + 21) == nil)
+        #expect(poll(&tracker, 5, from: start + 24, until: start + 120) == [.finished(seconds: 9)])
         #expect(!tracker.isWorking)
+    }
+
+    /// The same page every 3 seconds, as Nib reads it.
+    private func poll(_ tracker: inout ActivityTracker, _ page: Int, stop: Bool = false,
+                      from: Date, until: Date) -> [ActivityTracker.Event] {
+        stride(from: from.timeIntervalSince1970, through: until.timeIntervalSince1970, by: 3).compactMap {
+            tracker.observe(page, showsStop: stop, at: Date(timeIntervalSince1970: $0))
+        }
+    }
+
+    private let start = Date(timeIntervalSince1970: 0)
+
+    @Test func stepsOfOneRunGiveOneFinish() {
+        var tracker = ActivityTracker()
+        var events: [ActivityTracker.Event] = []
+        events += poll(&tracker, 1, from: start, until: start + 6)
+        // Three steps, each silent for a minute while the stop button stays.
+        events += poll(&tracker, 2, stop: true, from: start + 9, until: start + 69)
+        events += poll(&tracker, 3, stop: true, from: start + 72, until: start + 300)
+        // The button blinks away between two steps.
+        events += poll(&tracker, 3, from: start + 303, until: start + 309)
+        events += poll(&tracker, 4, stop: true, from: start + 312, until: start + 360)
+        #expect(events == [.started])
+        // The last step brings its text in one go.
+        #expect(poll(&tracker, 5, from: start + 363, until: start + 390) == [.finished(seconds: 354)])
+    }
+
+    @Test func pausesWithoutAStopButtonAreNotTheEnd() {
+        var tracker = ActivityTracker()
+        for page in 1...4 { _ = tracker.observe(page, at: start + Double(page) * 3) }
+        #expect(tracker.isWorking)
+        #expect(poll(&tracker, 4, from: start + 15, until: start + 72).isEmpty)
+        #expect(poll(&tracker, 5, from: start + 75, until: start + 150).isEmpty)
+        #expect(poll(&tracker, 5, from: start + 153, until: start + 180).count == 1)
+    }
+
+    @Test func aStopButtonThatIsAlwaysThereSaysNothing() {
+        var tracker = ActivityTracker()
+        #expect(poll(&tracker, 1, stop: true, from: start, until: start + 300).isEmpty)
+        #expect(!tracker.isWorking)
+    }
+
+    @Test func aRunSurvivesAnotherTabInFront() {
+        var tracker = ActivityTracker()
+        _ = poll(&tracker, 1, from: start, until: start + 3)
+        #expect(tracker.observe(2, showsStop: true, at: start + 6) == .started)
+        // Ten minutes out of sight, then back with the result.
+        #expect(!tracker.isForgotten(at: start + 606))
+        #expect(tracker.observe(3, at: start + 606) == nil)
+        #expect(poll(&tracker, 3, from: start + 609, until: start + 630).count == 1)
+        #expect(tracker.isForgotten(at: start + 9000))
+    }
+
+    @Test func clickingAroundIsNotWork() {
+        var tracker = ActivityTracker()
+        for page in 1...10 { #expect(tracker.observe(page, byPerson: true, at: start + Double(page) * 3) == nil) }
+        #expect(!tracker.isWorking)
+    }
+
+    @Test func knowsStopButtons() {
+        for label in ["Stop", "Stop generating", "Interrompi", "Stop response"] { #expect(WebPageReader.isStopLabel(label)) }
+        for label in ["Stop sharing", "Stop recording", "Non-stop", "Send", "", "Stop using this agent for new chats"] {
+            #expect(!WebPageReader.isStopLabel(label))
+        }
     }
 }
 

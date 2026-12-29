@@ -182,7 +182,7 @@ struct AlertsSettingsView: View {
             Section("macOS notifications") {
                 Toggle("When something needs me", isOn: $module.notifyAttention)
                 Toggle("When something is done", isOn: $module.notifyDone)
-                Text("Nib always shows a short line under the notch and a dot until you look. These add a macOS notification on top.")
+                Text("Nib always shows a short line under the notch and a dot until you open Nib; closing it clears them. These add a macOS notification on top.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Web apps") {
@@ -207,7 +207,7 @@ struct AlertsSettingsView: View {
                 Button("Add web app") {
                     module.webApps.append(WatchedWebApp(name: "New app", match: ""))
                 }
-                Text("Nib reads the browser windows of these sites through Accessibility. When the page keeps changing (an AI writing or building) and then stands still for 8 seconds, you get “… is done”, unless you were looking at it. Match on part of the address (solaria.deloitte.it) or the window title, comma separated. Works in Safari, Chrome, Arc, Edge, Brave and the Figma app; a site in a background tab is only seen when it's the visible tab of its window.")
+                Text("Nib reads the browser windows of these sites through Accessibility. You get “… is done” when the whole run is over, not after each step: when the page's stop button has gone, or, on a page without one, when nothing has changed for a minute and a half. Not when you're looking at it. Match on part of the address (solaria.deloitte.it) or the window title, comma separated. Works in Safari, Chrome, Arc, Edge, Brave and the Figma app; the site has to be the visible tab of its window, so give a long run a window of its own.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("From your own scripts") {

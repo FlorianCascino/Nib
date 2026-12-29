@@ -19,6 +19,7 @@ struct NibAlert: Identifiable, Equatable {
 
 /// Tells you when Claude Code, Codex, a script or a process you watch finishes or needs
 /// you: a line under the notch, a dot until you look, and optionally a macOS notification.
+/// Coming by is enough: alerts that were there while Nib was open are gone when it closes.
 @MainActor
 @Observable
 final class AlertsModule: AssistantModule {
@@ -42,8 +43,6 @@ final class AlertsModule: AssistantModule {
             if let data = try? JSONEncoder().encode(webApps) { UserDefaults.standard.set(data, forKey: Self.webAppsKey) }
         }
     }
-    /// Names of the web apps working right now.
-    private(set) var workingWebApps: [String] = []
 
     var notifyDone: Bool {
         didSet { UserDefaults.standard.set(notifyDone, forKey: Self.notifyDoneKey) }
@@ -61,6 +60,8 @@ final class AlertsModule: AssistantModule {
     @ObservationIgnored private var sources: [Int32: DispatchSourceProcess] = [:]
     @ObservationIgnored private var webLoop: Task<Void, Never>?
     @ObservationIgnored private var trackers: [String: ActivityTracker] = [:]
+    /// Alerts that were waiting when you opened Nib.
+    @ObservationIgnored private var visited: Set<UUID> = []
 
     init() {
         let defaults = UserDefaults.standard
@@ -83,6 +84,8 @@ final class AlertsModule: AssistantModule {
             switch event {
             case .noticeRemoved(let id): self?.remove(id)
             case .noticeOpened(let id): self?.markSeen(id)
+            case .panelShown(true): self?.visitStarted()
+            case .panelShown(false): self?.visitEnded()
             default: break
             }
         }
@@ -136,6 +139,18 @@ final class AlertsModule: AssistantModule {
         }
         let wantsBanner = alert.kind == .attention ? notifyAttention : notifyDone
         if wantsBanner { sendSystemNotification(alert) }
+    }
+
+    private func visitStarted() { visited.formUnion(alerts.map(\.id)) }
+
+    /// Clears what you came by for. An alert that arrived during the visit keeps its dot,
+    /// unless you had the Alerts section open.
+    private func visitEnded() {
+        let gone = alerts.filter { $0.seen || visited.contains($0.id) }.map(\.id)
+        visited.removeAll()
+        guard !gone.isEmpty else { return }
+        alerts.removeAll { gone.contains($0.id) }
+        AlertBannerResponder.withdraw(gone)
     }
 
     func markAllSeen() {
@@ -214,8 +229,8 @@ final class AlertsModule: AssistantModule {
 
     // MARK: Web apps
 
-    /// Reads the matching browser windows off the main thread and turns "text kept
-    /// changing, then stood still" into an alert.
+    /// Reads the matching browser windows off the main thread and posts an alert when the
+    /// whole run is over. Nothing shows while it works.
     private func checkWebApps() async {
         let apps = webApps.filter(\.isOn)
         guard !apps.isEmpty, AXIsProcessTrusted() else { return }
@@ -232,40 +247,30 @@ final class AlertsModule: AssistantModule {
         let pages = await Self.read(targets, apps)
 
         // One fingerprint per web app and browser.
-        var seen: [String: (app: WatchedWebApp, fingerprint: Int, focused: Bool, pid: pid_t, title: String)] = [:]
+        var seen: [String: (app: WatchedWebApp, fingerprint: Int, showsStop: Bool, focused: Bool, pid: pid_t, title: String)] = [:]
         for (app, page) in pages {
             let key = "\(app.id)-\(page.pid)"
             let previous = seen[key]
-            seen[key] = (app, (previous?.fingerprint ?? 0) ^ page.fingerprint, (previous?.focused ?? false) || page.isFocused,
-                         page.pid, page.title)
+            seen[key] = (app, (previous?.fingerprint ?? 0) ^ page.fingerprint, (previous?.showsStop ?? false) || page.showsStop,
+                         (previous?.focused ?? false) || page.isFocused, page.pid, page.title)
         }
         let now = Date.now
+        let handsOn = IdleMonitor.secondsSinceLastAction() < 5
         for (key, entry) in seen {
             var tracker = trackers[key] ?? ActivityTracker()
-            let event = tracker.observe(entry.fingerprint, at: now)
+            let event = tracker.observe(entry.fingerprint, showsStop: entry.showsStop,
+                                        byPerson: entry.focused && handsOn, at: now)
             trackers[key] = tracker
-            switch event {
-            case .started:
-                if !workingWebApps.contains(entry.app.name) { workingWebApps.append(entry.app.name) }
-            case .finished(let seconds):
-                workingWebApps.removeAll { $0 == entry.app.name }
-                // You were looking at it: no need to tell you.
-                guard !entry.focused else { break }
-                post(NibAlert(source: "web", kind: .done, title: "\(entry.app.name) is done",
-                              detail: seconds >= 5 ? "Worked \(Self.duration(seconds))" : nil,
-                              origin: Self.browser(pid: entry.pid, title: entry.title)))
-            case nil:
-                break
-            }
+            guard case .finished(let seconds) = event else { continue }
+            // You are looking at it: no need to tell you. A window left in front while you
+            // are away from the Mac doesn't count as looking.
+            if entry.focused, IdleMonitor.secondsSinceLastInput() < 60 { continue }
+            post(NibAlert(source: "web", kind: .done, title: "\(entry.app.name) is done",
+                          detail: seconds >= 5 ? "Worked \(Self.duration(seconds))" : nil,
+                          origin: Self.browser(pid: entry.pid, title: entry.title)))
         }
-        // Closed tabs and windows.
-        for key in trackers.keys where seen[key] == nil {
-            trackers.removeValue(forKey: key)
-        }
-        let live = Set(trackers.compactMap { key, tracker in
-            tracker.isWorking ? seen[key]?.app.name : nil
-        })
-        workingWebApps.removeAll { !live.contains($0) }
+        // Another tab in front hides the page, so a run is kept for when it comes back.
+        trackers = trackers.filter { !$0.value.isForgotten(at: now) }
     }
 
     private static func browser(pid: pid_t, title: String) -> NoticeOrigin? {
@@ -307,11 +312,6 @@ final class AlertsModule: AssistantModule {
 
     var notchStatus: [NotchStatus] {
         var items: [NotchStatus] = []
-        if !workingWebApps.isEmpty {
-            items.append(NotchStatus(id: "alerts.web", tone: .busy,
-                                     label: "\(workingWebApps.joined(separator: ", ")) working",
-                                     pulses: true, moduleID: id, activity: .working))
-        }
         if !watched.isEmpty {
             let names = watched.map(\.name).joined(separator: ", ")
             items.append(NotchStatus(id: "alerts.watching", tone: .busy, label: "Watching \(names)",
