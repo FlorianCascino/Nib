@@ -59,7 +59,7 @@ begin() {
     open -gb "$5"; sleep 8
   fi
   local made; made=$(within 90 osascript "$SCRIPT" new 2>&1) || { echo "   NO NEW DOCUMENT: $made"; BAD=$((BAD + 1)); return 1; }
-  sleep 1; MINE=$(front); echo "   new: “$MINE”"; [ -n "$MINE" ]
+  sleep 1; MINE=$(front); echo "   new: “${MINE}”"; [ -n "$MINE" ]
 }
 end() {
   [ "$(front)" = "$MINE" ] && within 20 osascript -e "tell application \"$NAME\" to close $ONE saving no" >/dev/null 2>&1

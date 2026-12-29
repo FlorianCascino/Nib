@@ -84,10 +84,7 @@ end run
 A
 }
 at() { osascript -e "tell application \"System Events\" to tell process \"$NAME\"" -e 'set w to first window whose name is not "Open new and recent files"' -e 'set {x, y} to position of w' -e 'set {a, b} to size of w' -e "click at {x + (a * $1) as integer, y + (b * $2) as integer}" -e 'end tell' 2>&1 | head -2; }
-ui "" | head -60
-echo "next: $(ui Next | tail -1)"; sleep 2; pic
-if [ "$(osascript -e "tell application \"System Events\" to exists (first window of process \"$NAME\" whose name is not \"Open new and recent files\")" 2>/dev/null)" = true ]; then echo "at: $(at 0.5 0.917)"; sleep 3; pic; ui "" | head -60; fi
-for word in "Don" "Done" "Close" "Skip" "Not now"; do echo "$word: $(ui "$word" | tail -1 | cut -c1-200)"; sleep 2; done; pic
+for word in Next "don't send" Accept Done Close; do echo "$word: $(ui "$word" | tail -1 | cut -c1-200)"; sleep 2; done; ui "" | head -40; pic
 bash scripts/office-check.sh $1 > /tmp/out.txt 2>&1 & check=$!
 sleep 60; pic; wait $check
 cat /tmp/out.txt
