@@ -43,8 +43,16 @@ final class IdleMonitor {
     }
 
     nonisolated static func secondsSinceLastInput() -> TimeInterval {
-        let types: [CGEventType] = [.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .flagsChanged]
-        return types
+        seconds(since: [.keyDown, .mouseMoved, .leftMouseDown, .rightMouseDown, .scrollWheel, .flagsChanged])
+    }
+
+    /// Like `secondsSinceLastInput`, without just moving the pointer.
+    nonisolated static func secondsSinceLastAction() -> TimeInterval {
+        seconds(since: [.keyDown, .leftMouseDown, .scrollWheel])
+    }
+
+    private nonisolated static func seconds(since types: [CGEventType]) -> TimeInterval {
+        types
             .map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }
             .min() ?? 0
     }

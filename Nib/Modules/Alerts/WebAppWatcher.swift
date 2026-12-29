@@ -28,47 +28,79 @@ nonisolated struct WatchedWebApp: Codable, Identifiable, Equatable, Sendable {
     ]
 }
 
-/// Decides from snapshots of a page's text whether an AI is working on it. Typing or a
-/// single change does nothing; text that keeps changing is "working", and when it then
-/// stays the same for `quiet` seconds the work is done.
+/// Decides from snapshots of a page whether an AI is working on it, and when the whole run
+/// is over. An agent works in steps with pauses in between, so a pause alone isn't the end:
+///
+/// - While the page shows a stop button, the run goes on, however long the text stands still.
+///   Once that button is gone, `quietAfterStop` seconds of silence end the run.
+/// - A page where Nib saw no such button has to stand still for `quiet` seconds.
+///
+/// Typing or a single change starts nothing; text that keeps changing by itself does.
 nonisolated struct ActivityTracker: Sendable {
     enum Event: Equatable, Sendable { case started, finished(seconds: Int) }
 
-    var quiet: TimeInterval = 8
+    var quiet: TimeInterval = 90
+    var quietAfterStop: TimeInterval = 15
     /// Changes needed within `window` seconds to count as working.
     var changesToStart = 3
     var window: TimeInterval = 15
+    /// Not read for this long means the page was out of sight.
+    var gap: TimeInterval = 20
+    /// How long a page out of sight is remembered.
+    var memory: TimeInterval = 2 * 3600
 
     private(set) var isWorking = false
     private var last: Int?
+    private var lastSeen: Date?
     private var changes: [Date] = []
     private var startedAt: Date?
-    private var lastChange: Date?
+    /// The last sign of work: changed text or a stop button.
+    private var lastSign: Date?
+    /// When the page came back into sight.
+    private var returnedAt: Date?
+    /// The page has been without a stop button, so having one means something. A button
+    /// that is always there says nothing.
+    private var stopMeansWork = false
+    private var runShowedStop = false
 
-    init(quiet: TimeInterval = 8) { self.quiet = quiet }
+    /// `byPerson`: you were just clicking, typing or scrolling in this page.
+    mutating func observe(_ fingerprint: Int, showsStop: Bool = false, byPerson: Bool = false, at now: Date) -> Event? {
+        defer {
+            last = fingerprint
+            lastSeen = now
+        }
+        if let lastSeen, now.timeIntervalSince(lastSeen) > gap { returnedAt = now }
+        if !showsStop { stopMeansWork = true }
+        let stoppable = showsStop && stopMeansWork
+        let changed = last.map { $0 != fingerprint } ?? false
 
-    mutating func observe(_ fingerprint: Int, at now: Date) -> Event? {
-        defer { last = fingerprint }
-        guard let last else { return nil }
-        if fingerprint != last {
-            lastChange = now
-            changes.append(now)
+        guard isWorking else {
+            if changed, !byPerson { changes.append(now) }
             changes.removeAll { now.timeIntervalSince($0) > window }
-            if !isWorking, changes.count >= changesToStart {
-                isWorking = true
-                startedAt = changes.first
-                return .started
-            }
+            guard stoppable || changes.count >= changesToStart else { return nil }
+            isWorking = true
+            runShowedStop = stoppable
+            startedAt = changes.first ?? now
+            lastSign = now
+            return .started
+        }
+        if stoppable { runShowedStop = true }
+        if stoppable || changed {
+            lastSign = now
             return nil
         }
-        if isWorking, let lastChange, now.timeIntervalSince(lastChange) >= quiet {
-            isWorking = false
-            changes.removeAll()
-            let seconds = Int(lastChange.timeIntervalSince(startedAt ?? lastChange))
-            startedAt = nil
-            return .finished(seconds: max(seconds, 0))
-        }
-        return nil
+        guard let lastSign, let startedAt else { return nil }
+        let silentSince = max(lastSign, returnedAt ?? lastSign)
+        guard now.timeIntervalSince(silentSince) >= (runShowedStop ? quietAfterStop : quiet) else { return nil }
+        isWorking = false
+        runShowedStop = false
+        changes.removeAll()
+        self.startedAt = nil
+        return .finished(seconds: max(Int(lastSign.timeIntervalSince(startedAt)), 0))
+    }
+
+    func isForgotten(at now: Date) -> Bool {
+        lastSeen.map { now.timeIntervalSince($0) > memory } ?? false
     }
 }
 
@@ -82,6 +114,8 @@ nonisolated enum WebPageReader {
         var title: String
         var url: String?
         var fingerprint: Int
+        /// There is a button that stops the AI.
+        var showsStop: Bool
         var isFocused: Bool
     }
 
@@ -114,10 +148,11 @@ nonisolated enum WebPageReader {
                 guard let app = apps.first(where: { $0.matches(title: title, url: url) }) ?? byName else { continue }
                 var hasher = Hasher()
                 var count = 0
-                collectText(from: area ?? window, into: &hasher, count: &count, depth: 0)
+                var showsStop = false
+                collectText(from: area ?? window, into: &hasher, showsStop: &showsStop, count: &count, depth: 0)
                 let isFocused = target.isFrontmost && focused.map { CFEqual($0, window) } == true
                 found.append((app, Page(app: target.name, pid: target.pid, title: title, url: url,
-                                        fingerprint: hasher.finalize(), isFocused: isFocused)))
+                                        fingerprint: hasher.finalize(), showsStop: showsStop, isFocused: isFocused)))
             }
         }
         return found
@@ -155,8 +190,20 @@ nonisolated enum WebPageReader {
 
     static let minimumTextLength = 24
 
-    /// Text on the page, not in text fields, so your own typing doesn't count.
-    private static func collectText(from element: AXUIElement, into hasher: inout Hasher, count: inout Int, depth: Int) {
+    /// "Stop", "Stop generating", "Interrompi": the button chat pages show while the AI works.
+    static func isStopLabel(_ label: String) -> Bool {
+        let words = label.lowercased().split { !$0.isLetter }.map(String.init)
+        guard let first = words.first, words.count <= 4,
+              ["stop", "stoppen", "interrompi", "ferma"].contains(first) else { return false }
+        let other: Set<String> = ["sharing", "recording", "listening", "dictation", "microphone", "video", "audio",
+                                  "playing", "reading", "following", "watching"]
+        return other.isDisjoint(with: words)
+    }
+
+    /// Text on the page, not in text fields, so your own typing doesn't count. Reads from the
+    /// end: that's where a conversation grows, and a long one has more than fits the limit.
+    private static func collectText(from element: AXUIElement, into hasher: inout Hasher, showsStop: inout Bool,
+                                    count: inout Int, depth: Int) {
         guard count < 4000, depth < 40 else { return }
         count += 1
         let role: String = value(element, kAXRoleAttribute) ?? ""
@@ -165,8 +212,12 @@ nonisolated enum WebPageReader {
            let stable = stableText(text) {
             hasher.combine(stable)
         }
-        for child in (value(element, kAXChildrenAttribute) as [AXUIElement]?) ?? [] {
-            collectText(from: child, into: &hasher, count: &count, depth: depth + 1)
+        if role == "AXButton", !showsStop {
+            let labels = [value(element, kAXTitleAttribute) as String?, value(element, kAXDescriptionAttribute) as String?]
+            showsStop = labels.contains { $0.map(isStopLabel) ?? false }
+        }
+        for child in ((value(element, kAXChildrenAttribute) as [AXUIElement]?) ?? []).reversed() {
+            collectText(from: child, into: &hasher, showsStop: &showsStop, count: &count, depth: depth + 1)
         }
     }
 }

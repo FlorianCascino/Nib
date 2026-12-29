@@ -157,6 +157,27 @@ import Testing
         #expect(module.alerts.count == 1)
     }
 
+    @Test func comingByClearsWhatWasWaiting() throws {
+        let module = AlertsModule()
+        let context = try ModuleContext.testing()
+        module.start(context: context)
+        defer { module.stop() }
+        module.post(NibAlert(source: "script", kind: .done, title: "Waiting"))
+        #expect(module.notchStatus.map(\.id) == ["alerts.done"])
+        context.events.post(.panelShown(true))
+        #expect(module.alerts.count == 1)
+        module.post(NibAlert(source: "script", kind: .done, title: "During the visit"))
+        context.events.post(.panelShown(false))
+        #expect(module.alerts.map(\.title) == ["During the visit"])
+        // Seen in the Alerts section: gone too.
+        context.events.post(.panelShown(true))
+        module.post(NibAlert(source: "script", kind: .done, title: "Read at once"))
+        module.markAllSeen()
+        context.events.post(.panelShown(false))
+        #expect(module.alerts.isEmpty)
+        #expect(module.notchStatus.isEmpty)
+    }
+
     @Test func removingAtTheNotchReachesTheList() throws {
         let module = AlertsModule()
         let context = try ModuleContext.testing()
