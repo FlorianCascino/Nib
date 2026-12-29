@@ -5,12 +5,12 @@ import AVFoundation
 /// what was done.
 @MainActor
 final class PilotTasks {
-    private let context: ModuleContext
+    let context: ModuleContext
     private let settings: PilotSettings
-    private let runner: PilotRunner
-    private let reasoner: LocalReasoner
-    private let store: PilotStore
-    private let live: PilotLive
+    let runner: PilotRunner
+    let reasoner: LocalReasoner
+    let store: PilotStore
+    let live: PilotLive
     private let voice = AVSpeechSynthesizer()
 
     /// The line under the notch.
@@ -24,6 +24,8 @@ final class PilotTasks {
     var isListening: () -> Bool = { false }
 
     private var loop: AgentLoop?
+    /// Working in a document instead of on the screen.
+    var desk: WorkDesk?
     private var worker: Task<Void, Never>?
     /// The screen as it was while you were still talking.
     private var known: [UUID: ScreenReading] = [:]
@@ -101,6 +103,7 @@ final class PilotTasks {
         choices.removeAll()
         told.removeAll()
         loop?.stop()
+        desk?.stop()
     }
 
     /// Something said while a task runs, for the model to take along.
@@ -113,6 +116,8 @@ final class PilotTasks {
     func readAhead(_ sentence: String, _ reading: ScreenReading) async {
         prepared = nil
         let request = TaskRequest(sentence: sentence, mode: settings.mode)
+        // In a document it is the document that gets read, not the window.
+        guard WorkRoute.find(sentence, front: WorkApp(bundleID: reading.snapshot.bundleID), general: nil) == nil else { return }
         guard !live.isRunning, !SafetyGate.isPrivate(reading.snapshot.bundleID), let engine = try? await reasoner.engine(for: settings.thinker, .heavy) else { return }
         guard engine.chatLimit > 0, !request.isQuestion, !request.isAboutDocument, store.known(request) == nil, !reading.snapshot.elements.isEmpty else { return reasoner.warm(engine) }
         let view = AgentView(snapshot: reading.snapshot, table: await MacHands.table(reading.snapshot, limit: engine.screenLimit, reading: false))
@@ -153,6 +158,18 @@ final class PilotTasks {
         // "En wat staat er over de kosten in?" is about the same text as the question before.
         let before = FollowUp.refersBack(request.text) && routine == nil ? exchange.flatMap { $0.isRecent() ? $0 : nil } : nil
         if document == nil, request.isQuestion { document = before?.document }
+
+        if let app = request.work, routine == nil {
+            if document == nil { document = copied.map { AgentDocument(name: "what was copied", text: $0) } }
+            if document == nil { document = await material(for: request, in: app) }
+            if case .finished(let result) = await work(request, in: app, with: choice, source: document, previous: told ?? before?.told) {
+                runner.overlay.hide()
+                let end: AgentResult = runner.isStopped ? .stopped : result
+                if end.isGood { exchange = Exchange(asked: request.text, result: end.text, steps: live.steps.filter { $0.state == .done }.map(\.text), document: document) }
+                finish(request, end, [], routine: nil, pace: nil)
+                return
+            }
+        }
 
         let hands = MacHands(runner: runner, context: context, settings: settings, reasoner: reasoner)
         hands.isAway = request.isInBackground
@@ -279,7 +296,10 @@ final class PilotTasks {
                              recorded: request.mode == .act && result.isGood && !recorded.isEmpty ? recorded.map(\.withoutText) : nil))
         if let speed = pace?.model, speed.read > 0 { context.events.post(.modelRan(name: live.engine, speed: speed)) }
         if result.isGood {
-            if request.mode == .act, !recorded.isEmpty { last = (request, recorded) }
+            if request.mode == .act, !recorded.isEmpty {
+                last = (request, recorded)
+                runner.places.trace = nil // this one is the last now
+            }
             if let routine { store.ran(routine.id) }
         }
         if case .failed(let reason) = result, !(request.mode == .rehearse) {
@@ -322,7 +342,7 @@ final class PilotTasks {
     }
 
     /// Keeps the notch and the companion in step with the task.
-    private func follow() {
+    func follow() {
         guard live.isRunning, live.question == nil, !runner.isCountingDown else { return }
         onLine?(live.line, live.phase == .paused ? .attention : .busy, nil)
         // In the background Nib stays out of the way.
@@ -361,7 +381,7 @@ final class PilotTasks {
         date.formatted(Date.FormatStyle(date: .complete, time: .shortened, locale: Locale(identifier: "en_GB")))
     }
 
-    private static func explained(_ error: Error) -> String {
+    static func explained(_ error: Error) -> String {
         if case LocalReasoner.Failure.noModel = error { return "This needs a local model. Settings → Pilot shows which one fits this Mac." }
         return error.localizedDescription
     }

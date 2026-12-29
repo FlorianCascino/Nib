@@ -22,9 +22,24 @@ nonisolated enum PilotRoute: Equatable, Sendable {
         }
         // Showing and rehearsing are for tasks: a rule would just do it.
         let request = TaskRequest(sentence: text, mode: mode)
-        if mode == .act, request.mode == .act, !request.isInBackground, let commands = parser.parse(text) {
-            self = .commands(commands)
-            return
+        if mode == .act, request.mode == .act, !request.isInBackground {
+            let commands = parser.parse(text)
+            switch WorkRoute.find(text, front: parser.front, isTyping: parser.isTyping, general: commands) {
+            case .orders(let app, let orders)?:
+                self = .commands([.work(app, orders)])
+                return
+            case .task(let app, let isNew)?:
+                var request = request
+                request.work = app
+                request.isNewDocument = isNew
+                self = .task(request)
+                return
+            case nil: break
+            }
+            if let commands {
+                self = .commands(commands)
+                return
+            }
         }
         self = SpokenText.words(text).count < 2 && text.count < 5 ? .nothing : .task(request)
     }

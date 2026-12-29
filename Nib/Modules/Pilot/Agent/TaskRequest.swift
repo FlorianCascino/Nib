@@ -39,6 +39,9 @@ nonisolated struct TaskRequest: Equatable, Codable, Sendable, Identifiable {
     /// so routines from before still open.
     var background: Bool?
     var isInBackground: Bool { background == true }
+    /// The app in whose document this happens, without its buttons. Optional like `background`.
+    var work: WorkApp?
+    var isNewDocument: Bool?
 
     init(text: String, mode: PilotMode = .act, isQuestion: Bool = false) {
         self.text = text

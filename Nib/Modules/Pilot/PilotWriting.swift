@@ -8,7 +8,7 @@ extension PilotRunner {
 
     private var board: NSPasteboard { .general }
 
-    private func say(_ dutch: String, _ english: String) -> String { isDutch ? dutch : english }
+    func say(_ dutch: String, _ english: String) -> String { isDutch ? dutch : english }
 
     private static func short(_ text: String) -> String {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")

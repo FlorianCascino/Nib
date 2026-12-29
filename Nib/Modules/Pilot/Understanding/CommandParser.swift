@@ -6,6 +6,10 @@ import Foundation
 nonisolated struct CommandParser: Sendable {
     /// Names of running and installed apps, so "in Chrome" and "open Teams" are understood.
     var apps: [String] = []
+    /// The app in front, when Pilot can work in its document.
+    var front: WorkApp?
+    /// The keyboard is in a text field.
+    var isTyping = false
 
     func parse(_ spoken: String) -> [PilotCommand]? {
         let text = Self.trimmed(spoken)

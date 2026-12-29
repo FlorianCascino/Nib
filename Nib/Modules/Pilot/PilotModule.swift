@@ -483,7 +483,8 @@ final class PilotModule: AssistantModule {
 
     private var parser: CommandParser {
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
-        return CommandParser(apps: running)
+        let front = WorkApp(bundleID: runner?.frontApp()?.bundleIdentifier)
+        return CommandParser(apps: running, front: front, isTyping: front != nil && WritingField.focused()?.isText == true)
     }
 
     /// Types what was dictated and does what was asked in between, in that order.
@@ -629,6 +630,15 @@ final class PilotModule: AssistantModule {
         let gone = runner.agenda.undo(downTo: agendaMark)
         if gone > 0 {
             finished(.done(isDutch ? "Weggehaald uit je agenda of herinneringen (\(gone))" : "Taken out of your calendar or reminders (\(gone))"), spoken: spoken)
+            return
+        }
+        if runner.places.trace != nil {
+            isWorking = true
+            work = Task { [weak self] in
+                let outcome = await runner.undoWork(within: .infinity, in: nil)
+                self?.tasks?.forgetLast()
+                self?.finished(outcome ?? .failed(isDutch ? "Er is niets om terug te draaien" : "There is nothing to take back"), spoken: spoken)
+            }
             return
         }
         guard let last = tasks?.last else {

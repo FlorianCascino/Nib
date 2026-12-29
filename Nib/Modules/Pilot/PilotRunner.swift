@@ -28,6 +28,7 @@ final class PilotRunner {
     /// Something for a model, after a command did its part.
     var onTask: ((TaskRequest) -> Void)?
     let agenda = AgendaKeeper()
+    let places = WorkPlaces()
     /// What you asked to remember about an app: "in Teams schrijf ik kort".
     var notes: (String) -> [String] = { _ in [] }
     /// The language to answer in, from what was said.
@@ -221,6 +222,8 @@ final class PilotRunner {
         case .deny(let name):
             return await answer(topic: nil, denying: true, app: named(name) ?? app, known: name == nil ? known : nil)
         case .press(let key, let times):
+            // "Maak ongedaan" right after Nib changed a document: all of that at once.
+            if key == KeyPress(key: "z", modifiers: [.command]), times == 1, let outcome = await undoWork(within: 180, in: app) { return outcome }
             if let app { await context.paste.activate(app) }
             guard await input.press(key, times: times) else { return .failed("Nib doesn't know the key “\(key.key)”") }
             return .done("Pressed \(key.symbol)" + (times > 1 ? " \(times)×" : ""))
@@ -238,6 +241,8 @@ final class PilotRunner {
             return await menu(name, app: app)
         case .write(let request):
             return await write(request)
+        case .work(let app, let orders):
+            return await work(in: app, orders)
         case .nib(let request):
             let reply = NibReply(isDutch: isDutch)
             context.events.post(.asked(request, reply))

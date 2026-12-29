@@ -101,6 +101,8 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case edit(TextEdit)
     /// Sends the message or the prompt you are writing.
     case send
+    /// Something in the document of Word, PowerPoint, Excel or Figma.
+    case work(WorkApp, [WorkOrder])
     /// The address of the page in the browser.
     case pageLink(LinkUse, app: String?)
     /// The copied link or file.
