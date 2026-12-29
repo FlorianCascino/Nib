@@ -1,29 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// A borderless, non-activating floating panel: it takes keyboard focus for its search
-/// field without making Nib the active app, so Word (or whatever) stays frontmost.
-final class PickerPanel: NSPanel {
-    init(size: NSSize) {
-        super.init(contentRect: NSRect(origin: .zero, size: size),
-                   styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
-                   backing: .buffered, defer: true)
-        isFloatingPanel = true
-        level = .popUpMenu
-        hidesOnDeactivate = false
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        isMovableByWindowBackground = false
-        isReleasedWhenClosed = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        animationBehavior = .utilityWindow
-    }
-
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
-
 /// Shows and hides the picker, positions it at the caret or mouse, and routes keys.
 @MainActor
 final class ClipboardPickerController: NSObject, NSWindowDelegate {
@@ -31,7 +8,7 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
 
     let model: PickerViewModel
     private let settings: ClipboardSettings
-    private var panel: PickerPanel?
+    private var panel: KeyPanel?
     private var keyMonitor: Any?
 
     init(model: PickerViewModel, settings: ClipboardSettings) {
@@ -79,8 +56,8 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
 
     // MARK: Private
 
-    private func makePanel() -> PickerPanel {
-        let panel = PickerPanel(size: Self.size)
+    private func makePanel() -> KeyPanel {
+        let panel = KeyPanel(size: Self.size)
         panel.delegate = self
         let hosting = NSHostingView(rootView: ClipboardPickerView(model: model).nibAccent())
         hosting.frame = NSRect(origin: .zero, size: Self.size)

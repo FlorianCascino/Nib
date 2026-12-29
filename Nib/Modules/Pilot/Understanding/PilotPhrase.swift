@@ -4,8 +4,10 @@ import Foundation
 nonisolated enum PilotPhrase: Equatable, Sendable {
     /// "Bewaar dit als weekrapport".
     case keepRoutine(String)
-    /// "Doe weekrapport", "weekrapport".
-    case runRoutine(UUID)
+    /// "Doe weekrapport", "weekrapport voor Shell".
+    case runRoutine(UUID, RoutineName.Match)
+    /// "Het is Deloitte, niet de lojte."
+    case learn(WordCorrection)
     /// "Onthoud dat ik met de trein reis", "onthoud voor Teams: groet met hoi".
     case remember(String, app: String?)
     /// "Doe dat nog een keer".
@@ -26,6 +28,14 @@ nonisolated enum PilotPhrase: Equatable, Sendable {
             return
         }
 
+        if let correction = WordCorrection(text) { self = .learn(correction); return }
+        // "Bewaar dit als weekrapport waarbij Philips wisselt"
+        if let match = text.firstMatch(of: /(?i)^(?:bewaar|onthoud|save|keep|remember)\s+(?:dit|dat|deze taak|die taak|this|that|it|this task)\s+(?:als|as)\s+(.+?),?\s+(?:waarbij|en|where|and)\s+(.{2,40}?)\s+(?:wisselt|verandert|anders is|changes|varies|differs)$/) {
+            let name = String(match.1).trimmingCharacters(in: CharacterSet(charactersIn: " “”\"'")), value = String(match.2)
+            let place = name.range(of: value, options: .caseInsensitive)
+            self = .keepRoutine(place.map { name.replacingCharacters(in: $0, with: "{\(value)}") } ?? "\(name) {\(value)}")
+            return
+        }
         if let match = text.firstMatch(of: /(?i)^(?:bewaar|onthoud|sla|save|keep|remember)\s+(?:dit|dat|deze taak|die taak|this|that|it|this task)\s+(?:op\s+)?(?:als|as)\s+(?:routine\s+)?[“"']?(.+?)[”"'.!]*$/) {
             self = .keepRoutine(String(match.1))
             return
@@ -40,10 +50,13 @@ nonisolated enum PilotPhrase: Equatable, Sendable {
             return
         }
         // The name alone is enough, with or without "doe" in front.
-        let name = plain.replacing(/^(?:doe|draai|start|voer|run|do|play)\s+(?:de |the )?(?:routine )?/, with: "").replacing(/\s+(?:uit|routine)$/, with: "")
-        if let routine = routines.first(where: { SpokenText.normalize($0.name) == name || SpokenText.normalize($0.name) == plain }) {
-            self = .runRoutine(routine.id)
-            return
+        let short = text.replacing(/(?i)^(?:doe|draai|start|voer|run|do|play)\s+(?:de |the )?(?:routine )?/, with: "").replacing(/(?i)\s+(?:uit|routine)[.!]*$/, with: "")
+        for routine in routines {
+            let name = RoutineName(routine.name)
+            for sentence in [short, text] {
+                let match = name.match(sentence)
+                if match != .no { self = .runRoutine(routine.id, match); return }
+            }
         }
         return nil
     }

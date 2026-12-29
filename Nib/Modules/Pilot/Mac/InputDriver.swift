@@ -85,7 +85,8 @@ final class InputDriver {
 
     // MARK: Keyboard
 
-    func press(_ press: KeyPress, times: Int = 1, pause: Duration = .milliseconds(25)) async -> Bool {
+    /// - Parameter pid: only for this app, wherever it is; nil is the app in front.
+    func press(_ press: KeyPress, times: Int = 1, pause: Duration = .milliseconds(25), to pid: pid_t? = nil) async -> Bool {
         guard let code = Self.keyCode(press.key) else { return false }
         var flags: CGEventFlags = []
         if press.modifiers.contains(.command) { flags.insert(.maskCommand) }
@@ -96,7 +97,10 @@ final class InputDriver {
             for isDown in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: isDown)
                 event?.flags = flags
-                post(event)
+                if let pid {
+                    event?.setIntegerValueField(.eventSourceUserData, value: Self.signature)
+                    event?.postToPid(pid)
+                } else { post(event) }
             }
             try? await Task.sleep(for: pause)
         }

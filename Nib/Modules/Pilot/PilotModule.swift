@@ -38,6 +38,12 @@ final class PilotModule: AssistantModule {
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
     @ObservationIgnored private let listener = SpeechListener()
     @ObservationIgnored private let keys = HoldKeyMonitor()
+    @ObservationIgnored private var quickAsk: QuickAskController?
+    @ObservationIgnored private let clicks = ClickCatcher()
+    /// The focus timer runs, and what waits for its end.
+    @ObservationIgnored private var isInFocus = false
+    @ObservationIgnored private var held: [AppEvent] = []
+    @ObservationIgnored private var isCatchingClick = false
     @ObservationIgnored private var subscription: EventSubscription?
     @ObservationIgnored private var reading: Task<ScreenReading, Never>?
     @ObservationIgnored private var talk: Task<Void, Never>?
@@ -48,6 +54,8 @@ final class PilotModule: AssistantModule {
     @ObservationIgnored private var isOrdering = false
     /// Words have come in since the key went down.
     @ObservationIgnored private var hasHeard = false
+    @ObservationIgnored private var hasLookedForCaret = false
+    @ObservationIgnored private var caret: CGRect?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var lineTask: Task<Void, Never>?
     @ObservationIgnored private var silence: Task<Void, Never>?
@@ -67,6 +75,7 @@ final class PilotModule: AssistantModule {
     func start(context: ModuleContext) {
         self.context = context
         let runner = PilotRunner(context: context, settings: settings, reasoner: reasoner, live: live)
+        runner.notes = { [store] app in store.notes(for: app) }
         runner.onProgress = { [weak self] text, tone in self?.show(text, tone: tone) }
         runner.onTask = { [weak self] request in self?.startTask(request, reading: nil) }
         runner.overlay.onAway = { [events = context.events] isAway in events.post(.mascotAway(isAway)) }
@@ -75,6 +84,7 @@ final class PilotModule: AssistantModule {
         reasoner.stay = settings.stay
         let tasks = PilotTasks(context: context, settings: settings, runner: runner, reasoner: reasoner, store: store, live: live)
         tasks.onLine = { [weak self] text, tone, time in self?.show(text, tone: tone, for: time) }
+        tasks.tell = { [weak self] event in self?.tell(event) }
         tasks.isListening = { [weak self] in self?.mode != .idle }
         self.tasks = tasks
         quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [store] _ in
@@ -85,6 +95,9 @@ final class PilotModule: AssistantModule {
         keys.keepsThroughClicks = { [weak self] in self.map { $0.hasHeard && ($0.mode == .commanding || $0.mode == .dictating) } ?? false }
         applyKeys()
         keys.start()
+        let quickAsk = QuickAskController(module: self)
+        self.quickAsk = quickAsk
+        context.hotkeys.register(.pilotQuickAsk) { [weak quickAsk] in quickAsk?.toggle() }
         waiting.onDue = { [weak self] command in await self?.runDue(command) }
         waiting.onMissed = { [weak self] command, reason in self?.missed(command, reason) }
         waiting.onCheck = { [weak self] order in await self?.check(order) }
@@ -96,7 +109,10 @@ final class PilotModule: AssistantModule {
                 if let source = notice?.source { self?.happened(.asks(source)) }
             case .taskFinished(_, _, let notice):
                 if let source = notice?.source { self?.happened(.finished(source)) }
+            case .timerStarted: self?.isInFocus = true
+            case .timerStopped, .breakStarted: self?.endFocus()
             case .timerFinished(let kind):
+                self?.endFocus()
                 if kind == .focus { self?.happened(.focusDone) }
             case .recordingFinished(let title, let notes):
                 self?.happened(.recordingDone, about: notes.isEmpty ? nil : AgentDocument(name: title, text: notes))
@@ -110,6 +126,9 @@ final class PilotModule: AssistantModule {
 
     func stop() {
         keys.stop()
+        context?.hotkeys.unregister(.pilotQuickAsk)
+        quickAsk?.hide()
+        quickAsk = nil
         waiting.stop()
         subscription?.cancel()
         subscription = nil
@@ -131,6 +150,21 @@ final class PilotModule: AssistantModule {
         runner = nil
         tasks = nil
         context = nil
+    }
+
+    /// "Mail": what a typed task is about.
+    var appInFront: String? { runner?.frontApp()?.localizedName }
+
+    /// What Pilot did by itself can wait until your focus time is over. Questions can't.
+    private func tell(_ event: AppEvent) {
+        if isInFocus { held.append(event) } else { context?.events.post(event) }
+    }
+
+    private func endFocus() {
+        isInFocus = false
+        let waiting = held
+        held = []
+        for event in waiting { context?.events.post(event) }
     }
 
     var isBusy: Bool { mode != .idle || !waiting.isEmpty || live.isRunning }
@@ -195,8 +229,10 @@ final class PilotModule: AssistantModule {
         let before = cutting
         cutting = Task { [weak self] in
             await before?.value
-            guard let text = await self?.listener.cut(), !text.isEmpty, !Task.isCancelled else { return }
-            self?.parts.append((isOrder, text))
+            guard let self else { return }
+            let text = WordList.corrected(await self.listener.cut(), with: self.store.words)
+            guard !text.isEmpty, !Task.isCancelled else { return }
+            self.parts.append((isOrder, text))
         }
     }
 
@@ -210,7 +246,7 @@ final class PilotModule: AssistantModule {
 
     /// Esc stops whatever Nib is doing; it still reaches the app you are in.
     private func escape() {
-        guard mode != .idle || isWorking || live.isRunning || runner?.hasPending == true || runner?.isCountingDown == true else { return }
+        guard mode != .idle || isWorking || live.isRunning || isCatchingClick || runner?.hasPending == true || runner?.isCountingDown == true else { return }
         stopWork()
         if mode == .handsFree { stopHandsFree() } else { cancelListening() }
     }
@@ -220,6 +256,7 @@ final class PilotModule: AssistantModule {
 
     private func stopWork() {
         stops += 1
+        clicks.cancel()
         tasks?.stop()
         runner?.stop()
     }
@@ -239,6 +276,7 @@ final class PilotModule: AssistantModule {
         isOrdering = false
         parts = []
         cutting = nil
+        hideDraft()
         show("Listening…", tone: .live)
         prepareReading()
         talk = Task { [weak self] in
@@ -249,7 +287,7 @@ final class PilotModule: AssistantModule {
 
     /// Reads the screen while you talk, so the answer is there when you stop.
     private func prepareReading() {
-        guard mode != .dictating, let app = runner?.frontApp() else {
+        guard let app = runner?.frontApp(), !SafetyGate.isPrivate(app.bundleIdentifier) else {
             reading = nil
             return
         }
@@ -259,7 +297,7 @@ final class PilotModule: AssistantModule {
         Task { [weak self] in
             let result = await task.value
             guard let self, self.mode != .idle else { return }
-            await self.listener.addHints(result.snapshot.vocabulary(limit: 80) + Self.commandWords)
+            await self.listener.addHints(self.store.words.map(\.word) + result.snapshot.vocabulary(limit: 80) + (self.mode == .dictating ? Self.writingWords : Self.commandWords))
         }
     }
 
@@ -272,7 +310,7 @@ final class PilotModule: AssistantModule {
         guard mode != .idle else { return }
         let handsFree = mode == .handsFree
         do {
-            try await listener.start(locale: settings.locale, hints: mode == .dictating ? (settings.ordersInDictation ? Self.writingWords : []) : Self.commandWords, handsFree: handsFree, microphone: settings.microphone) { [weak self] update in
+            try await listener.start(locale: settings.locale, second: settings.bothLanguages ? settings.otherLocale : nil, hints: store.words.map(\.word) + (mode == .dictating ? (settings.ordersInDictation ? Self.writingWords : []) : Self.commandWords), handsFree: handsFree, microphone: settings.microphone, records: settings.usesMurmurSpeech && !handsFree) { [weak self] update in
                 self?.heard(update)
             }
         } catch is CancellationError {
@@ -290,8 +328,31 @@ final class PilotModule: AssistantModule {
         } else if !update.text.isEmpty {
             hasHeard = true
             if !isWorking, !live.isRunning { show(update.text, tone: .live) }
+            if mode == .dictating { showDraft(update.text) }
             if mode == .commanding { warmUp(for: update.text) }
         }
+    }
+
+    /// The words below the cursor. Where that is, is asked once: an app may be slow to tell.
+    private func showDraft(_ text: String) {
+        guard settings.showsDraft, let runner else { return }
+        if !hasLookedForCaret {
+            hasLookedForCaret = true
+            ScreenReader.keepPatience()
+            caret = AX.caretRect().flatMap { rect -> CGRect? in
+                // A few apps answer with a rectangle of nothing in a corner.
+                guard rect.height > 4, rect.height < 200, let main = NSScreen.screens.first?.frame.height else { return nil }
+                return CGRect(x: rect.minX, y: main - rect.maxY, width: rect.width, height: rect.height)
+            }
+        }
+        guard let caret else { return }
+        runner.overlay.show(draft: PilotOverlay.Draft(caret: caret, text: text))
+    }
+
+    private func hideDraft() {
+        hasLookedForCaret = false
+        caret = nil
+        runner?.overlay.show(draft: nil)
     }
 
     /// A sentence that the rules won't manage: get the model ready while you finish it.
@@ -314,7 +375,10 @@ final class PilotModule: AssistantModule {
         Task { [weak self] in
             guard let self else { return }
             await cutting?.value
-            let text = await self.listener.finish()
+            let heard = await self.listener.finish()
+            // Cut in pieces, the other language can't be told apart any more.
+            let text = await self.settled(heard.text, other: cutting == nil ? heard.other : "", isWhole: cutting == nil)
+            self.hideDraft()
             if finished == .dictating, cutting != nil {
                 let all = self.parts + (text.isEmpty ? [] : [(wasOrdering, text)])
                 self.parts = []
@@ -333,7 +397,19 @@ final class PilotModule: AssistantModule {
         }
     }
 
+    /// What was heard, by the best of what listened, with your own words put right.
+    private func settled(_ text: String, other: String, isWhole: Bool) async -> String {
+        var best = text
+        if isWhole, settings.usesMurmurSpeech, let wav = listener.takeRecording()?.wav(), await MurmurSpeech.isReady() {
+            show("Reading it back…", tone: .busy)
+            if let better = await MurmurSpeech.transcribe(wav, language: nil) { return WordList.corrected(better, with: store.words) }
+        }
+        if !other.isEmpty { best = LanguageChoice.best(text, other, firstIsDutch: settings.speaksDutch) { [parser] in parser.parse($0) != nil } }
+        return WordList.corrected(best, with: store.words)
+    }
+
     private func cancelListening() {
+        hideDraft()
         mode = .idle
         isOrdering = false
         cutting?.cancel()
@@ -345,6 +421,7 @@ final class PilotModule: AssistantModule {
     }
 
     private func fail(_ message: String, spoken: String?) {
+        hideDraft()
         mode = .idle
         lastError = message
         show(message, tone: .attention, for: .seconds(4))
@@ -379,7 +456,8 @@ final class PilotModule: AssistantModule {
 
     /// One sentence while listening hands-free. Ordinary talk is left alone: only what the
     /// rules recognise does something, and no model is woken for the rest.
-    private func phrase(_ text: String) {
+    private func phrase(_ heard: String) {
+        let text = WordList.corrected(heard, with: store.words)
         // Calling Nib by name makes anything a task; a running task may be waiting for words.
         if TaskRequest.isAddressed(text) || live.question != nil {
             restartSilence()
@@ -449,7 +527,7 @@ final class PilotModule: AssistantModule {
     private func understand(_ sentence: String, reading: ScreenReading?) {
         let text = TaskRequest.withoutName(sentence)
         let parser = parser
-        if live.isRunning {
+        if live.isRunning || live.question != nil {
             duringTask(text, parser.parse(text))
             return
         }
@@ -500,11 +578,20 @@ final class PilotModule: AssistantModule {
                 finished(.failed("There is no finished task to keep yet"), spoken: spoken)
                 return
             }
-            store.keep(Routine(name: name, request: last.request, steps: last.steps))
-            finished(.done("Kept as “\(name)”. Say “\(settings.speaksDutch ? "doe" : "do") \(name)” to run it."), spoken: spoken)
-        case .runRoutine(let id):
+            let routine = Routine(name: name, request: last.request, steps: last.steps)
+            store.keep(routine)
+            finished(.done("Kept as “\(routine.title)”. Say “\(settings.speaksDutch ? "doe" : "do") \(routine.title)” to run it."), spoken: spoken)
+        case .runRoutine(let id, let match):
             guard let routine = store.routines.first(where: { $0.id == id }) else { return }
-            run(routine)
+            run(routine, match)
+        case .learn(let correction):
+            store.learn(correction.word, heard: correction.heard)
+            isWorking = true
+            work = Task { [weak self] in
+                // It was typed wrong just now: put it right there too.
+                if let heard = correction.heard { await self?.runner?.correct(heard, to: correction.word) }
+                self?.finished(.done(self?.settings.speaksDutch == true ? "Voortaan “\(correction.word)”" : "“\(correction.word)” from now on"), spoken: spoken)
+            }
         case .remember(let text, let app):
             store.remember(text, app: app)
             finished(.done(app.map { "Remembered for \($0)" } ?? "Remembered"), spoken: spoken)
@@ -524,7 +611,7 @@ final class PilotModule: AssistantModule {
 
     // MARK: Tasks
 
-    private func startTask(_ request: TaskRequest, reading: ScreenReading?, routine: Routine? = nil, about document: AgentDocument? = nil) {
+    private func startTask(_ request: TaskRequest, reading: ScreenReading?, routine: Routine? = nil, about document: AgentDocument? = nil, with choice: LocalReasoner.Choice? = nil, told: String? = nil) {
         guard let context else { return }
         guard context.permissions.checkAccessibility() else {
             fail("Nib needs Accessibility to press and type for you", spoken: nil)
@@ -532,7 +619,7 @@ final class PilotModule: AssistantModule {
         }
         lineTask?.cancel()
         if !live.isRunning { agendaMark = runner?.agenda.count ?? 0 }
-        tasks?.add([request], reading: reading, routine: routine, about: document)
+        tasks?.add([request], reading: reading, routine: routine, about: document, with: choice, told: told)
     }
 
     /// Takes back the last task: what it put in the calendar, and its steps.
@@ -607,6 +694,70 @@ final class PilotModule: AssistantModule {
     }
 
     func answer(_ isYes: Bool) { runner?.answer(isYes ? .yes : .no) }
+
+    // MARK: When a task went wrong
+
+    /// The same again, perhaps with another model.
+    func retry(_ failure: PilotLive.Failure, with model: LlamaModel? = nil) {
+        live.failure = nil
+        NotificationCenter.default.post(name: .nibClosePanel, object: nil)
+        var request = failure.request
+        request.id = UUID()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250)) // the app in front gets the keyboard back
+            self?.startTask(request, reading: nil, with: model.map { .llama($0.id) })
+        }
+    }
+
+    /// You press what Nib couldn't find. It remembers that for this app and goes on from there.
+    func pointItOut(_ failure: PilotLive.Failure) {
+        live.failure = nil
+        NotificationCenter.default.post(name: .nibClosePanel, object: nil)
+        let isDutch = SpokenLanguage.isDutch(failure.request.text)
+        show(isDutch ? "Klik zelf op de juiste plek, dan gaat Nib verder. Esc stopt." : "Click the right place yourself, and Nib goes on. Esc stops.", tone: .attention)
+        let mine = stops
+        Task { [weak self] in
+            guard let self else { return }
+            self.isCatchingClick = true
+            let thing = await self.clicks.next()
+            self.isCatchingClick = false
+            guard self.stops == mine else { return self.show(nil) }
+            guard let thing else {
+                self.show(isDutch ? "Daar staat geen naam bij, dus dat kan Nib niet onthouden" : "That has no name, so Nib can't remember it", tone: .attention, for: .seconds(4))
+                return
+            }
+            let task = failure.request.text.prefix(80)
+            self.store.remember("For “\(task)”: press “\(thing.label)”", app: thing.appName)
+            self.show(isDutch ? "Onthouden: “\(thing.label)” in \(thing.appName)" : "Remembered: “\(thing.label)” in \(thing.appName)", tone: .good)
+            try? await Task.sleep(for: .milliseconds(900)) // what the click opened
+            guard self.stops == mine else { return }
+            var request = failure.request
+            request.id = UUID()
+            self.startTask(request, reading: nil, told: "You tried this task just before and got stuck: \(failure.reason.prefix(200)). The person then pressed “\(thing.label)” in \(thing.appName) themselves. That step is done; go on from the screen as it is now.")
+        }
+    }
+
+    func dismissFailure() { live.failure = nil }
+
+    /// A routine with a blank: with what was said, or after asking for it.
+    private func run(_ routine: Routine, _ match: RoutineName.Match) {
+        switch match {
+        case .with(let value): run(routine.filled(with: value))
+        case .yes, .no: run(routine)
+        case .missing: ask(for: routine)
+        }
+    }
+
+    /// From the list, or said without the part that differs.
+    func ask(for routine: Routine) {
+        guard let runner, let old = RoutineName(routine.name).value else { return run(routine) }
+        lineTask?.cancel()
+        Task { [weak self] in
+            let question = self?.settings.speaksDutch == true ? "\(routine.title): voor wie of wat? (vorige keer \(old))" : "\(routine.title): for whom or what? (\(old) last time)"
+            guard let value = await runner.askOpen(question)?.trimmingCharacters(in: CharacterSet(charactersIn: " .!?")), !value.isEmpty else { return }
+            self?.run(routine.filled(with: value))
+        }
+    }
 
     func run(_ routine: Routine) {
         NotificationCenter.default.post(name: .nibClosePanel, object: nil)
@@ -716,10 +867,16 @@ final class PilotModule: AssistantModule {
         switch outcome {
         case .done(let text):
             // What you dictate is yours: it isn't kept.
-            if !isDictation { add(PilotEntry(spoken: Self.withoutTypedText(spoken), result: Self.withoutTypedText(text), tone: .good)) }
+            if !isDictation {
+                add(PilotEntry(spoken: Self.withoutTypedText(spoken), result: Self.withoutTypedText(text), tone: .good))
+                tasks?.note(spoken, text)
+            }
             if isDictation { show(nil) } else { show(text, tone: .good, for: .seconds(1.8)) }
         case .answer(let text):
-            if !isDictation { add(PilotEntry(spoken: spoken, result: text, tone: .good)) }
+            if !isDictation {
+                add(PilotEntry(spoken: spoken, result: text, tone: .good))
+                tasks?.note(spoken, text)
+            }
             let time = PilotTasks.readingTime(text)
             show(text, tone: .good, for: time)
             runner?.overlay.show(answer: text, for: time)
@@ -783,9 +940,10 @@ final class PilotModule: AssistantModule {
         var commands = planned
         if case .task(let text)? = planned.first {
             switch PilotRoute(text, parser: parser, routines: store.routines) {
-            case .phrase(.runRoutine(let id)):
+            case .phrase(.runRoutine(let id, let match)):
                 guard let routine = store.routines.first(where: { $0.id == id }) else { return }
-                run(routine)
+                // Nobody may be there to answer: without a value it runs as it was recorded.
+                if case .with(let value) = match { run(routine.filled(with: value)) } else { run(routine) }
                 return
             case .commands(let found) where found.allSatisfy(CommandParser.canRunLater):
                 commands = found
@@ -802,8 +960,8 @@ final class PilotModule: AssistantModule {
         if runner.agenda.count > mark { agendaMark = mark }
         finished(outcome, spoken: spoken)
         switch outcome {
-        case .done(let text): context?.events.post(.taskFinished(title: text, detail: app?.localizedName ?? spoken))
-        case .answer(let text): context?.events.post(.taskFinished(title: spoken, detail: String(text.prefix(200))))
+        case .done(let text): tell(.taskFinished(title: text, detail: app?.localizedName ?? spoken))
+        case .answer(let text): tell(.taskFinished(title: spoken, detail: String(text.prefix(200))))
         case .question(let text), .failed(let text): context?.events.post(.needsAttention(title: text, detail: spoken))
         }
     }
@@ -832,7 +990,7 @@ final class PilotModule: AssistantModule {
     private func notDone(_ spoken: String, _ reason: String, quietly: Bool = false) {
         add(PilotEntry(spoken: spoken, result: reason, tone: .attention))
         if quietly { show(reason, tone: .attention, for: .seconds(2)) }
-        else { context?.events.post(.needsAttention(title: "Not done: “\(spoken)”", detail: reason)) }
+        else { tell(.needsAttention(title: "Not done: “\(spoken)”", detail: reason)) }
     }
 
     // MARK: Standing orders
@@ -900,7 +1058,7 @@ final class PilotModule: AssistantModule {
         waiting.use(active.id)
         add(PilotEntry(spoken: active.spoken, result: "Approved in \(active.appName): \(question.prefix(120))", tone: .good))
         show(nil)
-        context?.events.post(.taskFinished(title: "Approved in \(active.appName)", detail: String(question.prefix(80))))
+        tell(.taskFinished(title: "Approved in \(active.appName)", detail: String(question.prefix(80))))
     }
 
     private static func fingerprint(_ id: UUID, _ text: String) -> Int {

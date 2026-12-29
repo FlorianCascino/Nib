@@ -17,6 +17,9 @@ final class PilotTasks {
     var onLine: ((String, StatusTone, Duration?) -> Void)?
     var onFinished: ((TaskRequest, AgentResult) -> Void)?
 
+    /// For the notch and its alerts.
+    var tell: (AppEvent) -> Void = { _ in }
+
     /// While the microphone is on Nib keeps quiet, or it would hear itself.
     var isListening: () -> Bool = { false }
 
@@ -29,6 +32,12 @@ final class PilotTasks {
     private var replays: [UUID: Routine] = [:]
     /// The text a task is about, when it came with one.
     private var documents: [UUID: AgentDocument] = [:]
+    /// A model picked for one task: "with the bigger model".
+    private var choices: [UUID: LocalReasoner.Choice] = [:]
+    /// What to know from the try before: "you pressed this yourself".
+    private var told: [UUID: String] = [:]
+    /// What was asked last, for "en stuur die ook naar Jeroen".
+    private(set) var exchange: Exchange?
     /// The last task that worked, with the steps as they can be done again.
     private(set) var last: (request: TaskRequest, steps: [RecordedStep])?
 
@@ -43,7 +52,11 @@ final class PilotTasks {
 
     // MARK: In line
 
-    func add(_ requests: [TaskRequest], reading: ScreenReading? = nil, routine: Routine? = nil, about document: AgentDocument? = nil) {
+    func add(_ requests: [TaskRequest], reading: ScreenReading? = nil, routine: Routine? = nil, about document: AgentDocument? = nil, with choice: LocalReasoner.Choice? = nil, told: String? = nil) {
+        if let first = requests.first {
+            choices[first.id] = choice
+            self.told[first.id] = told
+        }
         for request in requests {
             live.queue.append(request)
             if let routine { replays[request.id] = routine }
@@ -62,8 +75,18 @@ final class PilotTasks {
 
     func removeFromQueue(_ id: UUID) { live.queue.removeAll { $0.id == id } }
 
+    /// A command counts as well: "zoek het voorstel van vorige week", "mail die naar Anna".
+    /// "Scroll omlaag" in between doesn't change what "die" is about.
+    func note(_ asked: String, _ result: String) {
+        guard SpokenText.words(asked).count >= 4 else { return }
+        exchange = Exchange(asked: asked, result: result)
+    }
+
     /// It was taken back, so there is nothing to take back twice.
-    func forgetLast() { last = nil }
+    func forgetLast() {
+        last = nil
+        exchange = nil
+    }
 
     /// Waits until everything in line is done.
     func finishAll() async { await worker?.value }
@@ -75,6 +98,8 @@ final class PilotTasks {
         known.removeAll()
         replays.removeAll()
         documents.removeAll()
+        choices.removeAll()
+        told.removeAll()
         loop?.stop()
     }
 
@@ -106,6 +131,8 @@ final class PilotTasks {
         // Done before, with steps that mean the same today: no model needed.
         let isFromMemory = routine == nil
         if routine == nil, let steps = store.known(request) { routine = Routine(name: request.text, request: request, steps: steps) }
+        let choice = choices.removeValue(forKey: request.id) ?? settings.thinker
+        let told = self.told.removeValue(forKey: request.id)
         let prepared = prepared
         self.prepared = nil
         runner.prepare()
@@ -123,7 +150,12 @@ final class PilotTasks {
         let copied = SafetyGate.isPrivate(runner.frontApp()?.bundleIdentifier) ? nil : Self.copied(for: request)
         if document == nil, request.isQuestion, let copied { document = AgentDocument(name: "what was copied", text: copied) }
 
+        // "En wat staat er over de kosten in?" is about the same text as the question before.
+        let before = FollowUp.refersBack(request.text) && routine == nil ? exchange.flatMap { $0.isRecent() ? $0 : nil } : nil
+        if document == nil, request.isQuestion { document = before?.document }
+
         let hands = MacHands(runner: runner, context: context, settings: settings, reasoner: reasoner)
+        hands.isAway = request.isInBackground
         hands.onSay = { [weak self] text in self?.say(text) }
         hands.onPause = { [weak self] isPaused in
             self?.live.phase = isPaused ? .paused : .working
@@ -133,7 +165,7 @@ final class PilotTasks {
         var pace: TaskPace?
         var result: AgentResult
         do {
-            let mind = try await mind(for: request, routine: routine, hands: hands)
+            let mind = try await mind(for: request, choice, routine: routine, hands: hands)
             // Stopped while the model was being looked up.
             if runner.isStopped {
                 result = .stopped
@@ -142,10 +174,20 @@ final class PilotTasks {
             } else {
                 let gate = SafetyGate(request: request, countsDown: settings.askFirst)
                 let loop = AgentLoop(request: request, mind: mind, hands: hands, gate: gate)
-                loop.context = AgentLoop.Context(appNotes: { [notes = store.notes] app in notes.filter { $0.app == app }.map(\.text) },
+                var situation = AgentLoop.Context(appNotes: { [notes = store.notes] app in notes.filter { $0.app == app }.map(\.text) },
                                                  remembered: store.generalNotes, today: Self.today(),
                                                  selection: SafetyGate.isPrivate(runner.frontApp()?.bundleIdentifier) ? nil : ScreenReader.selectedText(),
-                                                 copied: document == nil ? copied : nil, document: document, prepared: reading == nil ? nil : prepared)
+                                                 copied: document == nil ? copied : nil, document: document, previous: told ?? before?.told, prepared: nil)
+                hands.begin(in: runner.frontApp(), known: reading)
+                if settings.plansFirst, routine == nil, request.mode == .act, !request.isQuestion {
+                    switch await plan(request, mind, hands, gate, situation) {
+                    case .agreed(let plan): situation.plan = plan
+                    case .none: break
+                    case .refused:
+                        runner.stop()
+                    }
+                } else if reading != nil { situation.prepared = prepared }
+                loop.context = situation
                 loop.onPhase = { [weak self] phase in
                     self?.live.phase = switch phase {
                     case .looking: .looking
@@ -161,8 +203,7 @@ final class PilotTasks {
                     self?.follow()
                 }
                 self.loop = loop
-                hands.begin(in: runner.frontApp(), known: reading)
-                result = await loop.run()
+                result = runner.isStopped ? .stopped : await loop.run()
                 hands.end()
                 pace = loop.pace
                 self.loop = nil
@@ -173,6 +214,7 @@ final class PilotTasks {
         runner.overlay.hide()
         if runner.isStopped, case .failed = result { result = .stopped }
         if isFromMemory, routine != nil { live.engine = live.engine == "Routine" ? "the steps of last time" : live.engine }
+        if result.isGood { exchange = Exchange(asked: request.text, result: result.text, steps: live.steps.filter { $0.state == .done }.map(\.text), document: document) }
         finish(request, result, recorded, routine: isFromMemory ? nil : routine, pace: pace)
     }
 
@@ -185,9 +227,35 @@ final class PilotTasks {
         return mention == .link ? CopiedText.link(in: text) : text
     }
 
-    private func mind(for request: TaskRequest, routine: Routine?, hands: MacHands) async throws -> any AgentMind {
+    private enum Agreement { case none, agreed(String), refused }
+
+    /// Has the model write down what it would do, and asks whether that is right.
+    private func plan(_ request: TaskRequest, _ mind: any AgentMind, _ hands: MacHands, _ gate: SafetyGate, _ context: AgentLoop.Context) async -> Agreement {
+        var rehearsal = request
+        rehearsal.mode = .rehearse
+        let loop = AgentLoop(request: rehearsal, mind: mind, hands: hands, gate: gate)
+        loop.context = context
+        var steps: [String] = []
+        loop.onStep = { steps.append($0.text) }
+        loop.onPhase = { [weak self] _ in
+            self?.live.phase = .thinking
+            self?.follow()
+        }
+        self.loop = loop
+        let result = await loop.run()
+        self.loop = nil
+        guard !runner.isStopped else { return .refused }
+        // One step isn't a plan, and what it can't foresee it still can try.
+        guard result.isGood, steps.count > 1 else { return .none }
+        let plan = steps.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+        runner.overlay.show(answer: plan, for: .seconds(90))
+        live.phase = .waiting
+        return await runner.askYes((runner.isDutch ? "Zal ik het zo doen?\n" : "Shall I do it like this?\n") + plan) ? .agreed(plan) : .refused
+    }
+
+    private func mind(for request: TaskRequest, _ choice: LocalReasoner.Choice, routine: Routine?, hands: MacHands) async throws -> any AgentMind {
         guard let routine else {
-            let engine = try await reasoner.engine(for: settings.thinker, .heavy)
+            let engine = try await reasoner.engine(for: choice, .heavy)
             live.engine = engine.name
             return EngineMind(reasoner: reasoner, engine: engine)
         }
@@ -206,12 +274,17 @@ final class PilotTasks {
             if plain.state == .running { plain.state = .skipped }
             return plain
         }
-        store.add(PilotEntry(spoken: routine?.name ?? request.text, result: result.text, tone: result.isGood ? .good : .attention, steps: steps.isEmpty ? nil : steps,
+        store.add(PilotEntry(spoken: routine?.title ?? request.text, result: result.text, tone: result.isGood ? .good : .attention, steps: steps.isEmpty ? nil : steps,
                              mode: request.mode, duration: duration, engine: live.engine.isEmpty ? nil : live.engine, pace: pace,
                              recorded: request.mode == .act && result.isGood && !recorded.isEmpty ? recorded.map(\.withoutText) : nil))
+        if let speed = pace?.model, speed.read > 0 { context.events.post(.modelRan(name: live.engine, speed: speed)) }
         if result.isGood {
             if request.mode == .act, !recorded.isEmpty { last = (request, recorded) }
             if let routine { store.ran(routine.id) }
+        }
+        if case .failed(let reason) = result, !(request.mode == .rehearse) {
+            live.failure = PilotLive.Failure(request: request, reason: reason, step: steps.last { $0.state != .done }?.text)
+            lookForBetter(than: live.engine)
         }
         live.end()
         switch result {
@@ -229,27 +302,37 @@ final class PilotTasks {
             onLine?("Stopped", .attention, .seconds(1.5))
         }
         // You may have looked away from a long one.
-        if duration > 45 {
+        if duration > 45 || request.isInBackground {
             switch result {
-            case .done(let text), .answer(let text): context.events.post(.taskFinished(title: text, detail: request.text))
-            case .failed(let text): context.events.post(.needsAttention(title: text, detail: request.text))
+            case .done(let text), .answer(let text): tell(.taskFinished(title: text, detail: request.text))
+            case .failed(let text): tell(.needsAttention(title: text, detail: request.text))
             case .stopped: break
             }
         }
         onFinished?(request, result)
     }
 
+    /// A better model may be on this Mac already.
+    private func lookForBetter(than name: String) {
+        guard settings.thinker != .off else { return }
+        Task { [weak self] in
+            guard let probe = await LlamaServer.probe(), LocalReasoner.isLocal(probe.url) else { return }
+            self?.live.failure?.better = ModelAdvice.better(than: name, of: probe.models)
+        }
+    }
+
     /// Keeps the notch and the companion in step with the task.
     private func follow() {
         guard live.isRunning, live.question == nil, !runner.isCountingDown else { return }
         onLine?(live.line, live.phase == .paused ? .attention : .busy, nil)
-        runner.overlay.follow(live.line, isThinking: live.phase == .thinking || live.phase == .looking)
+        // In the background Nib stays out of the way.
+        if live.request?.isInBackground != true { runner.overlay.follow(live.line, isThinking: live.phase == .thinking || live.phase == .looking) }
     }
 
     private func say(_ text: String) {
         live.said = text
         onLine?(text, .busy, nil)
-        runner.overlay.follow(text, isThinking: false)
+        if live.request?.isInBackground != true { runner.overlay.follow(text, isThinking: false) }
         speak(text)
     }
 

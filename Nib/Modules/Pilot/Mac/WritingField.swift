@@ -74,6 +74,11 @@ struct WritingField {
         return false
     }
 
+    func place(_ cursor: Int) {
+        var range = CFRange(location: max(cursor, 0), length: 0)
+        if let value = AXValueCreate(.cfRange, &range) { AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, value) }
+    }
+
     private static func isSame(_ a: String, _ b: String) -> Bool {
         func plain(_ text: String) -> String { text.replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
         return plain(a) == plain(b)

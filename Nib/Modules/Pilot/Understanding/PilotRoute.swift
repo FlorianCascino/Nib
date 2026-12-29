@@ -17,7 +17,7 @@ nonisolated enum PilotRoute: Equatable, Sendable {
         }
         // Showing and rehearsing are for tasks: a rule would just do it.
         let request = TaskRequest(sentence: text, mode: mode)
-        if mode == .act, request.mode == .act, let commands = parser.parse(text) {
+        if mode == .act, request.mode == .act, !request.isInBackground, let commands = parser.parse(text) {
             self = .commands(commands)
             return
         }

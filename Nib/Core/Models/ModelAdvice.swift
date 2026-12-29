@@ -69,6 +69,15 @@ nonisolated enum ModelAdvice {
         return fitting.first { $0.0.isLoaded && $0.1 <= best.1 + 2 }?.0 ?? best.0
     }
 
+    /// A better one for tasks than the one that was used, when it is there and fits.
+    static func better(than name: String, of models: [LlamaModel], memory: Double = memoryOfThisMac) -> LlamaModel? {
+        let used = tasks.firstIndex { $0 == pick(for: name, job: .tasks) } ?? tasks.count
+        return models.compactMap { model -> (LlamaModel, Int)? in
+            guard !model.failed, let pick = pick(for: model.id, job: .tasks), pick.memory <= memory + 0.5, let place = tasks.firstIndex(of: pick), place < used else { return nil }
+            return (model, place)
+        }.min { $0.1 < $1.1 }?.0
+    }
+
     /// The one to get on this Mac.
     static func advice(for job: Job, memory: Double = memoryOfThisMac) -> Pick? {
         picks(for: job).first { $0.memory <= memory + 0.5 }

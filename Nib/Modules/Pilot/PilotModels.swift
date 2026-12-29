@@ -66,6 +66,10 @@ final class PilotSettings {
         static let microphone = "pilot.microphone"
         static let companion = "pilot.companion"
         static let stay = "pilot.modelStays"
+        static let bothLanguages = "pilot.bothLanguages"
+        static let murmurSpeech = "pilot.murmurSpeech"
+        static let plansFirst = "pilot.plansFirst"
+        static let draftAtCursor = "pilot.draftAtCursor"
         static let leftOption = "pilot.leftOptionToo"
         static let orders = "pilot.ordersInDictation"
     }
@@ -107,6 +111,16 @@ final class PilotSettings {
     /// How long a model that Nib loaded stays ready.
     var stay: LocalReasoner.Stay { didSet { defaults.set(stay.rawValue, forKey: Key.stay) } }
 
+    /// Listen for the other of Dutch and English at the same time.
+    var bothLanguages: Bool { didSet { defaults.set(bothLanguages, forKey: Key.bothLanguages) } }
+    /// Dictate with the speech model Murmur has loaded, when it has.
+    var usesMurmurSpeech: Bool { didSet { defaults.set(usesMurmurSpeech, forKey: Key.murmurSpeech) } }
+    /// Show the steps of a bigger task first, and wait for a yes.
+    var plansFirst: Bool { didSet { defaults.set(plansFirst, forKey: Key.plansFirst) } }
+
+    /// The words you dictate show below the cursor while you talk.
+    var showsDraft: Bool { didSet { defaults.set(showsDraft, forKey: Key.draftAtCursor) } }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard, preferredLanguages: [String] = Locale.preferredLanguages) {
@@ -127,6 +141,10 @@ final class PilotSettings {
         leftOptionToo = defaults.bool(forKey: Key.leftOption)
         ordersInDictation = defaults.object(forKey: Key.orders) as? Bool ?? true
         stay = defaults.string(forKey: Key.stay).flatMap(LocalReasoner.Stay.init) ?? .hour
+        bothLanguages = defaults.bool(forKey: Key.bothLanguages)
+        usesMurmurSpeech = defaults.bool(forKey: Key.murmurSpeech)
+        plansFirst = defaults.bool(forKey: Key.plansFirst)
+        showsDraft = defaults.object(forKey: Key.draftAtCursor) as? Bool ?? true
     }
 
     /// Up to 0.12 this section was called Voice. Takes its settings along, once.
@@ -148,6 +166,9 @@ final class PilotSettings {
     var locale: Locale { Locale(identifier: language) }
     var languageName: String { Self.languages.first { $0.id == language }?.name ?? language }
     var speaksDutch: Bool { language.hasPrefix("nl") }
+    /// The other language to listen for, when that is on.
+    var otherLocale: Locale? { bothLanguages ? otherLanguage : nil }
+    var otherLanguage: Locale? { speaksDutch ? Locale(identifier: "en-US") : (language.hasPrefix("en") ? Locale(identifier: "nl-NL") : nil) }
 
     /// Dutch anywhere in the Mac's languages wins, since commands work in both.
     nonisolated static func defaultLanguage(_ preferred: [String]) -> String {

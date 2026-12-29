@@ -137,6 +137,7 @@ private struct PilotNowPage: View {
             if module.live.isRunning {
                 PilotRunningView(module: module)
             } else {
+                if let failure = module.live.failure { PilotFailureView(module: module, failure: failure) }
                 HStack(alignment: .top, spacing: Spacing.m) {
                     examples.frame(width: 262, alignment: .leading)
                     ScrollView { aside }.scrollIndicators(.never)
@@ -151,6 +152,7 @@ private struct PilotNowPage: View {
             keyRow(module.settings.commandKey, "Hold and say what you want")
             keyRow(module.settings.dictateKey, "Hold to dictate")
             keyRow(module.settings.commandKey, "Tap twice: hands-free")
+            if let shortcut = KeyboardShortcuts.getShortcut(for: .pilotQuickAsk) { keyRow(String(describing: shortcut), "Type it, from any app") }
             Text("For example").font(.caption).foregroundStyle(.white.opacity(0.55)).padding(.top, 5)
             ForEach(Self.phrases(dutch: module.settings.speaksDutch), id: \.self) { phrase in
                 Button { draft = phrase } label: {
@@ -162,9 +164,11 @@ private struct PilotNowPage: View {
         }
     }
 
-    private func keyRow(_ key: HoldKey, _ text: String) -> some View {
+    private func keyRow(_ key: HoldKey, _ text: String) -> some View { keyRow(key.title, text) }
+
+    private func keyRow(_ key: String, _ text: String) -> some View {
         HStack(spacing: Spacing.s) {
-            Text(key.title)
+            Text(key)
                 .font(NibFont.shortcut)
                 .foregroundStyle(.white.opacity(0.9))
                 .frame(width: 66)
@@ -245,11 +249,19 @@ private struct PilotSwitch: View {
 }
 
 /// Type what you want. Return starts it, ⌥Return makes a new line: one task per line.
-private struct PilotAskField: View {
+struct PilotAskField: View {
     let module: PilotModule
     @Binding var draft: String
     @Binding var mode: PilotMode
+    var onSent: () -> Void
     @FocusState private var isFocused: Bool
+
+    init(module: PilotModule, draft: Binding<String>, mode: Binding<PilotMode>, onSent: @escaping () -> Void = {}) {
+        self.module = module
+        _draft = draft
+        _mode = mode
+        self.onSent = onSent
+    }
 
     private var isOpenQuestion: Bool { module.live.question?.kind == .open }
     private var count: Int { TaskRequest.list(draft, mode: mode).count }
@@ -295,6 +307,7 @@ private struct PilotAskField: View {
         guard count > 0 else { return }
         let text = draft
         draft = ""
+        onSent()
         module.submit(text, mode: mode)
     }
 }
@@ -346,6 +359,30 @@ private struct PilotRunningView: View {
             }
         }
         .padding(.top, Spacing.xs)
+    }
+}
+
+/// A task that didn't work out: where it stopped, and what may help.
+private struct PilotFailureView: View {
+    let module: PilotModule
+    let failure: PilotLive.Failure
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                Text(failure.request.text).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.95)).lineLimit(1)
+                Spacer(minLength: 0)
+                SectionIconButton(systemImage: "xmark", help: "Leave it") { module.dismissFailure() }
+            }
+            Text(failure.reason + (failure.step.map { ". Stopped at: \($0)" } ?? "")).font(.system(size: 12)).foregroundStyle(.white.opacity(0.75)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                SectionButton(title: "Again") { module.retry(failure) }
+                if let better = failure.better { SectionButton(title: "With \(better.shortName)") { module.retry(failure, with: better) } }
+                if failure.request.mode == .act, !failure.request.isQuestion { SectionButton(title: "I'll point it out") { module.pointItOut(failure) } }
+            }
+        }
+        .padding(Spacing.s)
+        .background(RoundedRectangle(cornerRadius: Radius.row).fill(StatusTone.attention.color.opacity(0.14)))
     }
 }
 
@@ -470,7 +507,7 @@ private struct PilotEntryRow: View {
                 }
                 .padding(.leading, 14)
                 if isKeeping {
-                    TextField("Name of the routine", text: $name)
+                    TextField("Name. What differs each time goes in braces: report for {Philips}", text: $name)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .foregroundStyle(.white.opacity(0.95))
@@ -525,8 +562,8 @@ private struct PilotRoutinesPage: View {
                             : "Done with a task you do more often? Say “keep this as weekly report”. After that, “do weekly report” is enough.")
                     }
                     ForEach(module.store.routines) { routine in
-                        PilotCard(symbol: "arrow.trianglehead.2.clockwise", title: routine.name, detail: "\(routine.steps.count) steps" + (routine.lastRun.map { ", last on \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")) {
-                            SectionButton(title: "Run") { module.run(routine) }.disabled(module.live.isRunning)
+                        PilotCard(symbol: "arrow.trianglehead.2.clockwise", title: routine.title, detail: "\(routine.steps.count) steps" + (routine.lastRun.map { ", last on \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")) {
+                            SectionButton(title: "Run") { module.ask(for: routine) }.disabled(module.live.isRunning)
                             SectionIconButton(systemImage: "trash", help: "Remove this routine") { module.store.remove(routine: routine.id) }
                         }
                     }
@@ -611,6 +648,16 @@ struct PilotSettingsView: View {
     @State private var models: [LlamaModel] = []
     @State private var appleProblem: String?
     @State private var microphones: [(id: String, name: String)] = []
+    @State private var otherState: SpeechListener.LanguageState?
+
+    private func getOther() {
+        guard let locale = settings.otherLanguage else { return }
+        otherState = .downloading
+        Task {
+            try? await SpeechListener.download(locale)
+            otherState = await SpeechListener.state(of: locale)
+        }
+    }
 
     /// The two best that fit for tasks, and the best for pointing.
     private var advice: [ModelAdvice.Pick] {
@@ -648,14 +695,31 @@ struct PilotSettingsView: View {
                     ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
                     if !settings.microphone.isEmpty, !microphones.contains(where: { $0.id == settings.microphone }) { Text("Not connected").tag(settings.microphone) }
                 }
+                if settings.otherLanguage != nil { Toggle("Listen for \(settings.speaksDutch ? "English" : "Dutch") too", isOn: $settings.bothLanguages) }
+                Toggle("Use Murmur's speech model when it is loaded", isOn: $settings.usesMurmurSpeech)
+                Toggle("Show the words at the cursor while dictating", isOn: $settings.showsDraft)
                 if let error = module.lastError { Text(error).font(.caption).foregroundStyle(.orange) }
+                if settings.bothLanguages, let state = otherState {
+                    LabeledContent("\(settings.speaksDutch ? "English" : "Dutch") speech model") {
+                        switch state {
+                        case .ready: Text("On this Mac").foregroundStyle(.secondary)
+                        case .missing: Button("Get from Apple") { getOther() }
+                        case .downloading: ProgressView().controlSize(.small)
+                        case .unsupported, .unknown: Text("Not available").foregroundStyle(.orange)
+                        }
+                    }
+                }
                 Text("Nib uses the dictation model that is part of macOS. It runs on this Mac and takes no memory while you're silent. Commands work in Dutch and English in every language.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            PilotWordsSection(module: module)
+            SpeechComparisonSection(module: module)
+
             Section("Keys") {
                 keyPicker("Hold to dictate", $settings.dictateKey, other: settings.commandKey)
                 keyPicker("Hold to give a command", $settings.commandKey, other: settings.dictateKey)
+                KeyboardShortcuts.Recorder("Type what you want:", name: .pilotQuickAsk)
                 if settings.commandKey == .rightOption {
                     Toggle("The left ⌥ works too", isOn: $settings.leftOptionToo)
                 }
@@ -674,6 +738,7 @@ struct PilotSettingsView: View {
                 Toggle("Count down before sending, deleting or merging", isOn: $settings.askFirst)
                 Text("Paying, ordering and signing always wait for your yes, and so does anything hard to undo that you didn't ask for. Passwords and privacy settings Nib leaves to you.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Show the plan of a task first", isOn: $settings.plansFirst)
                 Toggle("Nib flies along over the screen", isOn: $settings.showsCompanion)
                 Toggle("Read answers aloud", isOn: $settings.speaks)
             }
@@ -743,6 +808,10 @@ struct PilotSettingsView: View {
             if let probe = await LlamaServer.probe(), LocalReasoner.isLocal(probe.url) { models = probe.models }
         }
         .onChange(of: settings.language) { module.refreshLanguage() }
+        .task(id: "\(settings.language) \(settings.bothLanguages)") {
+            guard settings.bothLanguages, let locale = settings.otherLanguage else { return }
+            otherState = await SpeechListener.state(of: locale)
+        }
         .onChange(of: settings.showsCompanion) { module.applyCompanion() }
         .onChange(of: settings.stay) { module.reasoner.stay = settings.stay }
         .onChange(of: settings.dictateKey) { module.applyKeys() }

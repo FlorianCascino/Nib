@@ -21,6 +21,23 @@ nonisolated enum PasteContent: Equatable, Sendable {
 /// What someone may call a thing they copied.
 nonisolated enum CopiedKind: String, Codable, Sendable { case link, mail, image, file }
 
+/// When something was copied, as people say it.
+nonisolated enum CopiedMoment: String, Codable, Sendable {
+    case morning, afternoon, evening, today, yesterday
+
+    /// The time it stands for, seen from now.
+    func holds(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> Bool {
+        let hour = calendar.component(.hour, from: date)
+        switch self {
+        case .yesterday: return calendar.date(byAdding: .day, value: -1, to: now).map { calendar.isDate(date, inSameDayAs: $0) } ?? false
+        case .today: return calendar.isDate(date, inSameDayAs: now)
+        case .morning: return calendar.isDate(date, inSameDayAs: now) && hour < 12
+        case .afternoon: return calendar.isDate(date, inSameDayAs: now) && (12..<18).contains(hour)
+        case .evening: return calendar.isDate(date, inSameDayAs: now) && hour >= 18
+        }
+    }
+}
+
 /// Finds a link or a mail address in copied text.
 nonisolated enum CopiedText {
     /// The text when it is one link and nothing else, otherwise the first link in it.

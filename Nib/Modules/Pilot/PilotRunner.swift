@@ -28,6 +28,8 @@ final class PilotRunner {
     /// Something for a model, after a command did its part.
     var onTask: ((TaskRequest) -> Void)?
     let agenda = AgendaKeeper()
+    /// What you asked to remember about an app: "in Teams schrijf ik kort".
+    var notes: (String) -> [String] = { _ in [] }
     /// The language to answer in, from what was said.
     var isDutch = false
 

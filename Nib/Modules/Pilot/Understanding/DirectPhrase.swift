@@ -64,8 +64,10 @@ nonisolated enum DirectPhrase {
             // "Plak wat ik vanochtend uit Excel kopieerde", "plak de link die ik uit Slack gekopieerd heb"
             if has("kopieerde", "gekopieerd", "copied") {
                 let kind = words.lazy.compactMap { WritingPhrase.kinds[$0] }.first
-                let about = words.dropFirst().filter { !small.contains($0) && WritingPhrase.kinds[$0] == nil && !["wat", "what", "kopieerde", "gekopieerd", "copied", "heb", "had", "have", "uit", "from", "net", "vanochtend", "vanmiddag", "gisteren", "earlier", "this", "morning", "yesterday", "straks", "daarnet", "eerder", "over", "about", "tekst", "text", "hier", "here", "erin"].contains($0) }
-                return .nib(about.isEmpty && kind == nil ? .paste(1) : .pasteAbout(about, kind))
+                let moments: [String: CopiedMoment] = ["vanochtend": .morning, "vanmorgen": .morning, "morning": .morning, "vanmiddag": .afternoon, "afternoon": .afternoon, "vanavond": .evening, "gisteren": .yesterday, "gister": .yesterday, "yesterday": .yesterday, "vandaag": .today, "today": .today]
+                let moment = words.lazy.compactMap { moments[$0] }.first
+                let about = words.dropFirst().filter { !small.contains($0) && WritingPhrase.kinds[$0] == nil && moments[$0] == nil && !["wat", "what", "kopieerde", "gekopieerd", "copied", "heb", "had", "have", "uit", "from", "net", "earlier", "this", "straks", "daarnet", "eerder", "over", "about", "tekst", "text", "hier", "here", "erin"].contains($0) }
+                return .nib(about.isEmpty && kind == nil && moment == nil ? .paste(1) : .pasteAbout(about, kind, moment))
             }
         }
 

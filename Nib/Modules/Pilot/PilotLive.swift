@@ -13,6 +13,17 @@ final class PilotLive {
 
     enum Phase: Equatable { case looking, thinking, working, waiting, paused }
 
+    /// The last task went wrong: where, and what might help.
+    struct Failure: Equatable {
+        var request: TaskRequest
+        var reason: String
+        /// The step it was at.
+        var step: String?
+        /// A better model that is on this Mac.
+        var better: LlamaModel?
+    }
+    var failure: Failure?
+
     /// The task that runs now.
     var request: TaskRequest?
     var steps: [StepRecord] = []
@@ -30,6 +41,7 @@ final class PilotLive {
 
     func begin(_ request: TaskRequest) {
         self.request = request
+        failure = nil
         steps = []
         phase = .looking
         started = .now

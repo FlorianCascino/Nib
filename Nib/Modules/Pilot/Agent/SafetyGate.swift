@@ -179,6 +179,16 @@ nonisolated struct SafetyGate: Sendable {
         }
     }
 
+    /// Whether a step throws away what was picked before it: ⌘⌫ in the Finder, a Delete button.
+    static func deletesWhatIsPicked(_ step: AgentStep, in view: AgentView) -> Bool {
+        switch step {
+        case .press(let key, _): key.key == "delete" && key.modifiers.contains(.command) && view.snapshot.bundleID == "com.apple.finder"
+        case .click(.element(let number), _): view.element(number).map { $0.kind == .button && action(on: $0.label, isLink: false)?.verb == delete.verb } ?? false
+        case .menu(let path): action(on: path.last ?? "", isLink: false)?.verb == delete.verb
+        default: false
+        }
+    }
+
     private func clicking(_ target: AgentTarget, in view: AgentView) -> Verdict {
         let element: ScreenElement?
         let label: String

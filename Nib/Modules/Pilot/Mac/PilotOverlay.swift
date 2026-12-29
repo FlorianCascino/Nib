@@ -27,6 +27,14 @@ final class PilotOverlay {
     private(set) var ring: CGRect?
     private(set) var grid: CGRect?
     private(set) var companion: Companion?
+    /// What you are dictating, just below the cursor until it is typed.
+    private(set) var draft: Draft?
+
+    struct Draft: Equatable {
+        /// The cursor: global points, origin at the top left.
+        var caret: CGRect
+        var text: String
+    }
 
     /// The setting. Off: rings and numbers still show, Nib stays at the notch.
     @ObservationIgnored var showsCompanion = true
@@ -121,7 +129,7 @@ final class PilotOverlay {
 
     /// Without the panels there is nothing to draw, so nothing costs anything.
     private func closeIfEmpty() {
-        guard marks.isEmpty, ring == nil, grid == nil, companion == nil else { return }
+        guard marks.isEmpty, ring == nil, grid == nil, companion == nil, draft == nil else { return }
         panels.forEach { $0.orderOut(nil) }
         panels = []
     }
@@ -134,6 +142,16 @@ final class PilotOverlay {
         panels.forEach { $0.orderOut(nil) }
         screens = now
         panels = NSScreen.screens.map(makePanel)
+    }
+
+    /// The words while they are being said. `nil` takes them away.
+    func show(draft: Draft?) {
+        guard draft != self.draft else { return }
+        guard let draft else {
+            self.draft = nil
+            return closeIfEmpty()
+        }
+        update(keepsFade: true) { self.draft = draft }
     }
 
     // MARK: Where Nib stands
@@ -221,11 +239,30 @@ private struct PilotOverlayView: View {
                 CompanionView(companion: companion, area: area)
                     .transition(.opacity)
             }
+            if let draft = overlay.draft, area.contains(CGPoint(x: draft.caret.midX, y: draft.caret.midY)) { self.draft(draft) }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.82), value: overlay.companion)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .accessibilityHidden(true)
+    }
+
+    private func draft(_ draft: PilotOverlay.Draft) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let width: CGFloat = 380
+        let isLow = draft.caret.maxY - area.minY > area.height - 90
+        return Text(draft.text)
+            .font(.system(size: 13))
+            .foregroundStyle(.white.opacity(0.95))
+            // The end is what you are saying now.
+            .lineLimit(2)
+            .truncationMode(.head)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(shape.fill(Color.black.opacity(0.85)))
+            .overlay(shape.strokeBorder(NibColor.lilac.opacity(0.5), lineWidth: 1))
+            .frame(width: width, height: 60, alignment: isLow ? .bottomLeading : .topLeading)
+            .offset(x: min(max(8, draft.caret.minX - area.minX - 6), area.width - width - 8), y: isLow ? draft.caret.minY - area.minY - 66 : draft.caret.maxY - area.minY + 6)
     }
 
     private func label(_ mark: PilotOverlay.Mark) -> some View {

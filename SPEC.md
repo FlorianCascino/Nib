@@ -684,19 +684,21 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 
 **Release 0.15.0: understands you better, and tells you why**
 
-**T85. Going on.** "En stuur die ook naar Jeroen" goes on in the last task's conversation for 5 minutes.
+**T85. Going on.** "En stuur die ook naar Jeroen", "en hoeveel was dat in Q3?": a sentence that points back takes along what was asked, what was done and how it ended, for 5 minutes, after a command as well as after a task. A question about a text stays about that text.
 
-**T86. Routines with blanks.** `{naam}` in a routine asks for it or takes it from the sentence ("weekrapport voor Philips"). "Draai mijn opdracht …" runs a command of the Shortcuts app (in 0.14.0). A quick field by its own key, without opening the panel.
+**T86. Routines with blanks.** `{Philips}` in the name of a routine is the part that differs: "weekrapport voor Shell" fills it in everywhere, and without a name Nib asks. "Bewaar dit als weekrapport waarbij Philips wisselt" makes one. "Draai mijn opdracht …" runs a command of the Shortcuts app (in 0.14.0). A field to type in, by its own key (⌃⌥P), without opening the panel; the app you are in stays in front.
 
-**T87. Your words.** A list of names and terms for the recogniser, with what it tends to hear instead; correcting a word adds it. Names on screen come along while dictating too. English sentences in a Dutch day: the other language gets a second try when the first gives nothing sensible.
+**T87. Your words.** A list of names and terms (Settings → Pilot) that the recogniser expects and that are put right afterwards; "nee, het is Deloitte, niet de lojte" adds one and corrects what was just typed. Names on screen come along while dictating too. Off unless you turn them on: listening for the other of Dutch and English at the same time (`LanguageChoice` picks the one that makes sense), and Murmur's speech model for the final text when Murmur has it loaded (127.0.0.1:9941; the sound stays in memory). Settings compares the two on ten sentences you read aloud. While you dictate, the words show at the cursor.
 
-**T88. A style per app.** Tidying up what you dictate can be short in Teams and formal in Outlook.
+**T88. A style per app.** What you asked to remember for an app ("onthoud voor Teams: schrijf kort") now counts when Nib writes, rewrites or tidies up a text there.
 
-**T89. Why not, and what now.** A task that fails says at which step and offers: again, with the bigger model, or point it out yourself. What you point out is remembered for that app. A task of several apps shows its plan first when you want that.
+**T89. Why not, and what now.** A task that fails says at which step and offers: again, with a better model that is on this Mac, or point it out yourself. Then you click the right place once; Nib remembers its name for that app and goes on from there. "Show the plan of a task first" (off) has the model write the steps, and waits for a yes.
 
-**T90. Trial tasks.** Forty tasks on the pretend Mac with a real model, run by hand per release (`PilotTrials`), so a change to the prompt can't quietly make things worse.
+**T90. Trial tasks.** Forty tasks on the pretend Mac with a real model, run by hand per release (`PilotTrials`), so a change to the prompt can't quietly make things worse. On 29 December, Qwen3.5 4B did 33 of 40 right in a full round. Looking at the seven misses led to six changes in Nib: a step held back by a condition may come again, one choice out of several can't be put off, a reminder stays a reminder, no Calendar app for a new appointment, nothing is thrown away that the sentence isn't about, and where things are in System Settings. Those seven again: four right. The other three are the model's own: it types in the wrong field, or an amount or number it made up. Nib stops the made-up amounts; larger models weren't tried here.
 
-**T91. While you work on.** "… op de achtergrond": a task works in another window without the mouse or your keyboard, in apps where Nib can press and fill in things directly. Where it can't, it says so and asks for the screen.
+**T91. While you work on.** "… op de achtergrond", "terwijl ik verder werk": a task works in another window without the mouse or your keyboard, by pressing and filling in through Accessibility and by keys sent to that one app. What an app doesn't take from behind, Nib asks to bring it forward for. Messages of tasks that finish during your focus time wait until it is over; questions don't.
+
+**Also in 0.15.0.** "Plak wat ik vanochtend uit Excel kopieerde"; the Server room shows how fast a model was the last time Pilot used it.
 
 **Left out on purpose.** Cloud models; a picture with every step; always listening for "Hé Nib"; guessing ahead with a second model (was slower where others measured it on an M1 Max; first see what T78 shows).
 

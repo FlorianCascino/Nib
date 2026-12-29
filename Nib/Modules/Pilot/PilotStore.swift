@@ -9,6 +9,7 @@ final class PilotStore {
         var entries: [PilotEntry] = []
         var routines: [Routine] = []
         var notes: [PilotNote] = []
+        var words: [SpokenWord] = []
 
         init() {}
 
@@ -18,6 +19,7 @@ final class PilotStore {
             entries = (try? values.decode([PilotEntry].self, forKey: .entries)) ?? []
             routines = (try? values.decode([Routine].self, forKey: .routines)) ?? []
             notes = (try? values.decode([PilotNote].self, forKey: .notes)) ?? []
+            words = (try? values.decode([SpokenWord].self, forKey: .words)) ?? []
         }
     }
 
@@ -45,6 +47,7 @@ final class PilotStore {
     var entries: [PilotEntry] { contents.entries }
     var routines: [Routine] { contents.routines }
     var notes: [PilotNote] { contents.notes }
+    var words: [SpokenWord] { contents.words }
 
     nonisolated static func kept(_ entries: [PilotEntry], now: Date) -> [PilotEntry] {
         Array(entries.filter { now.timeIntervalSince($0.date) < lifetime }.prefix(maximumEntries))
@@ -59,7 +62,7 @@ final class PilotStore {
     /// The steps of the same request that went well not long ago, when they mean the same
     /// today. Asked again within minutes, it probably wasn't right the first time.
     func known(_ request: TaskRequest, now: Date = .now) -> [RecordedStep]? {
-        guard request.mode == .act, !request.isQuestion, !request.wantsToKnow else { return nil }
+        guard request.mode == .act, !request.isQuestion, !request.wantsToKnow, !FollowUp.refersBack(request.text) else { return nil }
         let words = SpokenText.normalize(request.text)
         guard let entry = contents.entries.first(where: { SpokenText.normalize($0.spoken) == words && ($0.mode ?? .act) == .act }), entry.tone == .good,
               now.timeIntervalSince(entry.date) > 600, let steps = entry.recorded, !steps.isEmpty, steps.allSatisfy(\.isAlwaysTheSame) else { return nil }
@@ -89,6 +92,20 @@ final class PilotStore {
         contents.notes.insert(PilotNote(text: String(text.prefix(300)), app: app), at: 0)
         save()
     }
+
+    /// A word to expect, and what was heard instead of it.
+    func learn(_ word: String, heard: String? = nil) {
+        let index = contents.words.firstIndex { $0.word.lowercased() == word.lowercased() }
+        var entry = index.map { contents.words[$0] } ?? SpokenWord(word: word)
+        entry.word = word
+        if let heard, !heard.isEmpty, !entry.heard.contains(where: { $0.lowercased() == heard.lowercased() }) { entry.heard.append(heard) }
+        if let index { contents.words[index] = entry } else { contents.words.insert(entry, at: 0) }
+        // The other way round no longer holds.
+        if let heard { contents.words.removeAll { $0.word.lowercased() == heard.lowercased() && $0.id != entry.id } }
+        save()
+    }
+
+    func remove(word id: UUID) { contents.words.removeAll { $0.id == id }; save() }
 
     func remove(note id: UUID) { contents.notes.removeAll { $0.id == id }; save() }
 

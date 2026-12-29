@@ -22,7 +22,7 @@ Drop `Nib-build-N.zip` into `~/Office projects/2612 Assistant/Updates/`. Nib sho
 
 Say or type what you want; Nib does it on the Mac, or shows where to click. Simple commands run on rules. Tasks need a model that runs on this Mac: one from the Llama app (Settings → Pilot shows which fits) or Apple's built-in one. Nothing goes to another computer. Details: SPEC.md, Milestones S and T.
 
-What it does without a model: pasting and editing while you write ("plak de link die ik gekopieerd heb", "wis de laatste zin", "verstuur"), buttons, keys, apps, windows, sound and music, the calendar and reminders of this Mac, files, commands of the Shortcuts app, and Nib's own sections. "Elke werkdag om negen uur …" repeats, "als Murmur klaar is …" waits for something to happen; both are listed in the section with a switch. **Test Pilot** in Settings tells what is missing or slow.
+What it does without a model: pasting and editing while you write ("plak de link die ik gekopieerd heb", "wis de laatste zin", "verstuur"), buttons, keys, apps, windows, sound and music, the calendar and reminders of this Mac, files, commands of the Shortcuts app, and Nib's own sections. "Elke werkdag om negen uur …" repeats, "als Murmur klaar is …" waits for something to happen; both are listed in the section with a switch. **Test Pilot** in Settings tells what is missing or slow. ⌃⌥P opens a field to type in when you can't talk. "… op de achtergrond" leaves your screen alone.
 
 ## Permissions
 
@@ -43,5 +43,5 @@ scripts/measure.sh 60   # average/peak CPU and memory of the running app
 
 - Clipboard history, snippets and focus sessions: `~/Library/Application Support/Nib/Nib.store` (SwiftData)
 - App shortcuts: `~/Library/Application Support/Nib/app-shortcuts.json` (hand-editable)
-- Pilot's history, routines and notes: `~/Library/Application Support/Nib/pilot.json`
+- Pilot's history, routines, notes and words: `~/Library/Application Support/Nib/pilot.json`
 - Settings and recorded shortcuts: `defaults read com.fcascino.nib`

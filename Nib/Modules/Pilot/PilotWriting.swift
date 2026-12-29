@@ -83,12 +83,32 @@ extension PilotRunner {
     private func tidied(_ text: String) async -> String? {
         guard settings.tidy, text.count > 12 else { return text }
         let request = "Fix punctuation, capitals and obvious recognition mistakes. Remove hesitations such as uh. Change no other words."
-        let answer = try? await reasoner.write(request, text: text, with: settings.thinker)
+        let answer = try? await reasoner.write(request, text: text, with: settings.thinker, guidance: style())
         if isStopped { return nil }
         guard let better = answer,
               // A model that starts answering or shortening isn't tidying.
               Double(better.count) > 0.6 * Double(text.count), Double(better.count) < 1.5 * Double(text.count) else { return text }
         return better
+    }
+
+    /// How this person writes in the app in front, from the notes they made.
+    private func style() -> String? {
+        guard let app = frontApp()?.localizedName else { return nil }
+        let lines = notes(app)
+        return lines.isEmpty ? nil : "What the person said about texts in \(app): " + lines.joined(separator: " ")
+    }
+
+    /// Puts a word right in what was just typed: the last time it stands before the cursor.
+    func correct(_ heard: String, to word: String) async {
+        guard let last = lastTyped, last.text.localizedCaseInsensitiveContains(heard), last.pid == frontApp()?.processIdentifier, let field = WritingField.focused(), field.isText,
+              let text = field.text, let cursor = field.selection?.lowerBound, cursor <= text.utf16.count else { return }
+        let before = TextParts.text(0..<cursor, of: text)
+        guard let found = before.range(of: heard, options: [.caseInsensitive, .backwards]) else { return }
+        let range = found.lowerBound.utf16Offset(in: before)..<found.upperBound.utf16Offset(in: before)
+        guard await field.select(range, expecting: String(before[found])) else { return }
+        await input.type(word)
+        try? await Task.sleep(for: .milliseconds(80))
+        field.place(cursor + word.utf16.count - range.count)
     }
 
     // MARK: Pasting
@@ -206,7 +226,7 @@ extension PilotRunner {
         if selected != nil, let copied { order += "\nThe copied text that the request is about:\n<text>\n\(copied)\n</text>" }
         onProgress?("Writing on this Mac…", .busy)
         do {
-            var result = PromptRequest.withoutPreamble(try await reasoner.write(order, text: selected ?? copied, with: settings.thinker, guidance: PromptRequest.guidance(for: request)))
+            var result = PromptRequest.withoutPreamble(try await reasoner.write(order, text: selected ?? copied, with: settings.thinker, guidance: [PromptRequest.guidance(for: request), style()].compactMap(\.self).joined(separator: "\n")))
             guard !isStopped else {
                 giveBack()
                 return .failed("Stopped")

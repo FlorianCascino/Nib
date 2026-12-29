@@ -60,8 +60,9 @@ final class ClipboardModule: AssistantModule {
         switch request {
         case .paste(let index):
             found = store.allItems()[safe: index].map { ($0, $0.pasteContent) }
-        case .pasteAbout(let words, let kind):
+        case .pasteAbout(let words, let kind, let moment):
             for item in store.allItems() {
+                if let moment, !moment.holds(item.createdAt) { continue }
                 guard let content = Self.content(of: item, kind) else { continue }
                 let source = item.sourceBundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.deletingPathExtension().lastPathComponent } ?? ""
                 guard NibRequest.names(words, item.searchableText, source) else { continue }
@@ -72,8 +73,8 @@ final class ClipboardModule: AssistantModule {
         }
         guard let found else {
             return switch request {
-            case .pasteAbout(_, .link): reply.answer("Er is geen link gekopieerd", "No link was copied", isGood: false)
-            case .pasteAbout(_, .image): reply.answer("Er is geen afbeelding gekopieerd", "No picture was copied", isGood: false)
+            case .pasteAbout(_, .link, _): reply.answer("Er is geen link gekopieerd", "No link was copied", isGood: false)
+            case .pasteAbout(_, .image, _): reply.answer("Er is geen afbeelding gekopieerd", "No picture was copied", isGood: false)
             default: reply.answer("Zoiets staat niet bij wat je gekopieerd hebt", "There is nothing like that in the clipboard history", isGood: false)
             }
         }

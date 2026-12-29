@@ -10,7 +10,7 @@ struct PilotPhraseTests {
         #expect(PilotPhrase("save this as \"weekly report\"") == .keepRoutine("weekly report"))
         #expect(PilotPhrase("onthoud dit als routine ochtend") == .keepRoutine("ochtend"))
         for sentence in ["Doe weekrapport", "weekrapport", "Nib, doe het weekrapport".replacingOccurrences(of: "het ", with: ""), "voer weekrapport uit"] {
-            #expect(PilotPhrase(sentence, routines: [routine]) == .runRoutine(routine.id), "\(sentence)")
+            #expect(PilotPhrase(sentence, routines: [routine]) == .runRoutine(routine.id, .yes), "\(sentence)")
         }
         #expect(PilotPhrase("doe jaarrapport", routines: [routine]) == nil)
     }

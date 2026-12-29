@@ -87,6 +87,9 @@ nonisolated enum ScreenReader {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1)
     }()
 
+    /// For who asks an app something without reading its screen.
+    static func keepPatience() { _ = patience }
+
     private static let chromium = ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser", "org.chromium", "com.vivaldi"]
 
     /// Asks Electron apps and Chromium browsers for their full accessibility tree. True when
@@ -363,6 +366,38 @@ nonisolated enum ScreenReader {
     @concurrent
     static func focus(_ ref: ElementRef) async -> Bool {
         AXUIElementSetAttributeValue(ref.element, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+    }
+
+    /// Puts text in a field from the outside. True when it is really there.
+    @concurrent
+    static func set(_ ref: ElementRef, to text: String) async -> Bool {
+        _ = AXUIElementSetAttributeValue(ref.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        guard AXUIElementSetAttributeValue(ref.element, kAXValueAttribute as CFString, text as CFString) == .success else { return false }
+        for _ in 0..<5 {
+            if attribute(ref.element, kAXValueAttribute) as? String == text { return true }
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        return false
+    }
+
+    /// What is under a point: its name, or that of the button it is part of.
+    static func thing(at point: CGPoint) -> (label: String, kind: ElementKind, pid: pid_t)? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.4)
+        var found: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &found) == .success, var element = found else { return nil }
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        for _ in 0..<5 {
+            AXUIElementSetMessagingTimeout(element, 0.3)
+            func text(_ name: String) -> String { (attribute(element, name) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+            let kind = ScreenReader.kind(role: text(kAXRoleAttribute), subrole: text(kAXSubroleAttribute))
+            let label = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute].map(text).first { !$0.isEmpty } ?? (kind == .text ? text(kAXValueAttribute) : "")
+            if !label.isEmpty, label.count < 120 { return (label, kind, pid) }
+            guard let parent = AX.element(attribute(element, kAXParentAttribute)) else { break }
+            element = parent
+        }
+        return nil
     }
 
     /// Where the control is now; it may have moved since it was read.

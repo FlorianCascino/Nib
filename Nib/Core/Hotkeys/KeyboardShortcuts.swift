@@ -19,6 +19,7 @@ enum KeyboardShortcuts {
         static let b = Key(rawValue: kVK_ANSI_B)
         static let c = Key(rawValue: kVK_ANSI_C)
         static let v = Key(rawValue: kVK_ANSI_V)
+        static let p = Key(rawValue: kVK_ANSI_P)
         static let space = Key(rawValue: kVK_Space)
     }
 

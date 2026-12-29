@@ -14,8 +14,8 @@ nonisolated enum NibRequest: Equatable, Codable, Sendable {
     /// 0 is what is on the clipboard now, 1 what was there before it.
     case paste(Int)
     /// The latest thing in the clipboard history that has these words in it or comes from
-    /// that app, and is of that kind.
-    case pasteAbout([String], CopiedKind?)
+    /// that app, and is of that kind and from that time.
+    case pasteAbout([String], CopiedKind?, CopiedMoment? = nil)
     /// What came in and is still there.
     case alerts
     /// The app or page of the newest alert, or of the one that has these words.
