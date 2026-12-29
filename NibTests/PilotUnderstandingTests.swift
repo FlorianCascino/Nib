@@ -95,7 +95,7 @@ private func one(_ text: String) -> PilotCommand? {
 
     @Test func switches() {
         #expect(one("vink akkoord aan") == .click(SpokenTarget(phrase: "akkoord", kind: .checkbox, desired: true), .single))
-        #expect(one("zet wifi uit") == .click(SpokenTarget(phrase: "wifi", kind: .checkbox, desired: false), .single))
+        #expect(one("zet bluetooth uit") == .click(SpokenTarget(phrase: "bluetooth", kind: .checkbox, desired: false), .single))
         #expect(one("zet een vinkje bij rapport") == .click(SpokenTarget(kind: .checkbox, near: "rapport", desired: true), .single))
     }
 

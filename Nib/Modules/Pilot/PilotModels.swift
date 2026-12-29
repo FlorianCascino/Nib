@@ -14,6 +14,10 @@ nonisolated struct PilotEntry: Identifiable, Codable, Equatable, Sendable {
     var duration: Double?
     /// The model that did the thinking.
     var engine: String?
+    /// Where the time went.
+    var pace: TaskPace?
+    /// The steps as they can be done again. What was typed is left out of them.
+    var recorded: [RecordedStep]?
 }
 
 /// A command for later: "klik om half vier op het vinkje".
@@ -61,6 +65,9 @@ final class PilotSettings {
         static let speaks = "pilot.speaksAnswers"
         static let microphone = "pilot.microphone"
         static let companion = "pilot.companion"
+        static let stay = "pilot.modelStays"
+        static let leftOption = "pilot.leftOptionToo"
+        static let orders = "pilot.ordersInDictation"
     }
 
     static let languages: [(id: String, name: String)] = [
@@ -91,6 +98,15 @@ final class PilotSettings {
     /// Nib flies along over the screen while it works.
     var showsCompanion: Bool { didSet { defaults.set(showsCompanion, forKey: Key.companion) } }
 
+    /// The left ⌥ does the same as the right one. Off, because that is a key you also hold
+    /// for other things.
+    var leftOptionToo: Bool { didSet { defaults.set(leftOptionToo, forKey: Key.leftOption) } }
+    /// "Plak de link" and "nieuwe regel" do something while you dictate.
+    var ordersInDictation: Bool { didSet { defaults.set(ordersInDictation, forKey: Key.orders) } }
+
+    /// How long a model that Nib loaded stays ready.
+    var stay: LocalReasoner.Stay { didSet { defaults.set(stay.rawValue, forKey: Key.stay) } }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard, preferredLanguages: [String] = Locale.preferredLanguages) {
@@ -108,6 +124,9 @@ final class PilotSettings {
         speaks = defaults.bool(forKey: Key.speaks)
         microphone = defaults.string(forKey: Key.microphone) ?? ""
         showsCompanion = defaults.object(forKey: Key.companion) as? Bool ?? true
+        leftOptionToo = defaults.bool(forKey: Key.leftOption)
+        ordersInDictation = defaults.object(forKey: Key.orders) as? Bool ?? true
+        stay = defaults.string(forKey: Key.stay).flatMap(LocalReasoner.Stay.init) ?? .hour
     }
 
     /// Up to 0.12 this section was called Voice. Takes its settings along, once.

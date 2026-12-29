@@ -10,17 +10,25 @@ final class ScriptedMind: AgentMind {
     var isCompact = false
     let isReplay = false
     var answers: [String]
+    /// The last message of every turn.
     private(set) var prompts: [String] = []
+    private(set) var chats: [[ChatMessage]] = []
+    var chatLimit = 0
+    /// Turns whose answer stops halfway its last line.
+    var cutOffTurns: Set<Int> = []
 
     init(_ answers: String...) { self.answers = answers }
 
-    func plan(system: String, user: String, picture: Data?, maxLines: Int) -> AsyncThrowingStream<String, Error> {
-        prompts.append(user)
+    func plan(_ chat: [ChatMessage], picture: Data?, maxLines: Int) -> AsyncThrowingStream<PlanPiece, Error> {
+        prompts.append(chat.last?.text ?? "")
+        chats.append(chat)
+        let isCutOff = cutOffTurns.contains(prompts.count)
         let answer = answers.isEmpty ? "fail \"script ended\"" : answers.removeFirst()
         return AsyncThrowingStream { output in
             // In pieces, as a server sends it.
             var rest = Substring(answer)
-            while !rest.isEmpty { output.yield(String(rest.prefix(7))); rest = rest.dropFirst(7) }
+            while !rest.isEmpty { output.yield(.text(String(rest.prefix(7)))); rest = rest.dropFirst(7) }
+            if isCutOff { output.yield(.cutOff) }
             output.finish()
         }
     }
@@ -173,6 +181,18 @@ struct AgentLoopTests {
         #expect(result.isGood)
         #expect(mac.state["merged"] == "yes")
         #expect(mac.countdowns.count == 2)
+    }
+
+    /// "… als alle checks groen zijn": the merge is held back once, and may then really happen.
+    @Test func aConditionHoldsBackOnlyOnce() async throws {
+        let mac = SimMac.office()
+        mac.front = "Safari"
+        mac.state["url"] = "github.com/pull/41"
+        let merge = ScreenTable(mac.snapshot()).number(of: "Merge pull request", in: mac.snapshot())
+        let mind = ScriptedMind("click \(merge)", "note \"Alle checks zijn groen\"\nclick \(merge)", "done \"Gemerged\"")
+        _ = await run("Merge deze pull request als alle checks groen zijn", on: mac, mind)
+        #expect(mac.state["mergeAsked"] == "yes")
+        #expect(try #require(mind.prompts.dropFirst().first).contains("the task has a condition"))
     }
 
     @Test func aFailedCheckGoesOn() async {
@@ -406,7 +426,7 @@ struct SafetyGateTests {
 extension ScreenTable {
     /// The number of the thing with this name.
     func number(of label: String, in snapshot: ScreenSnapshot) -> Int {
-        (ids.firstIndex { snapshot.elements[$0].label == label } ?? -1) + 1
+        numbered.first { snapshot.elements[$0.id].label == label }?.number ?? 0
     }
 }
 
@@ -418,5 +438,155 @@ struct GrammarTests {
             #expect(grammar.contains("\"\(key)\""), "\(key)")
             #expect(PlanLine.parse("press cmd+\(key)") != nil, "\(key)")
         }
+    }
+}
+
+/// One conversation per task: the screen once, then only what is different.
+@MainActor
+struct AgentChatTests {
+    private func table(_ labels: [String], after old: ScreenTable? = nil) -> ScreenTable {
+        var snapshot = ScreenSnapshot()
+        snapshot.elements = labels.enumerated().map { index, label in
+            let isText = label.hasPrefix("“")
+            var element = ScreenElement(id: index, parent: nil, kind: isText ? .text : .button, label: label, frame: CGRect(x: 0, y: index * 30, width: 100, height: 20))
+            element.end = index + 1
+            return element
+        }
+        return ScreenTable(snapshot, after: old)
+    }
+
+    @Test func thingsKeepTheirNumber() {
+        let first = table(["Back", "Search", "Reply", "Archive", "“3 messages"])
+        let second = table(["Back", "Search", "Forward", "Reply", "Archive", "“4 messages"], after: first)
+        #expect(second.numbered.map(\.number) == [1, 2, 5, 3, 4])
+        #expect(second.changes?.contains("New, below 2:\n5 button \"Forward\"") == true)
+        #expect(second.changes?.contains("No longer there: \"“3 messages\"") == true)
+        // A number that is gone never means something else.
+        let third = table(["Back", "Search", "Reply", "Archive", "Delete"], after: second)
+        #expect(third.numbered.map(\.number) == [1, 2, 3, 4, 6])
+        #expect(third.changes?.contains("Gone: 5") == true)
+        #expect(table(["Back", "Search", "Reply", "Archive", "Delete"], after: third).changes == "")
+    }
+
+    @Test func anotherScreenIsAWholeNewList() {
+        let first = table(["Back", "Search", "Reply", "Archive"])
+        let second = table(["Cancel", "Add", "Reply"], after: first)
+        #expect(second.changes == nil)
+        #expect(second.numbered.map(\.number) == [5, 6, 7])
+        #expect(ScreenTable.ranges([3, 7, 8, 9, 12]) == "3, 7-9, 12")
+    }
+
+    @Test func aStateIsAChangeNotANewThing() {
+        let mac = SimMac.office()
+        mac.front = "Safari"; mac.state["url"] = "form.example"
+        let first = ScreenTable(mac.snapshot())
+        mac.state["first"] = "Jan"
+        let second = ScreenTable(mac.snapshot(), after: first)
+        #expect(second.numbered.map(\.number) == first.numbered.map(\.number))
+        #expect(second.changes?.contains("field \"Voornaam\" = \"Jan\"") == true)
+        #expect(second.changes?.contains("New") == false)
+    }
+
+    @Test func onlyTellsWhatIsNew() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("open \"Mail\"", "click 9", "click 14", "done \"ok\"")
+        mind.chatLimit = 60_000
+        let request = TaskRequest(sentence: "Lees de mail van Anna en antwoord dat het goed is")
+        let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+        _ = await loop.run()
+        #expect(mind.chats.count == 4)
+        // Every message that was told stays exactly as it was.
+        for (earlier, later) in zip(mind.chats, mind.chats.dropFirst()) { #expect(Array(later.prefix(earlier.count)) == earlier) }
+        #expect(mind.prompts[1].contains("a new list"))
+        #expect(mind.prompts[2].contains("Changed in the list"))
+        #expect(mind.prompts[2].count < mind.prompts[1].count)
+        #expect(mind.chats[2].map(\.role) == [.system, .user, .assistant, .user, .assistant, .user])
+    }
+
+    @Test func readingTheSameTextAgainEnds() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("open \"Mail\"", "click 9", "read 14", "read 14", "read 14", "read 8", "read 8")
+        mind.chatLimit = 60_000
+        let request = TaskRequest(sentence: "Zoek uit wat Anna schrijft")
+        let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+        let result = await loop.run()
+        #expect(!result.isGood)
+        #expect(mind.prompts.count == 6)
+    }
+
+    @Test func aLongConversationStartsAfresh() async {
+        let mac = SimMac.office()
+        let mind = ScriptedMind("open \"Mail\"", "open \"Notes\"", "open \"Mail\"", "fail \"x\"")
+        mind.chatLimit = AgentPrompt.system(mode: .act, isCompact: false).count + 1500
+        let request = TaskRequest(sentence: "Kijk rond")
+        let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+        _ = await loop.run()
+        let last = mind.chats.last ?? []
+        #expect(last.count < 7)
+        #expect(mind.chats.contains { $0.count == 2 && $0[1].text.contains("So far:") })
+    }
+
+    @Test func halfALineIsNeverTyped() async {
+        let mac = SimMac.office()
+        mac.front = "Notes"; mac.state["noteOpen"] = "yes"
+        let number = ScreenTable(mac.snapshot()).number(of: "Note text", in: mac.snapshot())
+        let mind = ScriptedMind("type \(number) \"Eerste deel van een lange", "type \(number) \"Kort\"\ndone \"ok\"", "done \"ok\"")
+        mind.cutOffTurns = [1]
+        let request = TaskRequest(sentence: "Schrijf een lange tekst in mijn notitie")
+        let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+        #expect(await loop.run().isGood)
+        #expect(mac.events == ["type note"])
+        #expect(mac.state["note"] == "Kort")
+        #expect(mind.prompts[1].contains("stopped halfway"))
+    }
+
+    @Test func aSimpleThingNeedsNoSecondOpinion() async {
+        let mac = SimMac.office()
+        mac.front = "Notes"; mac.state["noteOpen"] = "yes"
+        let number = ScreenTable(mac.snapshot()).number(of: "Note text", in: mac.snapshot())
+        func asked(_ sentence: String) async -> Int {
+            let mind = ScriptedMind("type \(number) \"Morgen bellen\"\ndone \"Staat erin\"", "done \"Staat erin\"")
+            let request = TaskRequest(sentence: sentence)
+            let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+            #expect(await loop.run().isGood)
+            return mind.prompts.count
+        }
+        #expect(await asked("Schrijf in deze notitie morgen bellen") == 1)
+        #expect(await asked("Schrijf in deze notitie morgen bellen en stuur die naar Jeroen") == 2)
+        #expect(await asked("Als er niets staat, schrijf dan morgen bellen") == 2)
+    }
+
+    @Test func aQuestionGetsTheWholeField() async {
+        let long = (1...400).map { "regel \($0)" }.joined(separator: "\n")
+        let mac = SimMac.office()
+        mac.front = "Notes"; mac.state["noteOpen"] = "yes"; mac.state["note"] = long
+        let asked = ScreenTable(mac.snapshot(), reading: true)
+        #expect(asked.text.contains("regel 400"))
+        let doing = ScreenTable(mac.snapshot())
+        #expect(!doing.text.contains("regel 100"))
+        #expect(doing.text.contains("more characters)"))
+        // In a task the model can ask for it.
+        let number = doing.number(of: "Note text", in: mac.snapshot())
+        let mind = ScriptedMind("read \(number)", "fail \"x\"")
+        let request = TaskRequest(sentence: "Mail de laatste regel van deze notitie aan Anna")
+        _ = await AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request)).run()
+        #expect(mind.prompts[1].contains("regel 400"))
+    }
+
+    @Test func whatWasReadWhileTalkingIsNotToldTwice() async {
+        let mac = SimMac.office()
+        mac.front = "Mail"
+        let snapshot = mac.snapshot(), table = ScreenTable(snapshot)
+        let setting = AgentPrompt.setting(AgentPrompt.Turn(request: TaskRequest(text: ""), view: AgentView(snapshot: snapshot, table: table)), isCompact: false)
+        let mind = ScriptedMind("fail \"x\"")
+        mind.chatLimit = 60_000
+        let request = TaskRequest(sentence: "Archiveer de mail van Bol")
+        let loop = AgentLoop(request: request, mind: mind, hands: mac, gate: SafetyGate(request: request))
+        loop.context.prepared = AgentLoop.Prepared(appName: "Mail", setting: setting, table: table)
+        mac.state["mail"] = "Overleg budget"
+        _ = await loop.run()
+        #expect(mind.prompts[0].hasPrefix(setting))
+        #expect(mind.prompts[0].contains("Changed since then"))
+        #expect(mind.prompts[0].contains("Task: Archiveer de mail van Bol"))
     }
 }

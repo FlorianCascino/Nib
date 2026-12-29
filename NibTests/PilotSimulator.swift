@@ -98,13 +98,15 @@ final class SimMac: AgentHands {
 
     // MARK: AgentHands
 
-    func look(limit: Int, reading: Bool, withPicture: Bool) async -> AgentView {
+    func look(limit: Int, reading: Bool, withPicture: Bool, after old: ScreenTable? = nil) async -> AgentView {
         looks += 1
         beforeLook?(self, looks)
         let snapshot = snapshot()
-        lastView = AgentView(snapshot: snapshot, table: ScreenTable(snapshot, limit: limit, reading: reading), picture: withPicture ? Data([1]) : nil)
+        lastView = AgentView(snapshot: snapshot, table: ScreenTable(snapshot, limit: limit, reading: reading, after: old), picture: withPicture ? Data([1]) : nil)
         return lastView
     }
+
+    func read(_ number: Int, in view: AgentView) async -> String? { view.element(number).flatMap { $0.isSecure ? nil : $0.value ?? $0.label } }
 
     /// Which things are on the screen, whatever is filled in.
     private var shape: [String] {
@@ -124,6 +126,19 @@ final class SimMac: AgentHands {
             return actions[id]
         }
         switch step {
+        case .event(let title, let start, let minutes):
+            guard let moment = WrittenMoment(start), moment.hasTime else { return .failed("write the moment as 2026-12-30 10:00") }
+            events.append("event \(title) \(start)")
+            let parts = Calendar.current.dateComponents([.day, .month, .year, .hour, .minute], from: moment.date)
+            func two(_ number: Int?) -> String { String(format: "%02d", number ?? 0) }
+            state["eventSaved"] = "\(title) \(two(parts.day))-\(two(parts.month))-\(parts.year ?? 0) \(two(parts.hour)):\(two(parts.minute))"
+            state["eventMinutes"] = String(minutes)
+            return .did
+        case .remind(let text, let due):
+            if let due, WrittenMoment(due) == nil { return .failed("write the moment as 2026-12-30 10:00") }
+            events.append("remind \(text)" + (due.map { " \($0)" } ?? ""))
+            state["reminders"] = [state["reminders"], text].compactMap { $0 }.joined(separator: "\n")
+            return .did
         case .click(let target, let kind):
             var found: Widget?
             switch target {
@@ -196,6 +211,10 @@ final class SimMac: AgentHands {
         return true
     }
     func waitForPerson() async {}
+    func planned(from: String, days: Int) async -> String? {
+        events.append("agenda \(from) \(days)")
+        return state["planned"] ?? "Thursday 7 January\n09:00–10:00 Teamoverleg\nFriday 8 January\n14:00–14:30 Tandarts"
+    }
 }
 
 // MARK: - Apps

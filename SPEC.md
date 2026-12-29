@@ -633,6 +633,73 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 
 **Left out on purpose.** Models in the cloud and their keys; other systems than macOS; letting other programs drive Pilot (a way in for anything running on the Mac); drawing on the screen.
 
+### Milestone T: a quicker and more useful Pilot (0.14.0 – 0.15.0)
+
+Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that day (Claude Doc "Nib: Pilot beter maken"). Same hard limits as Milestones R and S: only models on this Mac, the same keys, paying and signing always wait for a yes. Two releases, each usable by itself (four were planned; every install costs Florian a moment, so the parts that belong together go together).
+
+**Release 0.14.0: right first, then quick; straight to it, and work that goes on without you**
+
+**T74. What went wrong.** Seen by replaying 0.13.2.
+
+- A text field gave the model 120 characters. For a question it now gets the whole field, up to what fits; in a task the first 400 characters of the field with the keyboard and 120 of the others, with how much more there is.
+- A `type` line that stopped at the limit of the answer was typed as if it were finished. The answer may now be longer, and a line that is still cut off is never carried out: the model hears it and goes on in parts.
+- "Maak dit ongedaan" was a rewrite; it is ⌘Z.
+- "Vat deze pagina samen" read only what was in view. A question now reads the whole page or document, without scrolling.
+- Any task in the history of the last 30 days can be kept as a routine or done again, also after Nib has quit. Typed text isn't in the history, so a step that typed asks for the text or a model.
+- "Start een focustimer", "ga naar de vorige dia", "open mijn downloads", "zet het geluid uit" are no names of apps or buttons.
+
+*Accept:* each sentence and the long field in `PilotUseCaseTests`, `PilotAgentTests`.
+
+**T75. One conversation.** Until now each step gave the model the whole screen again. Now a task is one conversation: the first turn has the screen, the next ones only what happened and what changed on it. Numbers stay with their thing as long as it is there. Another app or window, or more than half new: the whole new list, still in the same conversation. When the conversation gets too long for the model it starts afresh with what happened so far, as before. Apple's model (4,096 tokens) always starts afresh. Measured with Qwen3.5 4B on the pretend Mac, the same 30 tasks: 23 right in 156 turns and 15,791 tokens read, against 22 right in 204 turns and 22,872 tokens the old way.
+*Accept:* the pretend Mac's tasks with a real model do at least as well as in the old form; the measured reading per step is in the text of this task.
+
+**T76. Reading while you talk.** The screen is read and handed to the model as soon as the key is held, and the task comes after it. A question back ("is it done?") is only asked when Nib can't see the answer itself: text that arrived, a switch that is right and an app that is in front need no second opinion.
+
+**T77. Ready for longer.** A model that Nib loaded stays 5 minutes, an hour (default) or the whole day; when macOS reports memory pressure it goes at once. Waiting for an app listens to its own messages (`AXObserver`) instead of asking again and again.
+
+**T78. Where the time goes.** Every task keeps how long it looked, thought and acted, and how fast the model read and wrote: in Now and in the history. **Test Pilot** in Settings checks permissions, microphone, language, model and its speed on this Mac, and says in words what is slow or missing.
+
+**T79. Nib's own sections.** "Focus 25 minuten", "stop de timer", "houd mijn Mac wakker tot vijf uur", "start een opname", "plak het vorige item". Over the event bus (`AppEvent.asked`), because modules don't import each other.
+
+**T80. The Mac's own knobs.** Volume, mute, music (play, pause, next), dark mode, window left, right, full, next screen, screenshot, lock (only when you ask for it).
+
+**T81. Calendar and reminders.** Through EventKit, after macOS's own question for access. "Wat staat er morgen in mijn agenda", "zet vrijdag om drie uur overleg met Jeroen in mijn agenda", "herinner me morgen aan de offerte". An appointment is shown first, with what is there already, and waits for a yes. A reminder is added at once: it is only for you, and "draai dat terug" takes it away. Models can use the same as steps (`agenda`, `event`, `remind`). Calendars that are only in Outlook aren't in macOS, so Nib can't see those here.
+*Accept:* `PilotPlanningTests`; on the pretend Mac an appointment waits for a yes and a reminder doesn't.
+
+**T82. Files.** "Zoek het voorstel van vorige week" through Spotlight's index, the results in a list; "vat dit bestand samen" reads text, PDF, Word, Excel (first sheet) and PowerPoint files without opening them. When several fit, a numbered list; one that clearly stands out opens at once.
+
+**T83. Again and again.** "Elke werkdag om half negen open Outlook en Teams", "maandag om negen uur …". A list with a switch per line. What it says is worked out when it is time, so "vandaag" is that day. Missed because the Mac slept or was locked: done up to 30 minutes later, otherwise skipped and told.
+
+**T84. When something happens.** "Als Murmur klaar is …", "als de timer afloopt …", "als Claude Code klaar is …": events Nib already gets. Once, unless you say "elke keer als". After a recording the task gets Murmur's notes to work with. Also here: "wat heb ik gemist", "open wat Claude Code vraagt", decisions in Project Office (each with a yes), and Murmur's action points, handed to Pilot to go through one by one: do it, a reminder, or leave it. "Draai de laatste taak terug" takes back what a task did, by its own steps where each has an opposite, otherwise with a model; what was sent doesn't come back.
+
+**T92. While you write.** Asked for by Florian: holding ⌥ and saying "plak de link die ik gekopieerd heb" while writing a prompt did nothing useful, because only the bare word "plak" was a command. Now the small things you say while writing work at once, by rules, without a model (`WritingPhrase`, tested with some 200 sentences):
+- Pasting: any way of saying "plak de link / dit / wat ik gekopieerd heb / het plaatje / het mailadres", with "hier", "erin", "eronder", "onderaan", "zonder opmaak". A link is also found inside a longer copied text, behind a name, or in the clipboard history when something else was copied since. "Kopieer de link van deze pagina" too.
+- Editing: new line or paragraph (never sends: ⇧↩ in chats, a backslash first in terminals), delete/select/copy the last word, sentence, line, all; "wis dat" takes away what Nib typed or pasted last; to the start or end; quotes and signs. Nib checks that exactly the right piece is selected before it deletes.
+- Sending: the app's own key in chats, the send button on web pages. A mail, or a page that isn't an AI, counts down first when that setting is on.
+- Several in one breath: "plak de link en verstuur het".
+- In a dictation: "Kijk naar deze pagina. Plak de link." does it, as long as it stands by itself; or hold ⌥ along with the dictation key, say it, let go of ⌥ and go on dictating.
+- "Schrijf een prompt die de link die ik gekopieerd heb samenvat": the model gets what was copied, the link is in the result literally, and the clipboard is put back afterwards. "Maak dit korter" with nothing selected is about the whole message, not in documents.
+- The left ⌥ only says where the right one is; a setting makes it work too. A click no longer ends the listening once there are words.
+
+
+**Release 0.15.0: understands you better, and tells you why**
+
+**T85. Going on.** "En stuur die ook naar Jeroen" goes on in the last task's conversation for 5 minutes.
+
+**T86. Routines with blanks.** `{naam}` in a routine asks for it or takes it from the sentence ("weekrapport voor Philips"). "Draai mijn opdracht …" runs a command of the Shortcuts app (in 0.14.0). A quick field by its own key, without opening the panel.
+
+**T87. Your words.** A list of names and terms for the recogniser, with what it tends to hear instead; correcting a word adds it. Names on screen come along while dictating too. English sentences in a Dutch day: the other language gets a second try when the first gives nothing sensible.
+
+**T88. A style per app.** Tidying up what you dictate can be short in Teams and formal in Outlook.
+
+**T89. Why not, and what now.** A task that fails says at which step and offers: again, with the bigger model, or point it out yourself. What you point out is remembered for that app. A task of several apps shows its plan first when you want that.
+
+**T90. Trial tasks.** Forty tasks on the pretend Mac with a real model, run by hand per release (`PilotTrials`), so a change to the prompt can't quietly make things worse.
+
+**T91. While you work on.** "… op de achtergrond": a task works in another window without the mouse or your keyboard, in apps where Nib can press and fill in things directly. Where it can't, it says so and asks for the screen.
+
+**Left out on purpose.** Cloud models; a picture with every step; always listening for "Hé Nib"; guessing ahead with a second model (was slower where others measured it on an M1 Max; first see what T78 shows).
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?

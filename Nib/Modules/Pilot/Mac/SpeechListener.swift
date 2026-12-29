@@ -117,6 +117,25 @@ final class SpeechListener {
         }
     }
 
+    /// Everything said until now; listening goes on, and what follows counts by itself.
+    func cut() async -> String {
+        guard isRunning else { return "" }
+        let mine = generation
+        for _ in 0..<60 where analyzer == nil && mine == generation && isRunning {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard mine == generation, let analyzer else { return "" }
+        isClosingPhrase = true
+        try? await analyzer.finalize(through: nil)
+        for _ in 0..<25 where !pending.isEmpty && mine == generation { try? await Task.sleep(for: .milliseconds(20)) }
+        guard mine == generation else { return "" }
+        isClosingPhrase = false
+        let text = Self.joined(settled, pending)
+        settled = ""
+        pending = ""
+        return text
+    }
+
     /// Stops the microphone and returns everything that was said.
     func finish() async -> String {
         guard isRunning else {

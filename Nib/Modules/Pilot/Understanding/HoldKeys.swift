@@ -4,6 +4,8 @@ import Foundation
 /// shortcuts are mostly typed with the left.
 nonisolated enum HoldKey: String, CaseIterable, Codable, Sendable, Identifiable {
     case rightCommand, rightOption, rightControl, rightShift, function, none
+    /// Never chosen by itself: it does what the right one does, or says where that one is.
+    case leftOption
 
     var id: String { rawValue }
 
@@ -15,6 +17,7 @@ nonisolated enum HoldKey: String, CaseIterable, Codable, Sendable, Identifiable 
         case .rightShift: "Right ⇧"
         case .function: "fn / 🌐"
         case .none: "Off"
+        case .leftOption: "Left ⌥"
         }
     }
 
@@ -27,6 +30,7 @@ nonisolated enum HoldKey: String, CaseIterable, Codable, Sendable, Identifiable 
         case .rightShift: 60
         case .function: 63
         case .none: nil
+        case .leftOption: 58
         }
     }
 
@@ -39,6 +43,7 @@ nonisolated enum HoldKey: String, CaseIterable, Codable, Sendable, Identifiable 
         case .rightShift: 0x4
         case .function: 0x80_0000
         case .none: 0
+        case .leftOption: 0x20
         }
     }
 
@@ -54,6 +59,9 @@ nonisolated struct HoldKeyMachine: Sendable {
         case wait(HoldKey)
         case began(HoldKey)
         case ended(HoldKey)
+        /// While one key is held to talk, the other one went down as well, or came up again.
+        case joined(HoldKey)
+        case left(HoldKey)
         /// Another key joined while talking: it was a shortcut after all.
         case cancelled(HoldKey)
         case tapped(HoldKey)
@@ -63,12 +71,16 @@ nonisolated struct HoldKeyMachine: Sendable {
     private enum State: Equatable, Sendable {
         case idle
         case pending(HoldKey)
-        case talking(HoldKey)
+        /// The second key: the other one of Nib's, held along with the first.
+        case talking(HoldKey, HoldKey?)
         /// Waiting until every modifier is up again.
         case blocked
     }
 
     static let holdDelay: TimeInterval = 0.25
+
+    /// The left ⌥ is also for é and ©, so it takes a little longer.
+    static func delay(for key: HoldKey) -> TimeInterval { key == .leftOption ? 0.6 : holdDelay }
     static let doubleTapWindow: TimeInterval = 0.45
 
     var keys: Set<HoldKey> = []
@@ -100,10 +112,19 @@ nonisolated struct HoldKeyMachine: Sendable {
             }
             state = .blocked
             return nil
-        case .talking(let key):
-            guard down & key.bit == 0 else { return nil }
-            state = down == 0 ? .idle : .blocked
-            return .ended(key)
+        case .talking(let key, let second):
+            if down & key.bit == 0 {
+                state = down == 0 ? .idle : .blocked
+                return .ended(key)
+            }
+            if let second {
+                guard down & second.bit == 0 else { return nil }
+                state = .talking(key, nil)
+                return .left(second)
+            }
+            guard let other = keys.first(where: { $0 != key && $0.keyCode == keyCode }), down & other.bit != 0 else { return nil }
+            state = .talking(key, other)
+            return .joined(other)
         case .blocked:
             if down == 0 { state = .idle }
             return nil
@@ -112,7 +133,7 @@ nonisolated struct HoldKeyMachine: Sendable {
 
     mutating func heldLongEnough(_ key: HoldKey) -> Output? {
         guard state == .pending(key) else { return nil }
-        state = .talking(key)
+        state = .talking(key, nil)
         lastTap = nil
         return .began(key)
     }
@@ -124,11 +145,26 @@ nonisolated struct HoldKeyMachine: Sendable {
         case .pending:
             state = .blocked
             return nil
-        case .talking(let key):
+        case .talking(let key, _):
             state = .blocked
             return .cancelled(key)
         case .idle, .blocked:
             return nil
+        }
+    }
+}
+
+nonisolated extension HoldKeyMachine.Output {
+    /// The left ⌥ as if it were the right one. Tapping it does nothing: other apps have a
+    /// meaning for that.
+    var asRightOption: HoldKeyMachine.Output {
+        switch self {
+        case .began(.leftOption): .began(.rightOption)
+        case .ended(.leftOption): .ended(.rightOption)
+        case .cancelled(.leftOption): .cancelled(.rightOption)
+        case .joined(.leftOption): .joined(.rightOption)
+        case .left(.leftOption): .left(.rightOption)
+        default: self
         }
     }
 }

@@ -16,6 +16,7 @@ final class FocusTimerModule: AssistantModule {
     let settings = TimerSettings()
     private(set) var controller: FocusTimerController?
     @ObservationIgnored private var context: ModuleContext?
+    @ObservationIgnored private var subscription: EventSubscription?
 
     func start(context: ModuleContext) {
         self.context = context
@@ -23,9 +24,41 @@ final class FocusTimerModule: AssistantModule {
                                           permissions: context.permissions,
                                           modelContext: context.modelContainer.mainContext)
         context.hotkeys.register(.focusTimerToggle) { [weak self] in self?.controller?.toggle() }
+        subscription = context.events.subscribe { [weak self] event in
+            if case .asked(let request, let reply) = event { self?.answer(request, reply) }
+        }
+    }
+
+    /// Asked by voice.
+    private func answer(_ request: NibRequest, _ reply: NibReply) {
+        guard let controller else { return }
+        func left() -> String { FocusTimerController.format(controller.remaining) }
+        switch request {
+        case .focus(let minutes):
+            controller.start(.focus, minutes: minutes)
+            reply.answer("Focus, \(left())")
+        case .rest(let minutes):
+            controller.start(.shortBreak, minutes: minutes)
+            reply.answer("Break, \(left())")
+        case .pauseTimer:
+            guard controller.isRunning else { return reply.answer("The timer isn't running", isGood: false) }
+            controller.pause()
+            reply.answer("Paused at \(left())")
+        case .resumeTimer:
+            guard controller.isPaused else { return reply.answer("The timer isn't paused", isGood: false) }
+            controller.resume()
+            reply.answer("On again, \(left()) left")
+        case .stopTimer:
+            guard !controller.isIdle else { return reply.answer("The timer isn't running", isGood: false) }
+            controller.stop()
+            reply.answer("Timer stopped")
+        default: break
+        }
     }
 
     func stop() {
+        subscription?.cancel()
+        subscription = nil
         controller?.stop()
         controller?.invalidate()
         controller = nil

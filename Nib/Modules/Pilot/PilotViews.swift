@@ -176,10 +176,10 @@ private struct PilotNowPage: View {
     }
 
     static func phrases(dutch: Bool) -> [String] {
-        dutch ? ["Vat deze pagina samen", "Zet de afspraak uit deze mail in mijn agenda", "Laat zien waar ik de donkere modus aanzet",
-                 "Druk op approve", "Klik om half vier op opslaan", "Geef toestemming om te mergen als dit gevraagd wordt", "Vertaal dit naar het Engels"]
-            : ["Summarise this page", "Put the appointment in this mail in my calendar", "Show me where to turn on dark mode",
-               "Press approve", "Click save at half past three", "Approve it when it asks to merge", "Translate this to Dutch"]
+        dutch ? ["Wat staat er morgen in mijn agenda?", "Zet de afspraak uit deze mail in mijn agenda", "Zoek het voorstel van vorige week", "Plak de link die ik gekopieerd heb",
+                 "Laat zien waar ik de donkere modus aanzet", "Elke werkdag om half negen open Outlook en Teams", "Als Murmur klaar is, zet de actiepunten in Herinneringen"]
+            : ["What's on my calendar tomorrow?", "Put the appointment in this mail in my calendar", "Find the proposal from last week", "Paste the link I copied",
+               "Show me where to turn on dark mode", "Every workday at half past eight open Outlook and Teams", "When Murmur is done, put the action items in Reminders"]
     }
 
     private var aside: some View {
@@ -192,10 +192,33 @@ private struct PilotNowPage: View {
                         SectionIconButton(systemImage: "xmark", help: "Don't do this") { module.waiting.remove(order.id) }
                     }
                 }
+                ForEach(module.waiting.repeating) { command in
+                    PilotCard(symbol: "arrow.clockwise", title: command.spoken,
+                              detail: command.isOn ? "\(command.repeats.title) at \(command.time). Next: \(command.next.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" : "Off") {
+                        PilotSwitch(isOn: command.isOn, help: command.isOn ? "Skip this until you turn it on" : "Do this again") { module.waiting.turn(command.id, on: $0) }
+                        SectionIconButton(systemImage: "xmark", help: "Remove it") { module.waiting.remove(command.id) }
+                    }
+                }
+                ForEach(module.waiting.whenOrders) { order in
+                    PilotCard(symbol: "bolt", title: order.spoken, detail: order.isOn ? "\(order.everyTime ? "Every time" : "Once,") when \(order.happening.title)" : "Off") {
+                        PilotSwitch(isOn: order.isOn, help: order.isOn ? "Skip this until you turn it on" : "Do this again") { module.waiting.turn(order.id, on: $0) }
+                        SectionIconButton(systemImage: "xmark", help: "Remove it") { module.waiting.remove(order.id) }
+                    }
+                }
                 ForEach(module.waiting.scheduled) { command in
                     PilotCard(symbol: "clock", title: command.spoken,
                               detail: "\(command.date.formatted(date: Calendar.current.isDateInToday(command.date) ? .omitted : .abbreviated, time: .shortened)) in \(command.appName). The Mac must be awake and unlocked.") {
                         SectionIconButton(systemImage: "xmark", help: "Don't do this") { module.waiting.remove(command.id) }
+                    }
+                }
+            }
+            if let from = module.points.first?.from {
+                PilotHeading("Action points from \(from)")
+                ForEach(module.points) { point in
+                    PilotCard(symbol: "checklist", title: point.text, detail: point.owner) {
+                        SectionIconButton(systemImage: "bell", help: "Put it in Reminders") { module.remind(point) }
+                        SectionIconButton(systemImage: "play.fill", help: "Let Nib do this") { module.start(point) }
+                        SectionIconButton(systemImage: "xmark", help: "Leave it") { module.drop(point) }
                     }
                 }
             }
@@ -208,6 +231,16 @@ private struct PilotNowPage: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct PilotSwitch: View {
+    let isOn: Bool
+    let help: String
+    let turn: (Bool) -> Void
+
+    var body: some View {
+        Toggle("", isOn: Binding(get: { isOn }, set: turn)).labelsHidden().toggleStyle(.switch).controlSize(.mini).help(help)
     }
 }
 
@@ -406,6 +439,8 @@ private struct PilotEntryRow: View {
     let module: PilotModule
     let entry: PilotEntry
     let isOpen: Bool
+    @State private var isKeeping = false
+    @State private var name = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -429,10 +464,31 @@ private struct PilotEntryRow: View {
                         NSPasteboard.general.setString(entry.result, forType: .string)
                     }
                     if !entry.spoken.isEmpty, !entry.spoken.hasSuffix("…") { SectionButton(title: "Again") { module.runAgain(entry) } }
+                    if entry.recorded != nil { SectionButton(title: "Keep as routine") { isKeeping.toggle() } }
                     SectionButton(title: "Remove") { module.store.remove(entry: entry.id) }
                     if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).lineLimit(1) }
                 }
                 .padding(.leading, 14)
+                if isKeeping {
+                    TextField("Name of the routine", text: $name)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.95))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.07)))
+                        .padding(.leading, 14)
+                        .onSubmit {
+                            let name = name.trimmingCharacters(in: .whitespaces)
+                            guard !name.isEmpty else { return }
+                            module.keep(entry, as: name)
+                            isKeeping = false
+                        }
+                }
+                if let pace = entry.pace, entry.duration ?? 0 >= 1 {
+                    Text([pace.summary, pace.speed.map { "the model \($0)" }].compactMap(\.self).joined(separator: "; "))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4)).fixedSize(horizontal: false, vertical: true).padding(.leading, 14)
+                }
             }
         }
         .padding(.horizontal, Spacing.s)
@@ -573,6 +629,7 @@ struct PilotSettingsView: View {
 
     var body: some View {
         Form {
+            PilotCheckupSection(module: module)
             Section("Speech") {
                 Picker("Language", selection: $settings.language) {
                     ForEach(PilotSettings.languages, id: \.id) { Text($0.name).tag($0.id) }
@@ -599,6 +656,12 @@ struct PilotSettingsView: View {
             Section("Keys") {
                 keyPicker("Hold to dictate", $settings.dictateKey, other: settings.commandKey)
                 keyPicker("Hold to give a command", $settings.commandKey, other: settings.dictateKey)
+                if settings.commandKey == .rightOption {
+                    Toggle("The left ⌥ works too", isOn: $settings.leftOptionToo)
+                }
+                Toggle("While dictating, “paste the link” and “new line” do that", isOn: $settings.ordersInDictation)
+                Text("Dictating and something to do in between? Hold ⌥ along with it, say it, and let go of ⌥. For example “paste the link I copied” or “delete the last sentence”.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Tap the command key twice to listen hands-free, once to say yes to a question. Esc stops everything. Claude's Quick write uses right ⌘ and right ⌥ too: turn one of the two off, or choose other keys here.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -629,8 +692,11 @@ struct PilotSettingsView: View {
                     ForEach(models) { Text($0.shortName).tag($0.id) }
                     if case .llama(let id) = settings.pointer, !models.contains(where: { $0.id == id }) { Text(LlamaModel(id: id).shortName).tag(id) }
                 }
+                Picker("A model stays ready for", selection: $settings.stay) {
+                    ForEach(LocalReasoner.Stay.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
                 Toggle("Tidy up dictated text with a model", isOn: $settings.tidy).disabled(settings.thinker == .off)
-                Text("Simple commands need no model. Otherwise one is loaded when a sentence calls for it, and it leaves memory again after 5 minutes. Get models in the Llama app; for this Mac with \(Int(ModelAdvice.memoryOfThisMac.rounded())) GB:")
+                Text("Simple commands need no model. Otherwise one is loaded when a sentence calls for it. While it is ready, Nib starts sooner; when macOS runs short of memory it leaves early. Get models in the Llama app; for this Mac with \(Int(ModelAdvice.memoryOfThisMac.rounded())) GB:")
                     .font(.caption).foregroundStyle(.secondary)
                 ForEach(advice) { pick in
                     HStack {
@@ -678,13 +744,14 @@ struct PilotSettingsView: View {
         }
         .onChange(of: settings.language) { module.refreshLanguage() }
         .onChange(of: settings.showsCompanion) { module.applyCompanion() }
+        .onChange(of: settings.stay) { module.reasoner.stay = settings.stay }
         .onChange(of: settings.dictateKey) { module.applyKeys() }
         .onChange(of: settings.commandKey) { module.applyKeys() }
     }
 
     private func keyPicker(_ title: String, _ selection: Binding<HoldKey>, other: HoldKey) -> some View {
         Picker(title, selection: selection) {
-            ForEach(HoldKey.allCases.filter { $0 == .none || $0 != other }) { Text($0.title).tag($0) }
+            ForEach(HoldKey.allCases.filter { $0 != .leftOption && ($0 == .none || $0 != other) }) { Text($0.title).tag($0) }
         }
     }
 

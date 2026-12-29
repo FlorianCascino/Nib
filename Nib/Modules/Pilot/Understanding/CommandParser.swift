@@ -12,10 +12,21 @@ nonisolated struct CommandParser: Sendable {
         guard !text.isEmpty else { return nil }
         // An order with a condition is one sentence, whatever words link its halves.
         if let order = standingOrder(SpokenText.words(text)) { return [.standingOrder(order)] }
+        if let when = WhenPhrase(text) { return [.whenever(when.happening, everyTime: when.everyTime, later(when.task))] }
+        if let again = repeating(text) { return [again] }
 
         // "Om half vier …" or "… over tien minuten" holds for everything in the sentence.
         // Text to type or write may contain a time itself, so there only a leading one counts.
         let words = SpokenText.words(text)
+        // "Houd mijn Mac wakker tot vijf uur": the time belongs to what is asked.
+        let plain = Self.withoutPoliteness(words)
+        if let writing = WritingPhrase.parse(text) { return writing }
+        if let direct = DirectPhrase.parse(plain) { return [direct] }
+        if let section = SectionPhrase.parse(plain) { return section }
+        if let agenda = AgendaPhrase.parse(text) { return [.agenda(agenda)] }
+        if let name = ShortcutPhrase.parse(text) { return [.shortcut(name)] }
+        if let file = FilePhrase.parse(text) { return [.file(file)] }
+        if let change = pasteChanged(text, plain) { return [change] }
         if let found = SpokenTime.find(in: words) {
             let first = found.range.lowerBound == 0 ? "" : words[0]
             let isText = Self.typeVerbs.contains(first) || Self.writeVerbs.contains(first)
@@ -38,6 +49,51 @@ nonisolated struct CommandParser: Sendable {
         return sequence(text)
     }
 
+    /// What to do at another moment: commands the rules know, or a task for then.
+    private func later(_ text: String) -> [PilotCommand] {
+        if let commands = sequence(text), commands.allSatisfy(Self.canWait) { return commands }
+        return [.task(text)]
+    }
+
+    /// "Elke werkdag om half negen open Outlook en Teams"
+    private func repeating(_ text: String) -> PilotCommand? {
+        var words = SentenceWords(text)
+        guard let days = SpokenRepeat.take(from: &words) else { return nil }
+        // "Elke ochtend" without an hour is nine o'clock.
+        let said = Set(SpokenText.words(text))
+        var hour = said.isDisjoint(with: ["avond", "evening"]) ? (said.isDisjoint(with: ["middag", "afternoon"]) ? 9 : 13) : 19, minute = 0
+        if let found = SpokenTime.find(in: words.plain), case .clock(let said, let minutes, let isExact, _) = found.time {
+            // "Om vijf uur" is in the afternoon, "om zeven uur" in the morning.
+            hour = !isExact && said < 6 || (hour == 19 && said < 12) ? said + 12 : said
+            minute = minutes
+            words.remove(found.range)
+        } else if said.isDisjoint(with: ["ochtend", "morning", "avond", "evening", "middag", "afternoon", "elke", "iedere", "every", "dagelijks", "daily", "doordeweeks"]) {
+            return nil
+        }
+        words.dropFirst(while: ["dan", "then"])
+        guard words.count >= 1 else { return nil }
+        return .repeating(days, hour: hour, minute: minute, later(words.text))
+    }
+
+    /// "Plak het in het Engels", "plak dit korter"
+    private func pasteChanged(_ text: String, _ words: [String]) -> PilotCommand? {
+        guard words.count >= 2, words.count <= 12, ["plak", "paste"].contains(words[0]) else { return nil }
+        let changes: Set<String> = ["engels", "english", "nederlands", "dutch", "duits", "german", "frans", "french", "spaans", "spanish", "vertaald", "translated", "korter", "shorter", "samengevat", "summarized", "summarised", "samenvatting", "summary", "netjes", "neatly",
+                                    "opsomming", "bullets", "lijst", "list", "tabel", "table", "formeler", "formal", "vriendelijker", "friendlier", "ingekort", "verbeterd", "corrected", "hoofdletters", "uppercase"]
+        // "Plak de tabel in Excel": which one, not how.
+        let how = words.indices.dropFirst().contains { changes.contains(words[$0]) && !(["tabel", "table", "lijst", "list", "samenvatting", "summary", "opsomming"].contains(words[$0]) && ["de", "die", "deze", "the", "that", "this"].contains(words[$0 - 1])) }
+        return how ? .pasteChanged(text) : nil
+    }
+
+    /// "Open Outlook en Teams": both. "Open die pagina en zoek uit …" is a task.
+    private func openSeveral(_ words: [String]) -> [PilotCommand]? {
+        guard words.first == "open", words.count <= 9, words.contains(where: { ["en", "and"].contains($0) }) else { return nil }
+        let names = words.dropFirst().split(whereSeparator: { ["en", "and"].contains($0) }).map(Array.init)
+        let verbs: Set<String> = ["zoek", "lees", "vat", "ga", "kijk", "stuur", "maak", "zet", "schrijf", "typ", "druk", "klik", "search", "read", "go", "look", "send", "make", "put", "write", "type", "press", "click", "vertel", "tell", "wacht", "wait", "beantwoord", "scroll", "sluit", "close"]
+        guard names.count >= 2, names.allSatisfy({ (1...3).contains($0.count) && !verbs.contains($0[0]) && !["die", "deze", "dat", "this", "that"].contains($0[0]) }) else { return nil }
+        return names.map { .open($0.filter { !["de", "het", "the", "app"].contains($0) }.joined(separator: " ")) }
+    }
+
     /// "Open Chrome en dan druk op command L" → both parts, or nothing if one isn't understood.
     private func sequence(_ text: String) -> [PilotCommand]? {
         let separators = ["en daarna", "en dan", "en vervolgens", "daarna", "vervolgens", "and then", "after that", "then"]
@@ -50,16 +106,52 @@ nonisolated struct CommandParser: Sendable {
         }
         var commands: [PilotCommand] = []
         for part in parts {
+            if let (head, tail) = Self.lastBit(of: Self.trimmed(part)), let first = openSeveral(Self.withoutPoliteness(SpokenText.words(head))) ?? single(head).map({ [$0] }) {
+                // A text that is still to be written takes the copied link in itself.
+                var isWriting = false
+                if case .write? = first.last { isWriting = true }
+                if !isWriting || !tail.contains(where: { if case .paste = $0 { true } else { false } }) {
+                    commands += first + tail
+                    continue
+                }
+            }
+            if let several = openSeveral(Self.withoutPoliteness(SpokenText.words(Self.trimmed(part)))) {
+                commands += several
+                continue
+            }
+            if let writing = WritingPhrase.parse(Self.trimmed(part)) {
+                commands += writing
+                continue
+            }
             guard let command = single(part) else { return nil }
             commands.append(command)
         }
         return commands.isEmpty ? nil : commands
     }
 
-    /// Commands that make sense later. "Yes" or "show numbers" don't.
-    private static func canWait(_ command: PilotCommand) -> Bool {
+    /// "Typ kijk hier eens naar en plak de link": what stands before the last "en", and the
+    /// small thing after it.
+    private static func lastBit(of text: String) -> (head: String, tail: [PilotCommand])? {
+        guard let link = text.matches(of: /(?i)[,.;]?\s+(?:en|and)\s+/).last else { return nil }
+        let head = String(text[..<link.range.lowerBound])
+        guard !head.isEmpty, let tail = WritingPhrase.parse(String(text[link.range.upperBound...])) else { return nil }
+        // "Zoek de laatste mail en kopieer alles" is fine too, but a lone "en punt" is part of the text.
+        if case .type? = tail.first { return nil }
+        return (head, tail)
+    }
+
+    /// Fine at another moment, but only worked out then: "vandaag" is another day by then.
+    static func canRunLater(_ command: PilotCommand) -> Bool {
         switch command {
-        case .click, .clickHere, .approve, .deny, .press, .type, .scroll, .open, .menu: true
+        case .agenda, .file, .pasteChanged: true
+        default: canWait(command)
+        }
+    }
+
+    /// Commands that make sense later. "Yes" or "show numbers" don't.
+    static func canWait(_ command: PilotCommand) -> Bool {
+        switch command {
+        case .click, .clickHere, .approve, .deny, .press, .type, .scroll, .open, .menu, .nib, .mac, .shortcut, .paste, .edit, .send, .pageLink, .openCopied: true
         default: false
         }
     }
@@ -67,12 +159,19 @@ nonisolated struct CommandParser: Sendable {
     /// Work on the selected text, or a text to write at the cursor. "Maak een map" and "vat
     /// deze pagina samen" are something else: a task.
     private func writes(_ words: [String]) -> Bool {
-        guard let first = words.first, Self.writeVerbs.contains(first), words.count > 1 else { return false }
+        guard let first = words.first, words.count > 1 else { return false }
         let pointing: Set<String> = ["dit", "dat", "deze", "die", "het", "this", "that", "it", "these"]
+        // "Maak een prompt die …", "stel een antwoord op": a text for here.
+        if ["maak", "make", "bedenk", "formuleer", "genereer", "verzin", "stel", "geef", "create", "draft", "generate", "compose", "give"].contains(first),
+           let what = words.firstIndex(where: { ["prompt", "prom", "tekst", "reactie", "antwoord", "bericht", "berichtje", "zin", "alinea", "inleiding", "titel", "text", "reply", "response", "message", "paragraph", "title", "intro"].contains($0) }), what <= 5,
+           words[1..<what].contains(where: { ["een", "a", "an", "drie", "twee"].contains($0) }), !words.contains(where: { ["map", "folder", "bestand", "file", "notitie", "notities", "note", "notes", "stuur", "send", "tabel", "table"].contains($0) }),
+           !apps.contains(where: { words.joined(separator: " ").contains(" in " + SpokenText.normalize($0)) }) { return true }
         switch first {
         case "maak", "make":
             // "Maak dit korter", "make this text friendlier"
-            return pointing.contains(words[1]) && words.count <= 9 && !words.contains { ["map", "folder", "tabel", "table", "grafiek", "chart", "bestand", "file"].contains($0) }
+            // "Maak hier een lijst van"
+            let points = pointing.contains(words[1]) || (["hier", "hiervan", "daar"].contains(words[1]) && (words.last == "van" || words[1] == "hiervan"))
+            return points && words.count <= 9 && !words.contains { ["map", "folder", "tabel", "table", "grafiek", "chart", "bestand", "file"].contains($0) }
         case "vat", "beantwoord", "antwoord", "reply", "answer", "summarize", "summarise":
             return false
         case "schrijf", "write":
@@ -80,8 +179,11 @@ nonisolated struct CommandParser: Sendable {
             let plain = words.joined(separator: " ")
             return !["notitie", "notities", "note", "notes", "agenda", "calendar", "bestand", "file"].contains { plain.contains(" " + $0) }
                 && !apps.contains { plain.contains(" in " + SpokenText.normalize($0)) }
+        case "zet", "put":
+            // "Zet dit in een lijst", "put this into bullets"
+            return pointing.contains(words[1]) && words.count <= 9 && ["lijst", "lijstje", "opsomming", "bullets", "punten", "list"].contains(words.last ?? "")
         default:
-            return true
+            return Self.writeVerbs.contains(first)
         }
     }
 
@@ -99,6 +201,7 @@ nonisolated struct CommandParser: Sendable {
             return .type(literal)
         }
         if let keys = Self.editing[joined] { return .press(keys, times: 1) }
+        if let direct = DirectPhrase.parse(words) { return direct }
         if writes(words) { return .write(text) }
         if let number = SpokenText.number(words) { return .pick(number) }
         if ["nummer", "number"].contains(first), let number = SpokenText.number(Array(words.dropFirst())) { return .pick(number) }
@@ -176,18 +279,25 @@ nonisolated struct CommandParser: Sendable {
         return .press(KeyPress(key: key, modifiers: modifiers), times: min(max(times, 1), 50))
     }
 
+    /// "Druk op enter", "kopieer": keys that go with writing.
+    static func keyboard(_ words: [String]) -> PilotCommand? {
+        keys(words) ?? editing[words.joined(separator: " ")].map { .press($0, times: 1) }
+    }
+
     /// Everyday editing, said without "druk op".
     private static let editing: [String: KeyPress] = {
         func cmd(_ key: String, _ more: KeyModifier...) -> KeyPress { KeyPress(key: key, modifiers: Set([.command] + more)) }
         var table: [String: KeyPress] = [:]
         func add(_ phrases: [String], _ press: KeyPress) { for phrase in phrases { table[phrase] = press } }
         add(["kopieer", "kopieer dit", "kopieren", "copy", "copy that", "copy this"], cmd("c"))
-        add(["plak", "plakken", "plak dit", "paste", "paste that"], cmd("v"))
-        add(["knip", "knippen", "cut", "cut that"], cmd("x"))
-        add(["ongedaan maken", "maak ongedaan", "maak dat ongedaan", "undo", "undo that"], cmd("z"))
+        add(["knip", "knippen", "knip dit", "knip dat", "cut", "cut that", "cut this"], cmd("x"))
+        add(["ongedaan maken", "maak ongedaan", "maak dat ongedaan", "maak dit ongedaan", "maak het ongedaan", "ongedaan", "undo", "undo that", "undo this", "undo it"], cmd("z"))
         add(["opnieuw uitvoeren", "redo"], cmd("z", .shift))
         add(["alles selecteren", "selecteer alles", "select all"], cmd("a"))
-        add(["opslaan", "bewaar", "bewaar dit", "sla op", "save", "save this"], cmd("s"))
+        add(["opslaan", "bewaar", "bewaar dit", "sla op", "sla dit op", "sla het op", "save", "save this", "save it"], cmd("s"))
+        add(["maak dit vet", "maak het vet", "maak dat vet", "vet", "dikgedrukt", "maak dit dikgedrukt", "make this bold", "make it bold", "bold"], cmd("b"))
+        add(["maak dit cursief", "maak het cursief", "cursief", "maak dit schuin", "make this italic", "make it italic", "italic"], cmd("i"))
+        add(["onderstreep dit", "onderstrepen", "onderstreep", "maak dit onderstreept", "underline this", "underline"], cmd("u"))
         add(["nieuw tabblad", "new tab"], cmd("t"))
         add(["nieuw venster", "new window"], cmd("n"))
         add(["sluit tabblad", "sluit het tabblad", "sluit venster", "sluit het venster", "close tab", "close the tab", "close window", "close the window"], cmd("w"))
@@ -441,7 +551,7 @@ nonisolated struct CommandParser: Sendable {
         return table
     }()
 
-    private static func withoutPoliteness(_ words: [String]) -> [String] {
+    static func withoutPoliteness(_ words: [String]) -> [String] {
         var words = words
         let openers = [["hey", "nib"], ["he", "nib"], ["oke", "nib"], ["ok", "nib"], ["nib"], ["kun", "je"], ["kan", "je"], ["wil", "je"], ["zou", "je"],
                        ["can", "you"], ["could", "you"], ["please"], ["alsjeblieft"], ["en"], ["even"]]

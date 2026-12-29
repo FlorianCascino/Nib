@@ -25,11 +25,11 @@ struct PilotUseCaseTests {
     @Test(arguments: [
         "zoek de laatste mail van Anna en zet de afspraak in mijn agenda", "zet de afspraak uit deze mail in mijn agenda", "maak een notitie met melk, brood en eieren", "stuur Tom een bericht dat ik later ben",
         "zeg tegen Tom in Teams dat de cijfers vanmiddag komen", "zoek op Wikipedia hoeveel inwoners Rotterdam heeft", "verplaats alle pdf's uit Downloads naar Documenten", "hernoem dit bestand naar rapport 2027",
-        "vul dit formulier in met mijn gegevens", "zet de tekst in deze presentatie op 24 punten", "maak de titel vet", "zet het geluid zachter", "archiveer alle nieuwsbrieven", "sluit alle tabbladen behalve deze",
+        "vul dit formulier in met mijn gegevens", "zet de tekst in deze presentatie op 24 punten", "maak de titel vet", "archiveer alle nieuwsbrieven", "sluit alle tabbladen behalve deze",
         "maak een map Project X op mijn bureaublad", "boek een vergaderruimte voor morgen tien uur", "exporteer deze dia's als pdf en mail ze naar Anna",
         "stuur Anna een antwoord dat donderdag 10:30 goed is", "open http://example.com/info.html en zoek uit hoe laat de trein naar Utrecht vertrekt", "open de mail van Anna en vat hem samen",
         "find the KPN bill and tell me the amount", "reply to Anna that Thursday works", "create a folder called Invoices", "rename this file to final report", "make a table with three columns",
-        "add milk to my shopping list", "search for flights to Rome next weekend", "put this in a new note", "beantwoord deze mail kort en vriendelijk", "schrijf in Notes dat ik morgen bel", "maak hier een grafiek van",
+        "search for flights to Rome next weekend", "put this in a new note", "beantwoord deze mail kort en vriendelijk", "schrijf in Notes dat ik morgen bel", "maak hier een grafiek van",
     ])
     func modelsHandle(sentence: String) {
         guard case .task(let request) = route(sentence) else { Issue.record("“\(sentence)” went to \(route(sentence))"); return }
@@ -38,8 +38,8 @@ struct PilotUseCaseTests {
     }
 
     @Test(arguments: [
-        "wat staat er in deze mail", "vat deze pagina samen", "hoeveel is mijn factuur van KPN", "welke afspraken heb ik morgen", "wie heeft dit document het laatst bewerkt", "wanneer vertrekt mijn trein", "leg deze foutmelding uit",
-        "staat er nog iets open in deze lijst?", "what does this error mean", "summarise this page", "how much was the bill", "which meetings do I have tomorrow", "who sent this", "explain this chart",
+        "wat staat er in deze mail", "vat deze pagina samen", "hoeveel is mijn factuur van KPN", "wie heeft dit document het laatst bewerkt", "wanneer vertrekt mijn trein", "leg deze foutmelding uit",
+        "staat er nog iets open in deze lijst?", "what does this error mean", "summarise this page", "how much was the bill", "who sent this", "explain this chart",
     ])
     func questionsAreQuestions(sentence: String) {
         guard case .task(let request) = route(sentence) else { Issue.record("“\(sentence)” went to \(route(sentence))"); return }
@@ -96,4 +96,59 @@ struct LanguageTests {
 
     @Test(arguments: ["Archive every newsletter", "How many people live in Rotterdam?", "turn on dark mode", "Make a folder", "play something"])
     func english(_ text: String) { #expect(!SpokenLanguage.isDutch(text)) }
+}
+
+/// Nib's own sections and the Mac's knobs, at once and without a model.
+struct DirectPhraseTests {
+    private let parser = CommandParser(apps: ["Google Chrome", "Mail", "Microsoft PowerPoint", "Murmur", "Spotify", "Microsoft Excel"])
+
+    @Test(arguments: [
+        ("Focus 25 minuten", NibRequest.focus(minutes: 25)), ("Start een focustimer van 25 minuten", .focus(minutes: 25)), ("focus", .focus(minutes: nil)), ("Zet de timer op een half uur", .focus(minutes: 30)),
+        ("start a focus session for 50 minutes", .focus(minutes: 50)), ("Focus anderhalf uur", .focus(minutes: 90)), ("Stop de timer", .stopTimer), ("pauzeer de focustimer", .pauseTimer), ("hervat de timer", .resumeTimer),
+        ("neem een pauze van 10 minuten", .rest(minutes: 10)), ("Houd mijn Mac wakker", .stayAwake(minutes: nil)), ("hou de mac twee uur wakker", .stayAwake(minutes: 120)), ("keep my mac awake for an hour", .stayAwake(minutes: 60)),
+        ("houd mijn Mac niet meer wakker", .letSleep), ("start een opname", .record), ("Start een opname in Murmur", .record), ("stop de opname", .stopRecording), ("neem deze vergadering op", .record),
+        ("plak het vorige item", .paste(1)), ("plak het derde item", .paste(2)), ("Plak wat ik uit Excel kopieerde", .pasteAbout(["excel"], nil)),
+    ])
+    func sections(_ sentence: String, _ request: NibRequest) { #expect(parser.parse(sentence) == [.nib(request)], "\(sentence)") }
+
+    @Test(arguments: [
+        ("Zet het volume op 50", MacAction.volume(50)), ("volume dertig procent", .volume(30)), ("zet het geluid harder", .louder(true)), ("zachter", .louder(false)), ("Zet het geluid uit", .mute(true)), ("geluid aan", .mute(false)), ("mute", .mute(true)),
+        ("pauzeer de muziek", .media(.playPause)), ("volgend nummer", .media(.next)), ("previous song", .media(.previous)), ("speel de muziek verder", .media(.playPause)),
+        ("Zet de donkere modus aan", .darkMode(true)), ("dark mode off", .darkMode(false)), ("zet wifi uit", .wifi(false)),
+        ("zet dit venster links", .window(.left)), ("venster naar rechts", .window(.right)), ("maximaliseer dit venster", .window(.full)), ("zet het venster op het andere scherm", .window(.otherScreen)),
+        ("maak een schermfoto", .screenshot(isPart: false)), ("screenshot van een deel van het scherm", .screenshot(isPart: true)), ("vergrendel mijn Mac", .lock),
+    ])
+    func knobs(_ sentence: String, _ action: MacAction) { #expect(parser.parse(sentence) == [.mac(action)], "\(sentence)") }
+
+    @Test func untilATime() {
+        let now = Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: .now) ?? .now
+        #expect(DirectPhrase.parse(SpokenText.words("houd mijn mac wakker tot vijf uur"), now: now) == .nib(.stayAwake(minutes: 180)))
+        #expect(DirectPhrase.parse(SpokenText.words("focus tot half vier"), now: now) == .nib(.focus(minutes: 90)))
+    }
+
+    @Test func laterToo() {
+        #expect(parser.parse("Om drie uur focus 25 minuten").map { commands in if case .schedule(_, [.nib(.focus(minutes: 25))]) = commands[0] { true } else { false } } == true)
+        #expect(parser.parse("Zet het geluid uit en dan open Mail") == [.mac(.mute(true)), .open("mail")])
+    }
+
+    @Test func foldersSlidesAndUndo() {
+        #expect(parser.parse("open mijn downloads") == [.open("~/Downloads")])
+        #expect(parser.parse("ga naar de map documenten") == [.open("~/Documents")])
+        #expect(parser.parse("ga naar de vorige dia") == [.press(KeyPress(key: "pageUp"), times: 1)])
+        #expect(parser.parse("volgende slide") == [.press(KeyPress(key: "pageDown"), times: 1)])
+        for sentence in ["maak dit ongedaan", "Maak dat ongedaan", "undo this"] { #expect(parser.parse(sentence) == [.press(KeyPress(key: "z", modifiers: [.command]), times: 1)], "\(sentence)") }
+        #expect(parser.parse("Maak dit korter") == [.write("Maak dit korter")])
+    }
+
+    /// Nearly the same words, about something else.
+    @Test(arguments: ["Zet het geluid uit in die video", "Stuur Anna de opname van gisteren", "Zoek een venster voor de keuken op Marktplaats", "Maak een schermfoto en mail die naar Anna", "Wat is het volume van een bol", "Zet de timer in mijn presentatie op pagina 3",
+                      "Zoek het vorige nummer van dat tijdschrift", "Focus on the second paragraph and rewrite it", "Plak de tabel uit het rapport in mijn mail", "Welke app gebruikt de meeste stroom", "Zet de lunchpauze in mijn agenda"])
+    func otherThings(_ sentence: String) {
+        for command in parser.parse(sentence) ?? [] {
+            switch command {
+            case .nib, .mac: Issue.record("\(sentence) → \(command)")
+            default: break
+            }
+        }
+    }
 }

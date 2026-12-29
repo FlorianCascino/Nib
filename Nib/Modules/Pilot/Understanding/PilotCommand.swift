@@ -69,6 +69,8 @@ nonisolated struct StandingOrder: Equatable, Codable, Sendable {
     var everyTime = false
 }
 
+nonisolated enum LinkUse: String, Codable, Sendable { case copy, paste }
+
 /// One thing Nib can do for a spoken sentence.
 nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case click(SpokenTarget, ClickKind)
@@ -83,12 +85,37 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case menu(String)
     /// Change the selected text, or write something at the cursor, with the local model.
     case write(String)
+    /// For another section of Nib: the focus timer, the clipboard, Murmur.
+    case nib(NibRequest)
+    /// The volume, a window, the dark mode.
+    case mac(MacAction)
+    /// An appointment or a reminder.
+    case agenda(AgendaRequest)
+    /// A file on this Mac.
+    case file(FileRequest)
+    /// What is on the clipboard, changed as asked and then pasted.
+    case pasteChanged(String)
+    /// What was copied, at the cursor.
+    case paste(PasteOrder)
+    /// A small change to the text you are writing.
+    case edit(TextEdit)
+    /// Sends the message or the prompt you are writing.
+    case send
+    /// The address of the page in the browser.
+    case pageLink(LinkUse, app: String?)
+    /// The copied link or file.
+    case openCopied
+    /// A command of the Shortcuts app.
+    case shortcut(String)
     case showNumbers
     case showGrid
     case pick(Int)
     case hide
     case schedule(SpokenMoment, [PilotCommand])
     case standingOrder(StandingOrder)
+    /// Again and again, on certain days.
+    case repeating(SpokenRepeat, hour: Int, minute: Int, [PilotCommand])
+    case whenever(Happening, everyTime: Bool, [PilotCommand])
     /// Something the rules don't cover, in the person's words: a model works it out.
     case task(String)
     case yes

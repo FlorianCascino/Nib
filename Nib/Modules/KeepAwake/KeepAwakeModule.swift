@@ -23,9 +23,31 @@ final class KeepAwakeModule: AssistantModule {
     @ObservationIgnored private var hasAssertion = false
     @ObservationIgnored private var offTask: Task<Void, Never>?
 
-    func start(context: ModuleContext) {}
+    @ObservationIgnored private var subscription: EventSubscription?
+
+    func start(context: ModuleContext) {
+        subscription = context.events.subscribe { [weak self] event in
+            if case .asked(let request, let reply) = event { self?.answer(request, reply) }
+        }
+    }
+
+    /// Asked by voice.
+    private func answer(_ request: NibRequest, _ reply: NibReply) {
+        switch request {
+        case .stayAwake(let minutes):
+            turnOn(for: minutes.map { .seconds($0 * 60) })
+            if let lastError { return reply.answer(lastError, isGood: false) }
+            reply.answer("Your Mac stays awake" + (endsAt.map { " until \($0.formatted(date: .omitted, time: .shortened))" } ?? " until you say otherwise"))
+        case .letSleep:
+            turnOff()
+            reply.answer("Your Mac may sleep again")
+        default: break
+        }
+    }
 
     func stop() {
+        subscription?.cancel()
+        subscription = nil
         turnOff()
     }
 

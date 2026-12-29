@@ -1,12 +1,15 @@
 import AppKit
 
-/// Commands for later and standing orders. Both are kept across a restart of Nib, both
-/// end by themselves, and neither does anything while the Mac is locked.
+/// Commands for later, commands that repeat, what waits for something to happen, and
+/// standing orders. All are kept across a restart of Nib, and none does anything while the
+/// Mac is locked.
 @MainActor
 @Observable
 final class PilotWaiting {
     private(set) var scheduled: [ScheduledCommand] = []
     private(set) var orders: [ActiveOrder] = []
+    private(set) var repeating: [RepeatingCommand] = []
+    private(set) var whenOrders: [WhenOrder] = []
 
     /// Runs a command whose moment has come.
     @ObservationIgnored var onDue: ((ScheduledCommand) async -> Void)?
@@ -21,6 +24,8 @@ final class PilotWaiting {
 
     static let scheduledKey = "pilot.scheduled"
     static let ordersKey = "pilot.orders"
+    static let repeatingKey = "pilot.repeating"
+    static let whenKey = "pilot.when"
     /// Later than this and it isn't what you meant any more.
     static let grace: TimeInterval = 120
     static let checkInterval: Duration = .milliseconds(2500)
@@ -30,9 +35,11 @@ final class PilotWaiting {
         PilotSettings.moveOldSettings(in: defaults)
         scheduled = Self.load([ScheduledCommand].self, Self.scheduledKey, defaults) ?? []
         orders = (Self.load([ActiveOrder].self, Self.ordersKey, defaults) ?? []).filter { $0.isActive(at: .now) }
+        repeating = Self.load([RepeatingCommand].self, Self.repeatingKey, defaults) ?? []
+        whenOrders = Self.load([WhenOrder].self, Self.whenKey, defaults) ?? []
     }
 
-    var isEmpty: Bool { scheduled.isEmpty && orders.isEmpty }
+    var isEmpty: Bool { scheduled.isEmpty && orders.isEmpty && repeating.isEmpty && whenOrders.isEmpty }
 
     func start() {
         runSchedule()
@@ -61,9 +68,43 @@ final class PilotWaiting {
         runOrders()
     }
 
+    func add(_ command: RepeatingCommand) {
+        repeating.append(command)
+        save()
+        runSchedule()
+    }
+
+    func add(_ order: WhenOrder) {
+        whenOrders.removeAll { $0.happening == order.happening && $0.commands == order.commands }
+        whenOrders.append(order)
+        save()
+    }
+
+    /// The switch in the list. A repeat that comes back on starts at its next time.
+    func turn(_ id: UUID, on isOn: Bool) {
+        if let index = repeating.firstIndex(where: { $0.id == id }) {
+            repeating[index].isOn = isOn
+            if isOn { repeating[index].moveOn(after: .now) }
+        }
+        if let index = whenOrders.firstIndex(where: { $0.id == id }) { whenOrders[index].isOn = isOn }
+        save()
+        runSchedule()
+    }
+
+    /// What has to start now that this happened. An order for once is gone after it.
+    func take(for happening: Happening) -> [WhenOrder] {
+        let ready = whenOrders.filter { $0.waits(for: happening) }
+        guard !ready.isEmpty else { return [] }
+        whenOrders.removeAll { order in !order.everyTime && ready.contains { $0.id == order.id } }
+        save()
+        return ready
+    }
+
     func remove(_ id: UUID) {
         scheduled.removeAll { $0.id == id }
         orders.removeAll { $0.id == id }
+        repeating.removeAll { $0.id == id }
+        whenOrders.removeAll { $0.id == id }
         save()
     }
 
@@ -85,28 +126,53 @@ final class PilotWaiting {
 
     private func runSchedule() {
         scheduleLoop?.cancel()
-        guard !scheduled.isEmpty, onDue != nil else { return }
+        guard !scheduled.isEmpty || repeating.contains(where: \.isOn), onDue != nil else { return }
         scheduleLoop = Task { [weak self] in
-            while !Task.isCancelled, let next = self?.scheduled.first {
-                let wait = next.date.timeIntervalSinceNow
+            while !Task.isCancelled {
+                guard let moment = self?.nextMoment else { return }
+                let wait = moment.timeIntervalSinceNow
                 if wait > 0 {
                     // In short steps: a sleeping Mac doesn't count the time.
                     try? await Task.sleep(for: .seconds(min(wait, 20)))
                     continue
                 }
                 guard let self else { return }
-                self.scheduled.removeAll { $0.id == next.id }
-                self.save()
-                if wait < -Self.grace {
-                    self.onMissed?(next, "The Mac was asleep at that time")
-                } else if Self.isScreenLocked {
-                    self.onMissed?(next, "The Mac was locked at that time")
-                } else {
-                    // On its own, so that adding a command meanwhile doesn't cut it short.
-                    await Task { await self.onDue?(next) }.value
+                if let next = self.scheduled.first, next.date <= .now {
+                    await self.runOnce(next)
+                } else if let next = self.repeating.filter(\.isOn).min(by: { $0.next < $1.next }), next.next <= .now {
+                    // Behind the lock: wait for you, as long as it still makes sense.
+                    if Self.isScreenLocked, next.next.timeIntervalSinceNow > -RepeatingCommand.grace {
+                        try? await Task.sleep(for: .seconds(10))
+                        continue
+                    }
+                    await self.runAgain(next)
                 }
             }
         }
+    }
+
+    private var nextMoment: Date? { ([scheduled.first?.date] + repeating.filter(\.isOn).map(\.next)).compactMap(\.self).min() }
+
+    private func runOnce(_ command: ScheduledCommand) async {
+        scheduled.removeAll { $0.id == command.id }
+        save()
+        if command.date.timeIntervalSinceNow < -Self.grace {
+            onMissed?(command, "The Mac was asleep at that time")
+        } else if Self.isScreenLocked {
+            onMissed?(command, "The Mac was locked at that time")
+        } else {
+            // On its own, so that adding a command meanwhile doesn't cut it short.
+            await Task { await self.onDue?(command) }.value
+        }
+    }
+
+    private func runAgain(_ command: RepeatingCommand) async {
+        guard let index = repeating.firstIndex(where: { $0.id == command.id }) else { return }
+        let isLate = command.next.timeIntervalSinceNow < -RepeatingCommand.grace
+        repeating[index].moveOn(after: .now)
+        save()
+        let now = ScheduledCommand(date: command.next, spoken: command.spoken, commands: command.commands, bundleID: nil, appName: "")
+        if isLate { onMissed?(now, "The Mac was asleep or locked at \(command.time)") } else { await Task { await self.onDue?(now) }.value }
     }
 
     private func runOrders() {
@@ -139,6 +205,8 @@ final class PilotWaiting {
         let encoder = JSONEncoder()
         defaults.set(try? encoder.encode(scheduled), forKey: Self.scheduledKey)
         defaults.set(try? encoder.encode(orders), forKey: Self.ordersKey)
+        defaults.set(try? encoder.encode(repeating), forKey: Self.repeatingKey)
+        defaults.set(try? encoder.encode(whenOrders), forKey: Self.whenKey)
     }
 
     private static func load<T: Decodable>(_ type: T.Type, _ key: String, _ defaults: UserDefaults) -> T? {

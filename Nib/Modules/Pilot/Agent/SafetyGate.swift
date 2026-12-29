@@ -142,6 +142,10 @@ nonisolated struct SafetyGate: Sendable {
     // MARK: The decision
 
     func check(_ step: AgentStep, in view: AgentView) -> Verdict {
+        // An appointment can invite people and block a day, so it is shown first. A reminder
+        // is only for the person, and easily taken away again.
+        if step.plans, request.isQuestion { return .refuse("the person only asked a question") }
+        if case .event(let title, let start, let minutes) = step { return .ask("Put “\(title.prefix(80))” in your calendar, \(start), \(minutes) minutes?") }
         guard step.acts else { return .go }
         let app = view.snapshot
         if case .open(let what) = step { return opening(what) }

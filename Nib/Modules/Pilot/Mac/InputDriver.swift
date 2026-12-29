@@ -85,7 +85,7 @@ final class InputDriver {
 
     // MARK: Keyboard
 
-    func press(_ press: KeyPress, times: Int = 1) async -> Bool {
+    func press(_ press: KeyPress, times: Int = 1, pause: Duration = .milliseconds(25)) async -> Bool {
         guard let code = Self.keyCode(press.key) else { return false }
         var flags: CGEventFlags = []
         if press.modifiers.contains(.command) { flags.insert(.maskCommand) }
@@ -98,7 +98,7 @@ final class InputDriver {
                 event?.flags = flags
                 post(event)
             }
-            try? await Task.sleep(for: .milliseconds(25))
+            try? await Task.sleep(for: pause)
         }
         return true
     }

@@ -1,0 +1,47 @@
+import Foundation
+
+/// "Schrijf een prompt die …": the text is an instruction to an AI, and small models tend
+/// to talk about it, carry it out or make things up. Tried with Qwen3.5 4B: without this
+/// it wrote "Hier is een prompt voor …", with it the instruction itself.
+nonisolated enum PromptRequest {
+    static func asks(_ request: String) -> Bool {
+        !Set(SpokenText.words(request)).isDisjoint(with: ["prompt", "prompts", "prom"])
+    }
+
+    /// Extra instructions for the model that writes it; nil when it isn't a prompt.
+    static func guidance(for request: String) -> String? {
+        guard asks(request) else { return nil }
+        return """
+        The person wants a prompt: the instruction they will send to an AI assistant. Give that instruction itself, spoken to the assistant, in the language of the request: what to do, with what, and in what form the result should come. \
+        Two to six sentences, or a short list when there is much to say. Add no features, facts, names or wishes of your own: when something matters and wasn't said, let the assistant ask about it first. \
+        Don't carry out the instruction, and don't write "prompt" in it.
+
+        """ + (SpokenLanguage.isDutch(request) ? dutch : english)
+    }
+
+    private static let dutch = """
+    Example. Request: schrijf een prompt om deze link te laten vertalen
+    The link: https://voorbeeld.nl/a
+    Answer: Open https://voorbeeld.nl/a en vertaal de tekst naar het Nederlands. Houd de opbouw en de tussenkoppen gelijk en vertaal vaktermen alleen als er een gangbaar Nederlands woord voor is. Zet onder de vertaling welke zinnen je lastig vond.
+    """
+    private static let english = """
+    Example. Request: write a prompt to have this link translated
+    The link: https://example.org/a
+    Answer: Open https://example.org/a and translate the text into English. Keep the structure and the headings, and only translate technical terms when there is a common English word for them. Below the translation, list the sentences you found hard.
+    """
+
+    /// What the model is asked, with the copied link spelled out. "En plak de link erin" has
+    /// done its work by then.
+    static func order(_ request: String, link: String?) -> String {
+        guard let link else { return request }
+        let plain = request.replacing(/(?i),?\s+(?:en|and)\s+(?:plak|zet|paste|put)\s+[^,.;]{0,40}\b(?:link|url)\b[^,.;]{0,40}$/, with: "")
+        return "\(plain)\nThe link: \(link)\nWrite that link out in the text, exactly like that."
+    }
+
+    /// Takes "Hier is een prompt voor …:" off the front.
+    static func withoutPreamble(_ text: String) -> String {
+        guard let match = text.prefixMatch(of: /(?i)(?:natuurlijk|zeker|sure|certainly|of course)?[!,.]?\s*(?:hier is|hieronder staat|hier volgt|here is|here's|below is)[^\n:]{0,120}:\s*\n+/) else { return text }
+        let rest = String(text[match.range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? text : rest
+    }
+}

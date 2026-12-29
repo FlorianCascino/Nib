@@ -19,11 +19,15 @@ nonisolated struct ScreenElement: Equatable, Sendable, Identifiable {
     var end: Int = 0
     /// What is in a field, or chosen in a pop-up. Never of a password field.
     var value: String?
+    /// How many characters there are in all, when `value` is only the beginning.
+    var valueLength: Int?
     var isFocused = false
     /// A password field: never read, never typed in.
     var isSecure = false
     /// A dialog, sheet or alert: what is in it comes first.
     var isDialog = false
+    /// Scrolled out of sight. Only there when the whole page was read, for a question.
+    var isOutOfView = false
 
     var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
 }
@@ -45,7 +49,7 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
     /// False for an app that only has its menus.
     var hasWindow = true
 
-    var actionable: [ScreenElement] { elements.filter { $0.kind.isActionable && !$0.frame.isEmpty } }
+    var actionable: [ScreenElement] { elements.filter { $0.kind.isActionable && !$0.frame.isEmpty && !$0.isOutOfView } }
 
     /// Whether a list made of this screen still holds for `now`: the same things to press in
     /// the same order, whatever they contain. A key of a calculator that turns from "AC"

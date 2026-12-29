@@ -77,4 +77,6 @@ struct NoticeOrigin: Equatable, Sendable {
 struct Notice: Equatable, Sendable {
     var id = UUID()
     var origin: NoticeOrigin?
+    /// Who it is from: "Claude Code", "Codex".
+    var source: String?
 }

@@ -16,6 +16,7 @@ final class ClipboardModule: AssistantModule {
     @ObservationIgnored private var picker: ClipboardPickerController?
     @ObservationIgnored private var context: ModuleContext?
     @ObservationIgnored private var folderShortcuts: [KeyboardShortcuts.Name] = []
+    @ObservationIgnored private var subscription: EventSubscription?
 
     static let globalShortcuts: [KeyboardShortcuts.Name] = [
         .clipboardPicker, .clipboardHistory, .snippetsPicker, .pastePreviousItem, .pastePlainText,
@@ -47,6 +48,49 @@ final class ClipboardModule: AssistantModule {
         hotkeys.register(.pastePreviousItem) { [weak self] in self?.pasteHistoryItem(at: 1, plainText: false) }
         hotkeys.register(.pastePlainText) { [weak self] in self?.pasteHistoryItem(at: 0, plainText: true) }
         registerFolderShortcuts()
+        subscription = context.events.subscribe { [weak self] event in
+            if case .asked(let request, let reply) = event { self?.answer(request, reply) }
+        }
+    }
+
+    /// Asked by voice.
+    private func answer(_ request: NibRequest, _ reply: NibReply) {
+        guard let store else { return }
+        var found: (item: ClipItem, content: PasteContent)?
+        switch request {
+        case .paste(let index):
+            found = store.allItems()[safe: index].map { ($0, $0.pasteContent) }
+        case .pasteAbout(let words, let kind):
+            for item in store.allItems() {
+                guard let content = Self.content(of: item, kind) else { continue }
+                let source = item.sourceBundleID.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0)?.deletingPathExtension().lastPathComponent } ?? ""
+                guard NibRequest.names(words, item.searchableText, source) else { continue }
+                found = (item, content)
+                break
+            }
+        default: return
+        }
+        guard let found else {
+            return switch request {
+            case .pasteAbout(_, .link): reply.answer("Er is geen link gekopieerd", "No link was copied", isGood: false)
+            case .pasteAbout(_, .image): reply.answer("Er is geen afbeelding gekopieerd", "No picture was copied", isGood: false)
+            default: reply.answer("Zoiets staat niet bij wat je gekopieerd hebt", "There is nothing like that in the clipboard history", isGood: false)
+            }
+        }
+        store.markUsed(found.item)
+        reply.give(found.content)
+    }
+
+    /// The item, or the link or mail address in it when that was asked for.
+    private static func content(of item: ClipItem, _ kind: CopiedKind?) -> PasteContent? {
+        switch (kind, item.kind) {
+        case (nil, _), (.image, .image), (.file, .files): return item.pasteContent
+        case (.link, .text), (.link, .richText):
+            if let link = CopiedText.link(in: item.text ?? "") { return .text(link) }
+            return item.htmlData.flatMap { CopiedText.link(inHTML: String(decoding: $0, as: UTF8.self)) }.map(PasteContent.text)
+        case (.mail, .text), (.mail, .richText): return CopiedText.mail(in: item.text ?? "").map(PasteContent.text)
+        default: return nil
+        }
     }
 
     /// One global shortcut per snippet folder, opening the picker on that folder.
@@ -63,6 +107,8 @@ final class ClipboardModule: AssistantModule {
     }
 
     func stop() {
+        subscription?.cancel()
+        subscription = nil
         watcher?.stop()
         watcher = nil
         picker?.hide()

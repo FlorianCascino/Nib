@@ -15,6 +15,15 @@ struct NibAlert: Identifiable, Equatable {
     var seen = false
     /// The app it came from, when Nib knows it.
     var origin: NoticeOrigin?
+
+    var sourceName: String {
+        switch source {
+        case "claude": "Claude Code"
+        case "codex": "Codex"
+        case "groundup": "GroundUp"
+        default: source
+        }
+    }
 }
 
 /// Tells you when Claude Code, Codex, a script or a process you watch finishes or needs
@@ -86,6 +95,7 @@ final class AlertsModule: AssistantModule {
             case .noticeOpened(let id): self?.markSeen(id)
             case .panelShown(true): self?.visitStarted()
             case .panelShown(false): self?.visitEnded()
+            case .asked(let request, let reply): self?.answer(request, reply)
             default: break
             }
         }
@@ -132,13 +142,31 @@ final class AlertsModule: AssistantModule {
     func post(_ alert: NibAlert) {
         alerts.insert(alert, at: 0)
         if alerts.count > Self.maxAlerts { alerts.removeLast(alerts.count - Self.maxAlerts) }
-        let notice = Notice(id: alert.id, origin: alert.origin)
+        let notice = Notice(id: alert.id, origin: alert.origin, source: alert.sourceName)
         switch alert.kind {
         case .attention: context?.events.post(.needsAttention(title: alert.title, detail: alert.detail, notice: notice))
         case .done: context?.events.post(.taskFinished(title: alert.title, detail: alert.detail, notice: notice))
         }
         let wantsBanner = alert.kind == .attention ? notifyAttention : notifyDone
         if wantsBanner { sendSystemNotification(alert) }
+    }
+
+    /// Asked in Pilot: what came in, or the app one came from.
+    private func answer(_ request: NibRequest, _ reply: NibReply) {
+        switch request {
+        case .alerts:
+            guard !alerts.isEmpty else { return reply.answer("Geen meldingen.", "No alerts.") }
+            let lines = alerts.prefix(6).map { "\($0.title)" + ($0.detail.map { ": \($0)" } ?? "") + ", " + $0.date.formatted(.relative(presentation: .named)) }
+            reply.answer(lines.joined(separator: "\n") + (alerts.count > 6 ? "\n… +\(alerts.count - 6)" : ""))
+            markAllSeen()
+        case .openAlert(let words):
+            let found = alerts.filter { NibRequest.names(words, $0.sourceName, $0.title, $0.detail, $0.origin?.name) }
+            guard let alert = found.first(where: { $0.kind == .attention }) ?? found.first else { return reply.answer("Er is geen melding" + (words.isEmpty ? "" : " over “\(words.joined(separator: " "))”"), "There is no alert" + (words.isEmpty ? "" : " about “\(words.joined(separator: " "))”"), isGood: false) }
+            guard let origin = alert.origin else { return reply.answer("\(alert.title). Nib weet niet uit welke app dit komt.", "\(alert.title). Nib doesn't know which app this is from.", isGood: false) }
+            open(alert.id)
+            reply.answer("\(origin.name) geopend", "Opened \(origin.name)")
+        default: break
+        }
     }
 
     private func visitStarted() { visited.formUnion(alerts.map(\.id)) }
@@ -265,7 +293,7 @@ final class AlertsModule: AssistantModule {
             // You are looking at it: no need to tell you. A window left in front while you
             // are away from the Mac doesn't count as looking.
             if entry.focused, IdleMonitor.secondsSinceLastInput() < 60 { continue }
-            post(NibAlert(source: "web", kind: .done, title: "\(entry.app.name) is done",
+            post(NibAlert(source: entry.app.name, kind: .done, title: "\(entry.app.name) is done",
                           detail: seconds >= 5 ? "Worked \(Self.duration(seconds))" : nil,
                           origin: Self.browser(pid: entry.pid, title: entry.title)))
         }
