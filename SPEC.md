@@ -633,11 +633,11 @@ Not chosen: Holo4 27B (85.2 %, but non-commercial licence), Qwen4 35B-A3B (37 GB
 
 **Left out on purpose.** Models in the cloud and their keys; other systems than macOS; letting other programs drive Pilot (a way in for anything running on the Mac); drawing on the screen.
 
-### Milestone T: a quicker and more useful Pilot (0.14.0 – 0.17.0)
+### Milestone T: a quicker and more useful Pilot (0.14.0 – 0.15.0)
 
-Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that day (Claude Doc "Nib: Pilot beter maken"). Same hard limits as Milestones R and S: only models on this Mac, the same keys, paying and signing always wait for a yes. Four releases, each usable by itself.
+Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that day (Claude Doc "Nib: Pilot beter maken"). Same hard limits as Milestones R and S: only models on this Mac, the same keys, paying and signing always wait for a yes. Two releases, each usable by itself (four were planned; every install costs Florian a moment, so the parts that belong together go together).
 
-**Release 0.14.0: right first, then quick**
+**Release 0.14.0: right first, then quick; straight to it, and work that goes on without you**
 
 **T74. What went wrong.** Seen by replaying 0.13.2.
 
@@ -659,27 +659,24 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 
 **T78. Where the time goes.** Every task keeps how long it looked, thought and acted, and how fast the model read and wrote: in Now and in the history. **Test Pilot** in Settings checks permissions, microphone, language, model and its speed on this Mac, and says in words what is slow or missing.
 
-**Release 0.15.0: straight to it, without a model**
-
 **T79. Nib's own sections.** "Focus 25 minuten", "stop de timer", "houd mijn Mac wakker tot vijf uur", "start een opname", "plak het vorige item". Over the event bus (`AppEvent.asked`), because modules don't import each other.
 
 **T80. The Mac's own knobs.** Volume, mute, music (play, pause, next), dark mode, window left, right, full, next screen, screenshot, lock (only when you ask for it).
 
-**T81. Calendar and reminders.** Through EventKit, after macOS's own question for access. "Wat staat er morgen in mijn agenda", "zet vrijdag om drie uur overleg met Jeroen in mijn agenda", "herinner me morgen aan de offerte". What it understood is shown first and waits for a yes when it adds something. Models can use the same as steps (`calendar`, `event`, `remind`).
+**T81. Calendar and reminders.** Through EventKit, after macOS's own question for access. "Wat staat er morgen in mijn agenda", "zet vrijdag om drie uur overleg met Jeroen in mijn agenda", "herinner me morgen aan de offerte". An appointment is shown first, with what is there already, and waits for a yes. A reminder is added at once: it is only for you, and "draai dat terug" takes it away. Models can use the same as steps (`agenda`, `event`, `remind`). Calendars that are only in Outlook aren't in macOS, so Nib can't see those here.
+*Accept:* `PilotPlanningTests`; on the pretend Mac an appointment waits for a yes and a reminder doesn't.
 
-**T82. Files.** "Zoek het voorstel van vorige week" through Spotlight's index, the results in a list; "vat dit bestand samen" reads text, PDF and Word files without opening them.
+**T82. Files.** "Zoek het voorstel van vorige week" through Spotlight's index, the results in a list; "vat dit bestand samen" reads text, PDF, Word, Excel (first sheet) and PowerPoint files without opening them. When several fit, a numbered list; one that clearly stands out opens at once.
 
-**Release 0.16.0: work that goes on without you**
+**T83. Again and again.** "Elke werkdag om half negen open Outlook en Teams", "maandag om negen uur …". A list with a switch per line. What it says is worked out when it is time, so "vandaag" is that day. Missed because the Mac slept or was locked: done up to 30 minutes later, otherwise skipped and told.
 
-**T83. Again and again.** "Elke werkdag om half negen open Outlook en Teams", "maandag om negen uur …". A list with a switch per line. Missed because the Mac slept: done up to 30 minutes later, otherwise skipped and told.
+**T84. When something happens.** "Als Murmur klaar is …", "als de timer afloopt …", "als Claude Code klaar is …": events Nib already gets. Once, unless you say "elke keer als". After a recording the task gets Murmur's notes to work with. Also here: "wat heb ik gemist", "open wat Claude Code vraagt", decisions in Project Office (each with a yes), and Murmur's action points, handed to Pilot to go through one by one: do it, a reminder, or leave it. "Draai de laatste taak terug" takes back what a task did, by its own steps where each has an opposite, otherwise with a model; what was sent doesn't come back.
 
-**T84. When something happens.** "Als Murmur klaar is …", "als de timer afloopt …", "als Claude Code klaar is …": events Nib already gets. Only what you set up yourself.
+**Release 0.15.0: understands you better, and tells you why**
 
 **T85. Going on.** "En stuur die ook naar Jeroen" goes on in the last task's conversation for 5 minutes.
 
-**T86. Routines with blanks.** `{naam}` in a routine asks for it or takes it from the sentence ("weekrapport voor Philips"). "Voer opdracht … uit" runs a command of the Shortcuts app. A quick field by its own key, without opening the panel.
-
-**Release 0.17.0: understands you better, and tells you why**
+**T86. Routines with blanks.** `{naam}` in a routine asks for it or takes it from the sentence ("weekrapport voor Philips"). "Draai mijn opdracht …" runs a command of the Shortcuts app (in 0.14.0). A quick field by its own key, without opening the panel.
 
 **T87. Your words.** A list of names and terms for the recogniser, with what it tends to hear instead; correcting a word adds it. Names on screen come along while dictating too. English sentences in a Dutch day: the other language gets a second try when the first gives nothing sensible.
 
@@ -688,6 +685,8 @@ Florian, 29 Dec 2026: "Begin maar, werk alles uit", about the proposal of that d
 **T89. Why not, and what now.** A task that fails says at which step and offers: again, with the bigger model, or point it out yourself. What you point out is remembered for that app. A task of several apps shows its plan first when you want that.
 
 **T90. Trial tasks.** Forty tasks on the pretend Mac with a real model, run by hand per release (`PilotTrials`), so a change to the prompt can't quietly make things worse.
+
+**T91. While you work on.** "… op de achtergrond": a task works in another window without the mouse or your keyboard, in apps where Nib can press and fill in things directly. Where it can't, it says so and asks for the screen.
 
 **Left out on purpose.** Cloud models; a picture with every step; always listening for "Hé Nib"; guessing ahead with a second model (was slower where others measured it on an M1 Max; first see what T78 shows).
 

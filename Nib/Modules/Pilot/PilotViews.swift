@@ -176,10 +176,10 @@ private struct PilotNowPage: View {
     }
 
     static func phrases(dutch: Bool) -> [String] {
-        dutch ? ["Vat deze pagina samen", "Zet de afspraak uit deze mail in mijn agenda", "Laat zien waar ik de donkere modus aanzet",
-                 "Druk op approve", "Klik om half vier op opslaan", "Geef toestemming om te mergen als dit gevraagd wordt", "Vertaal dit naar het Engels"]
-            : ["Summarise this page", "Put the appointment in this mail in my calendar", "Show me where to turn on dark mode",
-               "Press approve", "Click save at half past three", "Approve it when it asks to merge", "Translate this to Dutch"]
+        dutch ? ["Wat staat er morgen in mijn agenda?", "Zet de afspraak uit deze mail in mijn agenda", "Zoek het voorstel van vorige week", "Vat deze pagina samen",
+                 "Laat zien waar ik de donkere modus aanzet", "Elke werkdag om half negen open Outlook en Teams", "Als Murmur klaar is, zet de actiepunten in Herinneringen"]
+            : ["What's on my calendar tomorrow?", "Put the appointment in this mail in my calendar", "Find the proposal from last week", "Summarise this page",
+               "Show me where to turn on dark mode", "Every workday at half past eight open Outlook and Teams", "When Murmur is done, put the action items in Reminders"]
     }
 
     private var aside: some View {
