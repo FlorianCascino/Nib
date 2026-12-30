@@ -15,6 +15,9 @@ let sentences: [(String, String)] = [
     ("nl", "Bouw een dashboard dat de omzet per maand laat zien, met een filter per regio."),
     ("nl", "In dit project willen we de eerste versie testen met vijf gebruikers."),
     ("nl", "Merge de pull request als alle checks groen zijn."),
+    ("de", "Ich möchte gerne einen Vorschlag für die neue Startseite machen. Er soll kurz und klar sein."),
+    ("de", "Kannst du bitte eine kurze Antwort an Anna über das Budget schreiben?"),
+    ("de", "In diesem Projekt wollen wir die erste Version mit fünf Nutzern testen."),
     ("mix", "Ik heb de tekst nagekeken en hij is goed.|The next part is in English, so please keep it that way.|En nu gaan we weer verder in het Nederlands."),
     ("mix", "Write a landing page for our new product.|Zet daarna de afspraak in mijn agenda."),
 ]
@@ -36,21 +39,21 @@ out("MAX \(AssetInventory.maximumReservedLocales) RESERVED \(await AssetInventor
 out("SUPPORTED \(await DictationTranscriber.supportedLocales.map(\.identifier).sorted())")
 out("INSTALLED \(await DictationTranscriber.installedLocales.map(\.identifier).sorted())")
 out("SPEECHTRANSCRIBER \(SpeechTranscriber.isAvailable) \(await SpeechTranscriber.supportedLocales.map(\.identifier).sorted())")
-for id in ["nl_NL", "en_US"] {
+for id in ["de_DE", "en_US"] {
     out("EQUIVALENT \(id) \(await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: id))?.identifier ?? "none")")
     out("STATUS \(id) \(await AssetInventory.status(forModules: [make(id)]))")
     do { if let request = try await AssetInventory.assetInstallationRequest(supporting: [make(id)]) { try await request.downloadAndInstall() } } catch { out("INSTALL \(id) \(error)") }
     out("STATUS \(id) \(await AssetInventory.status(forModules: [make(id)])) at \(stamp())")
 }
 for (n, item) in sentences.enumerated() {
-    let nl = make("nl_NL"), en = make("en_US")
+    let nl = make("de_DE"), en = make("en_US")
     guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [nl, en]) else { out("NOFORMAT"); break }
     // The sound, sentence by sentence with a short pause.
     var buffers: [AVAudioPCMBuffer] = []
     for (k, part) in item.1.split(separator: "|").enumerated() {
         let isDutch = item.0 == "nl" || (item.0 == "mix" && part.contains(/\b(ik|de|het|en|zet)\b/.ignoresCase()) && !part.contains(/\bthe\b|for our/.ignoresCase()))
         let file = URL(filePath: "/tmp/s\(n)-\(k).wav")
-        _ = run("/usr/bin/say", ["-v", isDutch ? dutchVoice : englishVoice, "-o", file.path, "--data-format=LEI16@\(Int(format.sampleRate))", String(part)])
+        _ = run("/usr/bin/say", ["-v", item.0 == "de" ? "Anna" : isDutch ? dutchVoice : englishVoice, "-o", file.path, "--data-format=LEI16@\(Int(format.sampleRate))", String(part)])
         let audio = try AVAudioFile(forReading: file, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
         let size: AVAudioFrameCount = 1600
         while audio.framePosition < audio.length, let b = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: size) { try audio.read(into: b, frameCount: size); if b.frameLength == 0 { break }; buffers.append(b) }
@@ -73,11 +76,11 @@ for (n, item) in sentences.enumerated() {
             } catch { out("ERROR \(name) \(error)") }
         }
     }
-    let a = follow(nl, "nl"), b = follow(en, "en")
+    let a = follow(nl, "de"), b = follow(en, "en")
     try await analyzer.start(inputSequence: stream)
     for buffer in buffers {
         feed.yield(AnalyzerInput(buffer: buffer))
-        try await Task.sleep(for: .milliseconds(Int(Double(buffer.frameLength) / format.sampleRate * 1000)))
+        try await Task.sleep(for: .milliseconds(Int(Double(buffer.frameLength) / format.sampleRate * 500)))
     }
     feed.finish()
     try await analyzer.finalizeAndFinishThroughEndOfInput()

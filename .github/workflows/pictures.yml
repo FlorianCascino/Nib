@@ -15,9 +15,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: swift build -c release 2>&1 | grep -E "error|warning: var|Compiling|Build" | tail -40
       - run: |
-          B=$(swift build -c release --show-bin-path)/Nib
+          swift build -c debug > /tmp/build.log 2>&1 || true
+          grep -E "error:" /tmp/build.log | sort -u | head -40 || true
+          tail -3 /tmp/build.log
+      - run: |
+          B=$(swift build -c debug --show-bin-path)/Nib
           defaults write com.fcascino.nib onboarding.completed -bool true || true
           for m in new old all; do
             echo "== $m"; NIB_PICTURES=$m "$B" & P=$!
