@@ -157,6 +157,23 @@ import Testing
         #expect(module.alerts.count == 1)
     }
 
+    /// Settings → Alerts: a name field lets go of the keyboard after its row was removed.
+    @Test func aFieldOfARemovedWebAppIsHarmless() {
+        let module = AlertsModule()
+        let before = module.webApps
+        defer { module.webApps = before }
+        let app = WatchedWebApp(name: "New app", match: "")
+        module.webApps.append(app)
+        let row = module.binding(for: app)
+        row.wrappedValue.name = "Gamma"
+        #expect(module.webApps.last?.name == "Gamma")
+        module.remove(webApp: app.id)
+        #expect(module.webApps == before)
+        row.wrappedValue.name = "Too late"
+        #expect(row.wrappedValue.id == app.id)
+        #expect(module.webApps == before)
+    }
+
     @Test func comingByClearsWhatWasWaiting() throws {
         let module = AlertsModule()
         let context = try ModuleContext.testing()

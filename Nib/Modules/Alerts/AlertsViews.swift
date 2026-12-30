@@ -186,17 +186,20 @@ struct AlertsSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Web apps") {
-                ForEach($module.webApps) { $app in
+                // Not `ForEach($module.webApps)`: those bindings go by place in the list, and a
+                // field that lets go of the keyboard after its row was removed read past the end.
+                ForEach(module.webApps) { app in
+                    let row = module.binding(for: app)
                     HStack {
-                        Toggle(isOn: $app.isOn) {}
+                        Toggle(isOn: row.isOn) {}
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .controlSize(.small)
-                        TextField("Name", text: $app.name)
+                        TextField("Name", text: row.name)
                             .frame(width: 120)
-                        TextField("Address or title contains", text: $app.match)
+                        TextField("Address or title contains", text: row.match)
                         Button {
-                            module.webApps.removeAll { $0.id == app.id }
+                            module.remove(webApp: app.id)
                         } label: {
                             Image(systemName: "minus.circle")
                         }
