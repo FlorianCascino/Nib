@@ -42,8 +42,11 @@ final class SpeechListener {
     /// What was said, for a second model on this Mac. Only in memory.
     private(set) var recording: AudioRecording?
 
-    /// Silence that ends a phrase while listening hands-free.
-    static let phrasePause: Duration = .milliseconds(750)
+    /// Silence that ends a command while listening hands-free.
+    static let commandPause: Duration = .milliseconds(750)
+    /// The same for text: people stop to think in the middle of a sentence.
+    static let textPause: Duration = .milliseconds(1400)
+    var phrasePause = SpeechListener.commandPause
 
     /// - Parameters:
     ///   - hints: names on screen and command words, so the model prefers them.
@@ -127,7 +130,8 @@ final class SpeechListener {
         guard handsFree, !heard.isEmpty else { return }
         pause?.cancel()
         pause = Task { [weak self] in
-            try? await Task.sleep(for: Self.phrasePause)
+            guard let wait = self?.phrasePause else { return }
+            try? await Task.sleep(for: wait)
             guard !Task.isCancelled, let self, self.isRunning else { return }
             // Settle what was said and wait for it to arrive, so it doesn't come back in
             // the next phrase.
@@ -149,6 +153,7 @@ final class SpeechListener {
     func cut() async -> String {
         guard isRunning else { return "" }
         let mine = generation
+        pause?.cancel()
         for _ in 0..<60 where analyzer == nil && mine == generation && isRunning {
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -194,6 +199,9 @@ final class SpeechListener {
         defer { recording = nil }
         return recording
     }
+
+    /// The sound since the last time this was asked, while listening goes on.
+    func takeSound() -> Data? { recording?.drain() }
 
     func cancel() async {
         generation += 1

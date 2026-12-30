@@ -34,6 +34,7 @@ extension PilotRunner {
 
     private func spaced(_ text: String) async -> String {
         let field = await settledField()
+        let text = TextParts.goingOn(text, after: field?.before)
         return (needsSpace(after: field, for: text) ? " " : "") + text + (TextParts.needsSpace(behind: text, for: field?.after) ? " " : "")
     }
 

@@ -38,11 +38,11 @@ struct PilotWordsSection: View {
     }
 }
 
-/// Reads ten sentences with you and counts what each speech model gets wrong. The sound
-/// stays in memory and is gone after each sentence.
+/// Six sentences read aloud once. Every speech model on this Mac then writes them down, and
+/// Nib counts the mistakes. The sound stays in memory and is gone afterwards.
 @MainActor
 @Observable
-final class SpeechComparison {
+final class SpeechTest {
     struct Result: Equatable {
         var text: String
         var wrong: Int
@@ -50,128 +50,249 @@ final class SpeechComparison {
         var seconds: Double
     }
 
-    enum State: Equatable { case idle, listening, working }
+    enum State: Equatable {
+        case idle, reading
+        /// The name of the model that is writing them down.
+        case comparing(String)
+        case done
+    }
 
     private(set) var state = State.idle
     private(set) var index = 0
-    private(set) var system: [Result] = []
-    private(set) var murmur: [Result] = []
+    private(set) var heard = ""
+    private(set) var results: [SpeechEngine: [Result]] = [:]
     private(set) var problem: String?
-    let sentences: [String]
+    private(set) var sentences: [String] = []
 
     @ObservationIgnored private let listener = SpeechListener()
-    @ObservationIgnored private let settings: PilotSettings
-    @ObservationIgnored private let words: [SpokenWord]
+    @ObservationIgnored private var lastWord = ContinuousClock.now
+    @ObservationIgnored private var goesOn = false
+    @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(settings: PilotSettings, words: [SpokenWord]) {
-        self.settings = settings
-        self.words = words
-        sentences = settings.speaksDutch ? SpeechScore.dutch : SpeechScore.english
-    }
+    var isRunning: Bool { state != .idle && state != .done }
 
-    var isDone: Bool { index >= sentences.count }
+    /// "Read it": for who stops halfway a sentence.
+    func next() { goesOn = true }
 
-    func start() async {
-        guard state == .idle, !isDone else { return }
-        problem = nil
-        state = .listening
-        do {
-            try await listener.start(locale: settings.locale, hints: words.map(\.word), handsFree: false, microphone: settings.microphone, records: true) { _ in }
-        } catch {
-            problem = error.localizedDescription
-            state = .idle
+    func begin(settings: PilotSettings, words: [SpokenWord], speech: SpeechEngines) {
+        guard !isRunning else { return }
+        (results, problem, index, heard) = ([:], nil, 0, "")
+        sentences = Array((settings.speaksDutch ? SpeechScore.dutch : SpeechScore.english).prefix(6))
+        state = .reading
+        task = Task { [weak self] in
+            await self?.run(settings, words, speech)
+            guard let self, self.state != .idle else { return }
+            self.state = self.results.isEmpty ? .idle : .done
         }
     }
 
-    func stop() async {
-        guard state == .listening else { return }
-        state = .working
-        defer { state = .idle }
-        let sentence = sentences[index]
-        let clock = ContinuousClock()
-        let start = clock.now
-        let heard = await listener.finish().text
-        let first = clock.now
-        guard !heard.isEmpty, let wav = listener.takeRecording()?.wav() else {
-            problem = "Nothing was heard. Try again a little louder."
-            return
-        }
-        func result(_ text: String, _ time: Duration) -> Result {
-            let score = SpeechScore.errors(text, against: sentence)
-            return Result(text: text, wrong: score.wrong, words: score.of, seconds: Double(time.components.seconds) + Double(time.components.attoseconds) / 1e18)
-        }
-        if await MurmurSpeech.isReady(), let other = await MurmurSpeech.transcribe(wav, language: nil) {
-            murmur.append(result(other, clock.now - first))
-        }
-        system.append(result(heard, first - start))
-        index += 1
-    }
-
-    func cancel() async {
-        await listener.cancel()
-        _ = listener.takeRecording()
+    func cancel() {
+        task?.cancel()
         state = .idle
+        Task { [listener] in await listener.cancel() }
     }
 
-    /// "4 of 96 words wrong, 0.6 s"
-    static func summary(_ results: [Result]) -> String {
-        guard !results.isEmpty else { return "not tried" }
-        let wrong = results.reduce(0) { $0 + $1.wrong }, words = results.reduce(0) { $0 + $1.words }
-        let time = results.reduce(0) { $0 + $1.seconds } / Double(results.count)
-        return "\(wrong) of \(words) words wrong, \(time.formatted(.number.precision(.fractionLength(1)))) s a sentence"
+    private func run(_ settings: PilotSettings, _ words: [SpokenWord], _ speech: SpeechEngines) async {
+        var sounds: [(sentence: String, wav: Data)] = []
+        for (place, sentence) in sentences.enumerated() {
+            (index, heard, goesOn) = (place, "", false)
+            do {
+                try await listener.start(locale: settings.locale, hints: words.map(\.word), handsFree: false, microphone: settings.microphone, records: true) { [weak self] update in
+                    guard let self, update.text != self.heard else { return }
+                    (self.heard, self.lastWord) = (update.text, .now)
+                }
+            } catch {
+                problem = error.localizedDescription
+                return
+            }
+            await waitForEnd(of: sentence)
+            guard !Task.isCancelled else { return }
+            let clock = ContinuousClock(), start = clock.now
+            let text = await listener.finish().text
+            let time = clock.now - start
+            guard !Task.isCancelled else { return }
+            guard !text.isEmpty, let wav = listener.takeRecording()?.wav() else {
+                problem = "Nothing was heard. Is this the right microphone?"
+                return
+            }
+            sounds.append((sentence, wav))
+            results[.system, default: []].append(Self.result(text, sentence, time))
+        }
+        await speech.refresh()
+        for choice in speech.choices where choice.engine != .system {
+            if case .missing = choice.state { continue }
+            state = .comparing(choice.name)
+            let wasThere = await speech.isReady(choice.engine)
+            guard await speech.prepare(choice.engine), !Task.isCancelled else {
+                if Task.isCancelled { return }
+                problem = "\(choice.name) couldn't be tried. \(speech.problem ?? "")"
+                continue
+            }
+            var list: [Result] = []
+            for sound in sounds {
+                let clock = ContinuousClock(), start = clock.now
+                let text = await speech.transcribe(sound.wav, with: choice.engine, within: 40) ?? ""
+                guard !Task.isCancelled else { return }
+                list.append(Self.result(text, sound.sentence, clock.now - start))
+            }
+            results[choice.engine] = list
+            // One at a time: together they may not fit.
+            if !wasThere, choice.engine != settings.speech { await speech.release(choice.engine) }
+        }
+    }
+
+    /// Goes on by itself when the sentence was read and it is quiet.
+    private func waitForEnd(of sentence: String) async {
+        let count = SpokenText.words(sentence).count
+        lastWord = .now
+        while !Task.isCancelled, !goesOn {
+            try? await Task.sleep(for: .milliseconds(100))
+            let quiet = ContinuousClock.now - lastWord, said = SpokenText.words(heard).count
+            if said * 10 >= count * 7, quiet > .milliseconds(1200) { return }
+            if said > 0, quiet > .seconds(6) { return }
+        }
+    }
+
+    private static func result(_ text: String, _ sentence: String, _ time: Duration) -> Result {
+        let score = SpeechScore.errors(text, against: sentence)
+        return Result(text: text, wrong: score.wrong, words: score.of, seconds: Double(time.components.seconds) + Double(time.components.attoseconds) / 1e18)
+    }
+
+    var best: SpeechEngine? { state == .done ? SpeechEngine.best(results.mapValues { $0.reduce(0) { $0 + $1.wrong } }) : nil }
+
+    /// "2 of 58 words wrong, 0.6 s a sentence"
+    func summary(_ engine: SpeechEngine) -> String? {
+        guard let list = results[engine], !list.isEmpty else { return nil }
+        let wrong = list.reduce(0) { $0 + $1.wrong }, words = list.reduce(0) { $0 + $1.words }
+        let time = list.reduce(0) { $0 + $1.seconds } / Double(list.count)
+        return "\(wrong == 0 ? "Everything right" : "\(wrong) of \(words) words wrong"), \(time.formatted(.number.precision(.fractionLength(1)))) s a sentence"
     }
 }
 
-struct SpeechComparisonSection: View {
+/// Every speech model on this Mac in one list: pick one, or read six sentences aloud and
+/// see which one understands you best.
+struct SpeechEngineSection: View {
     let module: PilotModule
-    @State private var comparison: SpeechComparison?
-    @State private var isMurmurReady: Bool?
+    @Bindable var settings: PilotSettings
+    @State private var test = SpeechTest()
 
     var body: some View {
-        Section("Compare speech models") {
-            if let comparison {
-                if comparison.isDone {
-                    Text(verdict(comparison))
-                } else {
-                    Text("Read aloud (\(comparison.index + 1) of \(comparison.sentences.count)):").font(.caption).foregroundStyle(.secondary)
-                    Text("“\(comparison.sentences[comparison.index])”").font(.title3)
-                }
-                LabeledContent("macOS", value: SpeechComparison.summary(comparison.system))
-                if let last = comparison.system.last { Text(last.text).font(.caption).foregroundStyle(.secondary) }
-                LabeledContent("Murmur's model", value: isMurmurReady == false && comparison.murmur.isEmpty ? "not loaded" : SpeechComparison.summary(comparison.murmur))
-                if let last = comparison.murmur.last { Text(last.text).font(.caption).foregroundStyle(.secondary) }
-                if let problem = comparison.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
+        Section("Who writes down what you say") {
+            ForEach(choices) { row($0) }
+            if test.isRunning { reading } else {
                 HStack {
-                    switch comparison.state {
-                    case .idle: if !comparison.isDone { Button("Start reading") { Task { await comparison.start() } } }
-                    case .listening: Button("I've read it") { Task { await comparison.stop() } }
-                    case .working: ProgressView().controlSize(.small)
-                    }
+                    Text(verdict).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button(comparison.isDone ? "Close" : "Stop") {
-                        Task { await comparison.cancel() }
-                        self.comparison = nil
+                    Button(test.state == .done ? "Test again" : "Test with my voice") { test.begin(settings: settings, words: module.store.words, speech: module.speech) }
+                        .disabled(module.mode != .idle)
+                }
+            }
+            if let problem = test.problem ?? module.speech.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
+            if test.state == .done { mistakes }
+            if settings.speech != .system {
+                Toggle("Also for what you ask, not only for dictating", isOn: $settings.speechForCommands)
+                Text("It loads when you start talking and leaves after \(settings.stay.title.lowercased()) without work. Until it is there, macOS does the work. Commands while listening hands-free always go through macOS, because that answers at once.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .task {
+            // What is loaded changes outside Nib too.
+            while !Task.isCancelled {
+                await module.speech.refresh()
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+        .onDisappear { test.cancel() }
+    }
+
+    private var choices: [SpeechEngines.Choice] {
+        var all = module.speech.choices
+        // Chosen before, and gone since.
+        if case .llama(let id) = settings.speech, !all.isEmpty, !all.contains(where: { $0.engine == settings.speech }) {
+            all.append(.init(engine: settings.speech, name: LlamaModel(id: id).shortName, origin: "In the Llama app", state: .missing("The Llama app doesn't have it now, or isn't running. macOS does the work.")))
+        }
+        return all
+    }
+
+    private func row(_ choice: SpeechEngines.Choice) -> some View {
+        let isChosen = settings.speech == choice.engine
+        var missing: String?
+        if case .missing(let text) = choice.state { missing = text }
+        return Button { choose(choice.engine) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: isChosen ? "largecircle.fill.circle" : "circle").foregroundStyle(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(choice.name)
+                        if test.best == choice.engine { Text("Best for you").font(.caption).foregroundStyle(StatusTone.good.color) }
                     }
+                    Text(test.summary(choice.engine) ?? missing ?? about(choice)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-            } else {
-                HStack {
-                    Text("Ten sentences to read aloud. Nib counts the mistakes of each model, with your voice and microphone.").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Begin") { comparison = SpeechComparison(settings: module.settings, words: module.store.words) }
+                Spacer(minLength: 0)
+                switch choice.state {
+                case .loading: ProgressView().controlSize(.small)
+                case .ready where choice.engine != .system: Text("Loaded").font(.caption).foregroundStyle(.secondary)
+                default: EmptyView()
                 }
-                if isMurmurReady == false {
-                    Text("Murmur's speech model isn't loaded now, so only macOS can be tried. Start it in Murmur to compare the two.").font(.caption).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(missing != nil && !isChosen)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private func about(_ choice: SpeechEngines.Choice) -> String {
+        guard let bytes = choice.bytes, bytes > 0 else { return choice.origin }
+        return "\(choice.origin), \(bytes.formatted(.byteCount(style: .file)))"
+    }
+
+    private func choose(_ engine: SpeechEngine) {
+        let before = settings.speech
+        settings.speech = engine
+        module.speech.warm(engine)
+        if before != engine { Task { await module.speech.release(before) } }
+    }
+
+    private var reading: some View {
+        HStack(alignment: .firstTextBaseline) {
+            if case .comparing(let name) = test.state {
+                ProgressView().controlSize(.small)
+                Text("\(name) is writing them down…").foregroundStyle(.secondary)
+            } else if test.sentences.indices.contains(test.index) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Read aloud, \(test.index + 1) of \(test.sentences.count)").font(.caption).foregroundStyle(.secondary)
+                    Text(test.sentences[test.index]).font(.title3).fixedSize(horizontal: false, vertical: true)
+                    Text(test.heard.isEmpty ? "Listening…" : test.heard).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            if test.state == .reading { Button("Next") { test.next() } }
+            Button("Stop") { test.cancel() }
+        }
+    }
+
+    private var verdict: String {
+        guard test.state == .done, let best = test.best else { return "Six sentences to read aloud, half a minute. Every model on this Mac then writes them down, and Nib counts the mistakes." }
+        guard test.results.count > 1 else { return "Only macOS could be tried. Models from Murmur or the Llama app show up here by themselves." }
+        let name = choices.first { $0.engine == best }?.name ?? "macOS"
+        if settings.speech == best { return "\(name) does best with your voice, and that is the one you use." }
+        return "\(name) does best with your voice. Click it to use it."
+    }
+
+    /// Where they went wrong, sentence by sentence.
+    private var mistakes: some View {
+        DisclosureGroup("What each one wrote") {
+            ForEach(test.sentences.indices, id: \.self) { index in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(test.sentences[index])
+                    ForEach(choices) { choice in
+                        if let result = test.results[choice.engine]?[safe: index] {
+                            Text("\(choice.name): \(result.wrong == 0 ? "right" : result.text)").font(.caption).foregroundStyle(result.wrong == 0 ? Color.secondary : Color.orange)
+                        }
+                    }
                 }
             }
         }
-        .task(id: comparison == nil) { isMurmurReady = await MurmurSpeech.isReady() }
-        .onDisappear { if let comparison { Task { await comparison.cancel() } } }
-    }
-
-    private func verdict(_ comparison: SpeechComparison) -> String {
-        guard comparison.murmur.count == comparison.system.count else { return "Done. Only macOS could be tried on every sentence." }
-        let system = comparison.system.reduce(0) { $0 + $1.wrong }, murmur = comparison.murmur.reduce(0) { $0 + $1.wrong }
-        if abs(system - murmur) <= 2 { return "They do equally well with your voice. macOS is the quicker choice." }
-        return system < murmur ? "macOS understands you better. Leave it as it is." : "Murmur's model understands you better. Turn on “Use Murmur's speech model” above."
     }
 }

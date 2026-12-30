@@ -22,6 +22,10 @@ final class PilotRunner {
     }
 
     let overlay = PilotOverlay()
+    /// The numbers that stay on screen.
+    private(set) lazy var numbers = NumberKeeper(overlay: overlay) { [weak self] in self?.frontApp() }
+    /// When you started to say what is done now.
+    var saidAt: Date?
     let input = InputDriver()
     /// Short progress under the notch while something takes a moment.
     var onProgress: ((String, StatusTone) -> Void)?
@@ -192,9 +196,9 @@ final class PilotRunner {
 
     /// Until the app in front has a text field with the keyboard, at most six seconds, or two
     /// when it doesn't tell what has the keyboard.
-    private func waitForField() async {
+    func waitForField(turns: Int = 60) async {
         var asked: pid_t?
-        for turn in 0..<60 {
+        for turn in 0..<turns {
             if isStopped { return }
             if let front = frontApp(), front.processIdentifier != asked {
                 asked = front.processIdentifier
@@ -283,7 +287,9 @@ final class PilotRunner {
         case .shortcut(let name):
             return await runShortcut(name)
         case .showNumbers:
-            return await showNumbers(app: app, known: known)
+            return settings.keepsNumbers ? await keepNumbers(app: app, known: known) : await showNumbers(app: app, known: known)
+        case .keepNumbers:
+            return await keepNumbers(app: app, known: known)
         case .showGrid:
             let point = input.pointer
             let screens = NSScreen.screens.map(PilotOverlay.topLeftFrame(of:))
@@ -299,8 +305,9 @@ final class PilotRunner {
             return await action()
         case .no, .hide:
             clearPending()
+            if command == .hide { numbers.stop() }
             return .done("OK")
-        case .stopListening, .schedule, .standingOrder, .task, .repeating, .whenever:
+        case .stopListening, .dictate, .schedule, .standingOrder, .task, .repeating, .whenever:
             return .failed("Not here") // the module handles these before they get here
         }
     }
@@ -430,6 +437,10 @@ final class PilotRunner {
     // MARK: Clicking
 
     private func click(_ target: SpokenTarget, _ kind: ClickKind, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
+        // "Dubbelklik op nummer 5"
+        let said = target.phrase.split(separator: " ").map(String.init)
+        if numbers.isOn, target.app == nil, target.near == nil, target.kind == nil,
+           let number = SpokenText.number(["nummer", "number"].contains(said.first) ? Array(said.dropFirst()) : said), let match = standing(number) { return await press(match, kind) }
         switch await search(target, app: app, known: known) {
         case .found(let match):
             if let desired = target.desired, match.element.isOn == desired {
@@ -531,11 +542,28 @@ final class PilotRunner {
         guard let app = app ?? frontApp() else { return .failed("No app in front") }
         var reading = known ?? ScreenReading()
         if reading.snapshot.elements.isEmpty { reading = await ScreenReader.read(ScreenReader.Target(app)) }
-        let all = reading.snapshot.actionable.filter { $0.isEnabled && $0.kind != .row && $0.frame.width >= 6 && $0.frame.height >= 6 }
-        let ids = ElementMatcher.withoutDoubles(all.prefix(600).map { ($0, 1) }).prefix(300).map(\.0.id)
+        let ids = NumberKeeper.numbered(reading.snapshot)
         guard !ids.isEmpty else { return .failed("\(reading.snapshot.appName) doesn't tell what can be clicked. Try “show grid”.") }
-        _ = ask(which: Array(ids), in: reading, .single)
-        return .question("Say a number to click it")
+        _ = ask(which: ids, in: reading, .single)
+        return .question(isDutch ? "Zeg een nummer om te klikken. “Laat de nummers staan” houdt ze in beeld" : "Say a number to click it. “Keep the numbers” leaves them on")
+    }
+
+    private func keepNumbers(app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
+        guard let app = app ?? frontApp() else { return .failed("No app in front") }
+        guard !SafetyGate.isPrivate(app.bundleIdentifier) else { return .failed("Nib doesn't look in \(app.localizedName ?? "this app")") }
+        var reading = known ?? ScreenReading()
+        if reading.snapshot.elements.isEmpty { reading = await ScreenReader.read(ScreenReader.Target(app)) }
+        guard !isStopped else { return .failed("Stopped") }
+        numbers.start(with: reading)
+        guard !NumberKeeper.numbered(reading.snapshot).isEmpty else {
+            return .done(isDutch ? "\(reading.snapshot.appName) vertelt niet wat je kunt aanklikken. In andere apps komen de nummers wel" : "\(reading.snapshot.appName) doesn't tell what can be clicked. In other apps the numbers do show")
+        }
+        return .done(isDutch ? "De nummers blijven staan. “Nummers weg” haalt ze weg" : "The numbers stay. “Hide the numbers” takes them away")
+    }
+
+    /// What has this number among those that stay.
+    private func standing(_ number: Int) -> Match? {
+        numbers.thing(number, saidAt: saidAt).map { Match(reading: $0.reading, id: $0.id, score: 1) }
     }
 
     private func pick(_ number: Int, app: NSRunningApplication?, known: ScreenReading?) async -> Outcome {
@@ -554,6 +582,7 @@ final class PilotRunner {
             clearPending()
             return use(files[number - 1], then)
         case .confirm, nil:
+            if let match = standing(number) { return await press(match, .single) }
             // No numbers on screen: "klik op 14" means something called 14.
             return await click(SpokenTarget(phrase: String(number)), .single, app: app, known: known)
         }

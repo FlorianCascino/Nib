@@ -681,9 +681,9 @@ struct PilotSettingsView: View {
                 Picker("Language", selection: $settings.language) {
                     ForEach(PilotSettings.languages, id: \.id) { Text($0.name).tag($0.id) }
                 }
-                LabeledContent("Speech model") {
+                LabeledContent("On this Mac") {
                     switch module.languageState {
-                    case .ready: Text("On this Mac").foregroundStyle(.secondary)
+                    case .ready: Text("Yes").foregroundStyle(.secondary)
                     case .downloading: ProgressView().controlSize(.small)
                     case .missing: Button("Get from Apple") { module.downloadLanguage() }
                     case .unsupported: Text("Not available for this language").foregroundStyle(.orange)
@@ -696,7 +696,6 @@ struct PilotSettingsView: View {
                     if !settings.microphone.isEmpty, !microphones.contains(where: { $0.id == settings.microphone }) { Text("Not connected").tag(settings.microphone) }
                 }
                 if settings.otherLanguage != nil { Toggle("Listen for \(settings.speaksDutch ? "English" : "Dutch") too", isOn: $settings.bothLanguages) }
-                Toggle("Use Murmur's speech model when it is loaded", isOn: $settings.usesMurmurSpeech)
                 Toggle("Show the words at the cursor while dictating", isOn: $settings.showsDraft)
                 if let error = module.lastError { Text(error).font(.caption).foregroundStyle(.orange) }
                 if settings.bothLanguages, let state = otherState {
@@ -709,12 +708,12 @@ struct PilotSettingsView: View {
                         }
                     }
                 }
-                Text("Nib uses the dictation model that is part of macOS. It runs on this Mac and takes no memory while you're silent. Commands work in Dutch and English in every language.")
+                Text("Nib listens with the dictation model that is part of macOS. It runs on this Mac and takes no memory while you're silent. Commands work in Dutch and English in every language.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
+            SpeechEngineSection(module: module, settings: settings)
             PilotWordsSection(module: module)
-            SpeechComparisonSection(module: module)
 
             Section("Keys") {
                 keyPicker("Hold to dictate", $settings.dictateKey, other: settings.commandKey)
@@ -723,8 +722,11 @@ struct PilotSettingsView: View {
                 if settings.commandKey == .rightOption {
                     Toggle("The left ⌥ works too", isOn: $settings.leftOptionToo)
                 }
+                Toggle("Numbers stay on screen after a click", isOn: $settings.keepsNumbers)
                 Toggle("While dictating, “paste the link” and “new line” do that", isOn: $settings.ordersInDictation)
                 Text("Dictating and something to do in between? Hold ⌥ along with it, say it, and let go of ⌥. For example “paste the link I copied” or “delete the last sentence”.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Listening hands-free, say “dictate” to write in the field you are in and “stop dictating” for commands again. Holding the keys works then too. “Keep the numbers” leaves the numbers on screen and counts again when it changes, “hide the numbers” takes them away.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Tap the command key twice to listen hands-free, once to say yes to a question. Esc stops everything. Claude's Quick write uses right ⌘ and right ⌥ too: turn one of the two off, or choose other keys here.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -815,7 +817,10 @@ struct PilotSettingsView: View {
             otherState = await SpeechListener.state(of: locale)
         }
         .onChange(of: settings.showsCompanion) { module.applyCompanion() }
-        .onChange(of: settings.stay) { module.reasoner.stay = settings.stay }
+        .onChange(of: settings.stay) {
+            module.reasoner.stay = settings.stay
+            module.speech.stay = settings.stay
+        }
         .onChange(of: settings.dictateKey) { module.applyKeys() }
         .onChange(of: settings.commandKey) { module.applyKeys() }
     }

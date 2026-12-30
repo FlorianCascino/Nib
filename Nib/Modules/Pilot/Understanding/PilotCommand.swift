@@ -79,6 +79,9 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     case deny(app: String?)
     case press(KeyPress, times: Int)
     case type(String)
+    /// Hands-free: from here on what you say is text, until "klaar met dicteren". With a
+    /// text, that is typed first.
+    case dictate(String)
     case pointer(PointerMove)
     case scroll(SpokenDirection, ScrollAmount)
     case open(String)
@@ -110,6 +113,8 @@ nonisolated indirect enum PilotCommand: Equatable, Codable, Sendable {
     /// A command of the Shortcuts app.
     case shortcut(String)
     case showNumbers
+    /// Numbers that stay, and are worked out again when the screen changes.
+    case keepNumbers
     case showGrid
     case pick(Int)
     case hide

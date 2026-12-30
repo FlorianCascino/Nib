@@ -24,6 +24,10 @@ final class PilotOverlay {
     }
 
     private(set) var marks: [Mark] = []
+    /// The numbers that stay. Under everything else: a question or the grid comes first.
+    private(set) var standing: [Mark] = []
+    /// The screen changed and they are being worked out again.
+    var isStandingOld = false
     private(set) var ring: CGRect?
     private(set) var grid: CGRect?
     private(set) var companion: Companion?
@@ -51,6 +55,15 @@ final class PilotOverlay {
     static let companionSize = CGSize(width: 36, height: 36)
 
     func show(marks: [Mark]) { update { self.marks = marks; ring = nil; grid = nil } }
+    func show(standing: [Mark]) {
+        isStandingOld = false
+        guard standing != self.standing else { return }
+        guard !standing.isEmpty else {
+            self.standing = []
+            return closeIfEmpty()
+        }
+        update(keepsFade: true) { self.standing = standing }
+    }
     func show(grid: CGRect) { update { self.grid = grid; marks = []; ring = nil } }
 
     /// A ring stays until something else shows, or for a moment with `briefly`. With a
@@ -129,7 +142,7 @@ final class PilotOverlay {
 
     /// Without the panels there is nothing to draw, so nothing costs anything.
     private func closeIfEmpty() {
-        guard marks.isEmpty, ring == nil, grid == nil, companion == nil, draft == nil else { return }
+        guard marks.isEmpty, standing.isEmpty, ring == nil, grid == nil, companion == nil, draft == nil else { return }
         panels.forEach { $0.orderOut(nil) }
         panels = []
     }
@@ -228,6 +241,10 @@ private struct PilotOverlayView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear
+            if overlay.marks.isEmpty, overlay.grid == nil {
+                ForEach(overlay.standing.filter { area.intersects($0.frame) }) { label($0) }
+                    .opacity(overlay.isStandingOld ? 0.3 : 0.88)
+            }
             ForEach(overlay.marks.filter { area.intersects($0.frame) }) { label($0) }
             if let target = overlay.ring, area.intersects(target) { ring(target.insetBy(dx: -5, dy: -5)) }
             if let grid = overlay.grid, area.intersects(grid) {

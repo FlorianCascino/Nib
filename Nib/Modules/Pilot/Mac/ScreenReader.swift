@@ -290,6 +290,29 @@ nonisolated enum ScreenReader {
         return (hasher.finalize(), reading.snapshot.hasWindow)
     }
 
+    /// Which things can be pressed and where they are, for numbers that stay on screen. Nil
+    /// when the app gives no answer.
+    @concurrent
+    static func layout(_ target: Target) async -> Int? {
+        guard AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(target.pid)
+        AXUIElementSetMessagingTimeout(app, 0.3)
+        guard answers(app) else { return nil }
+        let snapshot = readOnce(app, target, budget: 0.25, limit: 600).snapshot
+        var hasher = Hasher()
+        hasher.combine(snapshot.windowTitle)
+        hasher.combine(snapshot.address)
+        // When time ran out, how far it got differs from look to look; the beginning doesn't.
+        for element in snapshot.elements.prefix(snapshot.isComplete || snapshot.elements.count >= 600 ? 600 : 120) where element.kind.isActionable {
+            hasher.combine(element.kind)
+            hasher.combine(element.label.filter { !$0.isNumber })
+            hasher.combine(element.isEnabled)
+            hasher.combine(Int(element.frame.midX / 4))
+            hasher.combine(Int(element.frame.midY / 4))
+        }
+        return hasher.finalize()
+    }
+
     // MARK: Fields
 
     enum FieldKind: Sendable { case line, page, password }
