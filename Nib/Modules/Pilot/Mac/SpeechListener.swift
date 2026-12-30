@@ -371,17 +371,6 @@ nonisolated final class MicrophoneFeed: @unchecked Sendable {
     }
 
     func start() throws {
-        if let path = ProcessInfo.processInfo.environment["NIB_SOUND"] { // PROBE
-            let file = try AVAudioFile(forReading: URL(filePath: path)), out = continuation // PROBE
-            Thread.detachNewThread { [self] in // PROBE
-                while !isStopped, let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 2048) { // PROBE
-                    b.frameLength = 2048 // PROBE
-                    if file.framePosition < file.length { try? file.read(into: b, frameCount: 2048) } // PROBE
-                    out.yield(b); Thread.sleep(forTimeInterval: 2048 / file.processingFormat.sampleRate) // PROBE
-                } // PROBE
-            } // PROBE
-            return // PROBE
-        } // PROBE
         let input = engine.inputNode
         choose(for: input)
         let format = input.outputFormat(forBus: 0)
@@ -399,7 +388,6 @@ nonisolated final class MicrophoneFeed: @unchecked Sendable {
     func stop() {
         guard !isStopped else { return }
         isStopped = true
-        if ProcessInfo.processInfo.environment["NIB_SOUND"] != nil { continuation.finish(); return } // PROBE
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         continuation.finish()

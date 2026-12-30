@@ -97,7 +97,6 @@ struct PilotPanelView: View {
 
     /// The first thing that keeps Pilot from working, with the button that fixes it.
     private var problem: Problem? {
-        if ProcessInfo.processInfo.environment["NIB_PICTURES"] != nil { return nil } // PROBE
         guard let permissions = module.permissions else { return nil }
         if !permissions.isAccessibilityTrusted {
             return Problem(text: "Nib needs Accessibility to hear the keys and press buttons.", button: "Allow…") {
