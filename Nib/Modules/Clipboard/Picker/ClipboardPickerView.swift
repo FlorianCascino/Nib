@@ -89,12 +89,12 @@ struct ClipboardPickerView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: Spacing.m) {
+        HStack(spacing: 10) {
             hint("↩", "Paste")
             hint("⌥↩", "Plain")
             hint("⌘P", "Pin")
             hint("⌘⌫", "Delete")
-            Spacer()
+            Spacer(minLength: 0)
             hint("esc", "Close")
         }
         .padding(.horizontal, Spacing.m)
@@ -106,6 +106,8 @@ struct ClipboardPickerView: View {
             ShortcutChip(keys)
             Text(label).font(.caption2).foregroundStyle(.secondary)
         }
+        // One line each, never "Plai-n".
+        .fixedSize()
         .accessibilityElement(children: .combine)
     }
 }
