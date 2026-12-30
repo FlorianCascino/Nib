@@ -20,7 +20,7 @@ struct ClipboardPickerView: View {
             footer
         }
         .frame(width: ClipboardPickerController.size.width, height: ClipboardPickerController.size.height)
-        .nibGlass(cornerRadius: 16)
+        .modifier(ProbeCorners())
         .onAppear { searchFocused = true }
         .onChange(of: model.presentationCount) { searchFocused = true }
     }

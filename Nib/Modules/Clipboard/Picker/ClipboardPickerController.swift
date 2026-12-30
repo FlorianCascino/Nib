@@ -57,12 +57,16 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
     // MARK: Private
 
     private func makePanel() -> KeyPanel {
-        let panel = KeyPanel(size: Self.size)
+        let v = ProbeCorners.variant
+        let margin: CGFloat = v == "margin" ? 30 : 0
+        let panel = KeyPanel(size: NSSize(width: Self.size.width + 2 * margin, height: Self.size.height + 2 * margin))
+        if v == "margin" || v == "noshadow" { panel.hasShadow = false }
         panel.delegate = self
         let hosting = NSHostingView(rootView: ClipboardPickerView(model: model).nibAccent())
-        hosting.frame = NSRect(origin: .zero, size: Self.size)
+        hosting.frame = NSRect(origin: .zero, size: panel.frame.size)
         hosting.sizingOptions = []
         panel.contentView = hosting
+        if v == "mask" { hosting.wantsLayer = true; hosting.layer?.cornerRadius = 16; hosting.layer?.cornerCurve = .continuous; hosting.layer?.masksToBounds = true }
         return panel
     }
 
