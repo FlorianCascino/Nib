@@ -77,7 +77,10 @@ final class SpeechTest {
     func begin(settings: PilotSettings, words: [SpokenWord], speech: SpeechEngines) {
         guard !isRunning else { return }
         (results, problem, index, heard) = ([:], nil, 0, "")
-        sentences = Array((settings.speaksDutch ? SpeechScore.dutch : SpeechScore.english).prefix(6))
+        let own = settings.speaksDutch ? SpeechScore.dutch : SpeechScore.english, other = settings.speaksDutch ? SpeechScore.english : SpeechScore.dutch
+        // Two languages mixed: then the test is too. Not the same sentences twice.
+        sentences = settings.otherLocale == nil ? Array(own.prefix(6)) : Array(own.prefix(4)) + Array(other[4..<6])
+        listener.expects = .text
         state = .reading
         task = Task { [weak self] in
             await self?.run(settings, words, speech)
@@ -97,7 +100,7 @@ final class SpeechTest {
         for (place, sentence) in sentences.enumerated() {
             (index, heard, goesOn) = (place, "", false)
             do {
-                try await listener.start(locale: settings.locale, hints: words.map(\.word), handsFree: false, microphone: settings.microphone, records: true) { [weak self] update in
+                try await listener.start(locale: settings.locale, second: settings.otherLocale, hints: words.map(\.word), handsFree: false, microphone: settings.microphone, records: true) { [weak self] update in
                     guard let self, update.text != self.heard else { return }
                     (self.heard, self.lastWord) = (update.text, .now)
                 }
