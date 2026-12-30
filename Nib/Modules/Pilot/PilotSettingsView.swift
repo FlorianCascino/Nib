@@ -6,16 +6,6 @@ struct PilotSettingsView: View {
     @State private var models: [LlamaModel] = []
     @State private var appleProblem: String?
     @State private var microphones: [(id: String, name: String)] = []
-    @State private var otherState: SpeechListener.LanguageState?
-
-    private func getOther() {
-        guard let locale = settings.otherLanguage else { return }
-        otherState = .downloading
-        Task {
-            try? await SpeechListener.download(locale)
-            otherState = await SpeechListener.state(of: locale)
-        }
-    }
 
     /// The two best that fit for tasks, and the best for pointing.
     private var advice: [ModelAdvice.Pick] {
@@ -53,19 +43,23 @@ struct PilotSettingsView: View {
                     ForEach(microphones, id: \.id) { Text($0.name).tag($0.id) }
                     if !settings.microphone.isEmpty, !microphones.contains(where: { $0.id == settings.microphone }) { Text("Not connected").tag(settings.microphone) }
                 }
-                if settings.otherLanguage != nil { Toggle("Listen for \(settings.speaksDutch ? "English" : "Dutch") too", isOn: $settings.bothLanguages) }
-                Toggle("Show the words at the cursor while dictating", isOn: $settings.showsDraft)
-                if let error = module.lastError { Text(error).font(.caption).foregroundStyle(.orange) }
-                if settings.bothLanguages, let state = otherState {
-                    LabeledContent("\(settings.speaksDutch ? "English" : "Dutch") speech model") {
-                        switch state {
-                        case .ready: Text("On this Mac").foregroundStyle(.secondary)
-                        case .missing: Button("Get from Apple") { getOther() }
-                        case .downloading: ProgressView().controlSize(.small)
-                        case .unsupported, .unknown: Text("Not available").foregroundStyle(.orange)
+                if settings.otherLanguage != nil {
+                    Toggle("\(settings.speaksDutch ? "Dutch and English" : "English and Dutch") mixed", isOn: $settings.bothLanguages)
+                    if settings.bothLanguages {
+                        LabeledContent("\(settings.otherLanguageName) on this Mac") {
+                            switch module.otherLanguageState {
+                            case .ready: Text("Yes").foregroundStyle(.secondary)
+                            case .missing: Button("Get from Apple") { module.downloadOtherLanguage() }
+                            case .downloading: ProgressView().controlSize(.small)
+                            case .unknown: Text("Checking…").foregroundStyle(.secondary)
+                            case .unsupported: Text("Not available").foregroundStyle(.orange)
+                            }
                         }
+                        Text("Both listen at the same time. After about three words Nib knows which one you speak, for every sentence anew.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                Toggle("Show the words at the cursor while dictating", isOn: $settings.showsDraft)
+                if let error = module.lastError { Text(error).font(.caption).foregroundStyle(.orange) }
                 Text("Nib listens with the dictation model that is part of macOS. It runs on this Mac and takes no memory while you're silent. Commands work in Dutch and English in every language.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -170,10 +164,7 @@ struct PilotSettingsView: View {
             if let probe = await LlamaServer.probe(), LocalReasoner.isLocal(probe.url) { models = probe.models }
         }
         .onChange(of: settings.language) { module.refreshLanguage() }
-        .task(id: "\(settings.language) \(settings.bothLanguages)") {
-            guard settings.bothLanguages, let locale = settings.otherLanguage else { return }
-            otherState = await SpeechListener.state(of: locale)
-        }
+        .onChange(of: settings.bothLanguages) { module.refreshLanguage() }
         .onChange(of: settings.showsCompanion) { module.applyCompanion() }
         .onChange(of: settings.stay) {
             module.reasoner.stay = settings.stay

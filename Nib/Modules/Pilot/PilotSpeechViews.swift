@@ -108,7 +108,7 @@ final class SpeechTest {
             await waitForEnd(of: sentence)
             guard !Task.isCancelled else { return }
             let clock = ContinuousClock(), start = clock.now
-            let text = await listener.finish().text
+            let text = await listener.finish()
             let time = clock.now - start
             guard !Task.isCancelled else { return }
             guard !text.isEmpty, let wav = listener.takeRecording()?.wav() else {

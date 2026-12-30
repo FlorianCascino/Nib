@@ -31,27 +31,66 @@ final class SpeechListener {
     private var analyzer: SpeechAnalyzer?
     private var microphone: MicrophoneFeed?
     private var results: Task<Void, Error>?
-    private var settled = ""
-    private var pending = ""
+    /// What one language heard since the last phrase.
+    private struct Ear {
+        var settled: [HeardWord] = []
+        /// Still changing while you talk.
+        var pending: [HeardWord] = []
+        var words: [HeardWord] { settled + pending }
+
+        mutating func receive(_ words: [HeardWord], isFinal: Bool) {
+            if isFinal { settled += words; pending = [] } else { pending = words }
+        }
+    }
+    private var first = Ear()
+    /// The same sound in the other language: people change between Dutch and English.
+    private var second = Ear()
+    private var firstIsDutch = true
     private var pause: Task<Void, Never>?
     /// A phrase is being settled: late results belong to it, not to the next one.
     private var isClosingPhrase = false
     private var generation = 0
-    /// The same words in the other language, when that was asked for.
-    private var other: Task<String, Never>?
+    private var other: Task<Void, Never>?
     /// What was said, for a second model on this Mac. Only in memory.
     private(set) var recording: AudioRecording?
 
-    /// Silence that ends a command while listening hands-free.
-    static let commandPause: Duration = .milliseconds(750)
-    /// The same for text: people stop to think in the middle of a sentence.
-    static let textPause: Duration = .milliseconds(1400)
-    var phrasePause = SpeechListener.commandPause
+    /// What you are saying, which decides how long a silence ends it.
+    enum Expected: Equatable {
+        case command, text
+        /// A key is down: silence ends nothing.
+        case held(isText: Bool)
+
+        var isText: Bool { self == .text || self == .held(isText: true) }
+
+        var pause: Duration {
+            switch self {
+            case .command: .milliseconds(750)
+            // People stop to think in the middle of a sentence.
+            case .text: .milliseconds(1400)
+            case .held: .seconds(3600)
+            }
+        }
+    }
+    var expects = Expected.command
+    /// Whether the rules know a sentence as it stands: that settles which language it was.
+    var isCommand: (String) -> Bool = { _ in false }
+
+    /// Everything heard since the last phrase, each sentence in the language it was in.
+    private var heard: String {
+        guard !second.words.isEmpty else { return LanguageTrack.joined(first.words) }
+        if !expects.isText {
+            let one = LanguageTrack.joined(first.words), two = LanguageTrack.joined(second.words)
+            if isCommand(one) || isCommand(two) { return LanguageChoice.best(one, two, firstIsDutch: firstIsDutch, isCommand: isCommand) }
+        }
+        return LanguageTrack.text(first.words, second.words, firstIsDutch: firstIsDutch)
+    }
+
+    private var isSettled: Bool { first.pending.isEmpty && second.pending.isEmpty }
 
     /// - Parameters:
     ///   - hints: names on screen and command words, so the model prefers them.
     ///   - handsFree: report a finished phrase at every pause.
-    ///   - second: another language to try at the same time, when it is on this Mac.
+    ///   - second: another language to listen for at the same time, when it is on this Mac.
     ///   - records: keep the sound in memory for `recording`.
     func start(locale: Locale, second: Locale? = nil, hints: [String], handsFree: Bool, microphone device: String = "", records: Bool = false, onUpdate: @escaping (Update) -> Void) async throws {
         generation += 1
@@ -65,6 +104,7 @@ final class SpeechListener {
         self.microphone = microphone
         recording = records ? AudioRecording() : nil
         isRunning = true
+        firstIsDutch = locale.language.languageCode == .dutch
 
         let transcriber = Self.transcriber(for: await DictationTranscriber.supportedLocale(equivalentTo: locale) ?? locale)
         do {
@@ -95,19 +135,19 @@ final class SpeechListener {
             results = Task { [weak self] in
                 for try await result in transcriber.results {
                     guard let self, mine == self.generation else { return }
-                    self.receive(String(result.text.characters), isFinal: result.isFinal, handsFree: handsFree, onUpdate: onUpdate)
+                    self.first.receive(Self.words(of: result), isFinal: result.isFinal)
+                    self.report(handsFree: handsFree, onUpdate: onUpdate)
                 }
             }
             if let extra {
-                other = Task {
-                    var settled = "", pending = ""
+                other = Task { [weak self] in
                     do {
                         for try await result in extra.results {
-                            let text = String(result.text.characters)
-                            if result.isFinal { settled = Self.joined(settled, text); pending = "" } else { pending = text }
+                            guard let self, mine == self.generation else { return }
+                            self.second.receive(Self.words(of: result), isFinal: result.isFinal)
+                            self.report(handsFree: handsFree, onUpdate: onUpdate)
                         }
                     } catch {} // the first language still counts
-                    return Self.joined(settled, pending)
                 }
             }
             try await analyzer.start(inputSequence: microphone.inputs(in: format, keeping: recording))
@@ -117,34 +157,53 @@ final class SpeechListener {
         }
     }
 
-    private func receive(_ text: String, isFinal: Bool, handsFree: Bool, onUpdate: @escaping (Update) -> Void) {
-        if isFinal {
-            settled = Self.joined(settled, text)
-            pending = ""
-        } else {
-            pending = text
+    /// The words of a result, each with its moment.
+    private nonisolated static func words(of result: DictationTranscriber.Result) -> [HeardWord] {
+        var words: [HeardWord] = []
+        for run in result.text.runs {
+            let text = String(result.text[run.range].characters)
+            // A space or a full stop belongs to the word before it.
+            guard text.contains(where: { $0.isLetter || $0.isNumber }) || words.isEmpty else {
+                words[words.count - 1].text = words[words.count - 1].text.trimmingCharacters(in: .whitespaces) + text
+                continue
+            }
+            guard !text.allSatisfy(\.isWhitespace) else { continue }
+            let range = run.audioTimeRange ?? result.range
+            let start = range.start.seconds, length = max(0, range.duration.seconds)
+            // A run can hold more than one word: they share its time.
+            let parts = text.split(whereSeparator: \.isWhitespace)
+            for (index, part) in parts.enumerated() {
+                let step = length / Double(parts.count)
+                words.append(HeardWord(text: String(part) + " ", start: start + step * Double(index), end: start + step * Double(index + 1), confidence: run.transcriptionConfidence))
+            }
+            if text.last?.isWhitespace == false { words[words.count - 1].text = String(parts[parts.count - 1]) }
+            if text.first?.isWhitespace == true { words[words.count - parts.count].text = " " + words[words.count - parts.count].text }
         }
+        return words
+    }
+
+    private func report(handsFree: Bool, onUpdate: @escaping (Update) -> Void) {
         guard !isClosingPhrase else { return }
-        let heard = Self.joined(settled, pending)
+        let heard = heard
         onUpdate(Update(text: heard, isPhraseDone: false))
         guard handsFree, !heard.isEmpty else { return }
         pause?.cancel()
         pause = Task { [weak self] in
-            guard let wait = self?.phrasePause else { return }
+            guard let wait = self?.expects.pause else { return }
             try? await Task.sleep(for: wait)
             guard !Task.isCancelled, let self, self.isRunning else { return }
             // Settle what was said and wait for it to arrive, so it doesn't come back in
             // the next phrase.
             self.isClosingPhrase = true
             try? await self.analyzer?.finalize(through: nil)
-            for _ in 0..<20 where !self.pending.isEmpty && !Task.isCancelled {
+            for _ in 0..<20 where !self.isSettled && !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             self.isClosingPhrase = false
             guard !Task.isCancelled else { return }
-            let phrase = Self.joined(self.settled, self.pending)
-            self.settled = ""
-            self.pending = ""
+            let phrase = self.heard
+            self.first = Ear()
+            self.second = Ear()
             if !phrase.isEmpty { onUpdate(Update(text: phrase, isPhraseDone: true)) }
         }
     }
@@ -160,21 +219,20 @@ final class SpeechListener {
         guard mine == generation, let analyzer else { return "" }
         isClosingPhrase = true
         try? await analyzer.finalize(through: nil)
-        for _ in 0..<25 where !pending.isEmpty && mine == generation { try? await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<25 where !isSettled && mine == generation { try? await Task.sleep(for: .milliseconds(20)) }
         guard mine == generation else { return "" }
         isClosingPhrase = false
-        let text = Self.joined(settled, pending)
-        settled = ""
-        pending = ""
+        let text = heard
+        first = Ear()
+        second = Ear()
         return text
     }
 
-    /// Stops the microphone and returns everything that was said, also in the other
-    /// language when that was asked for.
-    func finish() async -> (text: String, other: String) {
+    /// Stops the microphone and returns everything that was said.
+    func finish() async -> String {
         guard isRunning else {
             generation += 1 // it was still starting
-            return ("", "")
+            return ""
         }
         let mine = generation
         pause?.cancel()
@@ -187,11 +245,11 @@ final class SpeechListener {
             try? await analyzer.finalizeAndFinishThroughEndOfInput()
             _ = try? await results?.value
         }
-        let second = await other?.value ?? ""
-        guard mine == generation else { return ("", "") }
-        let text = Self.joined(settled, pending)
+        await other?.value
+        guard mine == generation else { return "" }
+        let text = heard
         clear()
-        return (text, second)
+        return text
     }
 
     /// The sound of what was just said, once.
@@ -225,8 +283,8 @@ final class SpeechListener {
         results = nil
         other = nil
         pause = nil
-        settled = ""
-        pending = ""
+        first = Ear()
+        second = Ear()
         isClosingPhrase = false
         isRunning = false
     }
@@ -239,16 +297,11 @@ final class SpeechListener {
         try? await analyzer.setContext(context)
     }
 
-    nonisolated static func joined(_ first: String, _ second: String) -> String {
-        let a = first.trimmingCharacters(in: .whitespaces), b = second.trimmingCharacters(in: .whitespaces)
-        return a.isEmpty ? b : (b.isEmpty ? a : a + " " + b)
-    }
-
     // MARK: Languages
 
     nonisolated static func transcriber(for locale: Locale) -> DictationTranscriber {
         DictationTranscriber(locale: locale, contentHints: [.shortForm], transcriptionOptions: [.punctuation],
-                             reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [])
+                             reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange, .transcriptionConfidence])
     }
 
     enum LanguageState: Equatable { case unknown, unsupported, missing, downloading, ready }

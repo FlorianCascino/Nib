@@ -16,6 +16,8 @@ final class PilotModule: AssistantModule {
     private(set) var mode: Mode = .idle
     private(set) var isWorking = false
     private(set) var languageState: SpeechListener.LanguageState = .unknown
+    /// The other of Dutch and English, which listens along.
+    private(set) var otherLanguageState: SpeechListener.LanguageState = .unknown
     private(set) var lastError: String?
 
     let settings = PilotSettings()
@@ -347,8 +349,10 @@ final class PilotModule: AssistantModule {
         }
         guard mode != .idle else { return }
         let handsFree = mode == .handsFree
+        listener.expects = mode == .dictating || isTakingText ? .text : .command
+        listener.isCommand = { [weak self] in self?.parser.parse($0) != nil }
         do {
-            try await listener.start(locale: settings.locale, second: settings.bothLanguages ? settings.otherLocale : nil, hints: store.words.map(\.word) + (mode == .dictating ? (settings.ordersInDictation ? Self.writingWords : []) : Self.commandWords), handsFree: handsFree, microphone: settings.microphone, records: settings.speech != .system) { [weak self] update in
+            try await listener.start(locale: settings.locale, second: settings.otherLocale, hints: store.words.map(\.word) + (mode == .dictating ? (settings.ordersInDictation ? Self.writingWords : []) : Self.commandWords), handsFree: handsFree, microphone: settings.microphone, records: settings.speech != .system) { [weak self] update in
                 self?.heard(update)
             }
         } catch is CancellationError {
@@ -418,8 +422,7 @@ final class PilotModule: AssistantModule {
             guard let self else { return }
             await cutting?.value
             let heard = await self.listener.finish()
-            // Cut in pieces, the other language can't be told apart any more.
-            let text = await self.settled(heard.text, other: cutting == nil ? heard.other : "", isWhole: cutting == nil && (finished == .dictating || self.settings.speechForCommands))
+            let text = await self.settled(heard, isWhole: cutting == nil && (finished == .dictating || self.settings.speechForCommands))
             self.hideDraft()
             if finished == .dictating, cutting != nil {
                 let all = self.parts + (text.isEmpty ? [] : [(wasOrdering, text)])
@@ -440,14 +443,12 @@ final class PilotModule: AssistantModule {
     }
 
     /// What was heard, by the best of what listened, with your own words put right.
-    private func settled(_ text: String, other: String, isWhole: Bool) async -> String {
-        var best = text
+    private func settled(_ text: String, isWhole: Bool) async -> String {
         if isWhole, settings.speech != .system, let wav = listener.takeRecording()?.wav(), await speech.isReady(settings.speech) {
             show("Reading it back…", tone: .busy)
             if let better = await speech.transcribe(wav, with: settings.speech) { return WordList.corrected(better, with: store.words) }
         }
-        if !other.isEmpty { best = LanguageChoice.best(text, other, firstIsDutch: settings.speaksDutch) { [parser] in parser.parse($0) != nil } }
-        return WordList.corrected(best, with: store.words)
+        return WordList.corrected(text, with: store.words)
     }
 
     private func cancelListening() {
@@ -512,7 +513,7 @@ final class PilotModule: AssistantModule {
         restartSilence()
         hideDraft()
         // Silence ends nothing while the key is down.
-        listener.phrasePause = .seconds(3600)
+        listener.expects = .held(isText: key == settings.dictateKey)
         show(key == settings.dictateKey ? "Dictating…" : "Say what you want…", tone: .live)
         let before = cutting
         cutting = Task { [weak self] in
@@ -535,7 +536,7 @@ final class PilotModule: AssistantModule {
             let engine = self.settings.speech
             if engine != .system, !isCancelled, !text.isEmpty, key == self.settings.dictateKey || self.settings.speechForCommands, let sound = self.listener.takeSound(),
                await self.speech.isReady(engine), let better = await self.speech.transcribe(sound, with: engine) { text = WordList.corrected(better, with: self.store.words) }
-            self.listener.phrasePause = self.isTakingText ? SpeechListener.textPause : SpeechListener.commandPause
+            self.listener.expects = self.isTakingText ? .text : .command
             self.heldKey = nil
             self.hideDraft()
             guard self.mode == .handsFree else { return }
@@ -573,7 +574,7 @@ final class PilotModule: AssistantModule {
             listensForTextOnly = true
         }
         isTakingText = true
-        listener.phrasePause = SpeechListener.textPause
+        listener.expects = .text
         _ = listener.takeSound()
         prepareReading()
         if !isWorking { show(nil) }
@@ -594,7 +595,7 @@ final class PilotModule: AssistantModule {
     private func endText() {
         isTakingText = false
         listensForTextOnly = false
-        listener.phrasePause = SpeechListener.commandPause
+        listener.expects = .command
     }
 
     /// One phrase while dictating hands-free.
@@ -1316,6 +1317,21 @@ final class PilotModule: AssistantModule {
             guard let self, self.settings.locale == locale else { return }
             self.languageState = state
         }
+        guard let other = settings.otherLocale else { return }
+        Task { [weak self] in
+            let state = await SpeechListener.state(of: other)
+            self?.otherLanguageState = state
+        }
+    }
+
+    func downloadOtherLanguage() {
+        guard let locale = settings.otherLanguage else { return }
+        otherLanguageState = .downloading
+        lastError = nil
+        Task { [weak self] in
+            do { try await SpeechListener.download(locale) } catch { self?.lastError = error.localizedDescription }
+            self?.refreshLanguage()
+        }
     }
 
     func downloadLanguage() {
@@ -1330,7 +1346,8 @@ final class PilotModule: AssistantModule {
 
     /// Words the recogniser should expect in a command, whatever is on screen.
     /// What may be said in the middle of a dictation.
-    static let writingWords = ["plak de link", "plak de link die ik gekopieerd heb", "nieuwe regel", "nieuwe alinea", "wis dat", "klaar met dicteren", "stop met dicteren", "verstuur het"]
+    static let writingWords = ["plak de link", "plak de link die ik gekopieerd heb", "nieuwe regel", "nieuwe alinea", "wis dat", "klaar met dicteren", "stop met dicteren", "verstuur het",
+                               "paste the link", "new line", "new paragraph", "delete that", "stop dictating", "send it"]
 
     static let commandWords = [
         "klik op", "druk op", "vinkje", "knop", "approve", "keur goed", "geef toestemming", "toets", "enter", "escape", "command", "option", "control", "shift",

@@ -117,7 +117,8 @@ final class PilotSettings {
     /// How long a model that Nib loaded stays ready.
     var stay: LocalReasoner.Stay { didSet { defaults.set(stay.rawValue, forKey: Key.stay) } }
 
-    /// Listen for the other of Dutch and English at the same time.
+    /// Listen for the other of Dutch and English at the same time. On, because a sentence in
+    /// the wrong language comes out as nonsense.
     var bothLanguages: Bool { didSet { defaults.set(bothLanguages, forKey: Key.bothLanguages) } }
     /// Who writes down what you say. macOS always listens along: for the words while you
     /// talk, for commands hands-free, and when the other isn't ready.
@@ -151,7 +152,7 @@ final class PilotSettings {
         ordersInDictation = defaults.object(forKey: Key.orders) as? Bool ?? true
         keepsNumbers = defaults.bool(forKey: Key.keepsNumbers)
         stay = defaults.string(forKey: Key.stay).flatMap(LocalReasoner.Stay.init) ?? .hour
-        bothLanguages = defaults.bool(forKey: Key.bothLanguages)
+        bothLanguages = defaults.object(forKey: Key.bothLanguages) as? Bool ?? true
         // Up to 0.15 this was a switch for Murmur's model only.
         speech = defaults.string(forKey: Key.speech).map(SpeechEngine.init(stored:)) ?? (defaults.bool(forKey: Key.murmurSpeech) ? .nemotron : .system)
         speechForCommands = defaults.object(forKey: Key.speechForCommands) as? Bool ?? true
@@ -180,6 +181,7 @@ final class PilotSettings {
     var speaksDutch: Bool { language.hasPrefix("nl") }
     /// The other language to listen for, when that is on.
     var otherLocale: Locale? { bothLanguages ? otherLanguage : nil }
+    var otherLanguageName: String { speaksDutch ? "English" : "Dutch" }
     var otherLanguage: Locale? { speaksDutch ? Locale(identifier: "en-US") : (language.hasPrefix("en") ? Locale(identifier: "nl-NL") : nil) }
 
     /// Dutch anywhere in the Mac's languages wins, since commands work in both.

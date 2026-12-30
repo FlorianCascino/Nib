@@ -26,6 +26,8 @@ struct PilotPanelView: View {
             topBar
             if let problem {
                 note(problem.text, button: problem.button, isWarning: true, action: problem.action)
+            } else if module.settings.bothLanguages, module.otherLanguageState == .missing {
+                note("\(module.settings.otherLanguageName) isn't on this Mac yet, so it gets written down as \(module.settings.speaksDutch ? "Dutch" : "English"). macOS gets it from Apple once.", button: "Get \(module.settings.otherLanguageName)", isWarning: true) { module.downloadOtherLanguage() }
             } else if module.claudeUsesSameKeys, !knowsAboutClaudeKeys, page == .now, !module.live.isRunning {
                 note("Claude's Quick write uses the same keys. If both answer, choose other keys in Settings.", button: "Got it", isWarning: false) { knowsAboutClaudeKeys = true }
             }

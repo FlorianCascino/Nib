@@ -140,8 +140,8 @@ import Testing
     }
 
     @Test func joinsPieces() {
-        #expect(SpeechListener.joined("Klik op", " opslaan ") == "Klik op opslaan")
-        #expect(SpeechListener.joined("", "ja") == "ja")
+        #expect(LanguageTrack.joined([HeardWord(text: "Klik op", start: 0, end: 1), HeardWord(text: " opslaan ", start: 1, end: 2)]) == "Klik op opslaan")
+        #expect(LanguageTrack.joined([HeardWord(text: "ja", start: 0, end: 1)]) == "ja")
     }
 }
 
