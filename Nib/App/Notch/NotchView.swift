@@ -355,7 +355,7 @@ private struct OpenNotchContent: View {
         return HStack(spacing: 0) {
             HStack(spacing: Spacing.s) {
                 Button {
-                    controller.selectedSection = NotchController.homeSection
+                    controller.returnToScene()
                 } label: {
                     HStack(spacing: Spacing.s) {
                         MascotView(controller: controller.model.mascot, pixelSize: 1.25)
@@ -366,8 +366,8 @@ private struct OpenNotchContent: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Nib overview")
-                .accessibilityLabel("Nib overview")
+                .help("Back to Nib")
+                .accessibilityLabel("Back to Nib")
                 Spacer(minLength: 0)
             }
             .padding(.leading, Spacing.l)

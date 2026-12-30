@@ -38,6 +38,8 @@ final class NotchPanel: NSPanel {
 /// Two steps: resting the pointer on the notch (`openDelay`) shows a small scene of Nib
 /// doing what the Mac is doing, with the section icons under it; resting on an icon opens
 /// the full panel at that section.
+/// Clicking Nib goes one step further from the scene (to the overview), and one step back
+/// from the open panel (to the scene).
 /// Closing: a click anywhere outside, `esc`, or, if you never clicked inside, moving the
 /// pointer away for `leaveDelay`.
 @MainActor
@@ -74,6 +76,8 @@ final class NotchController {
     }
     /// True after a click inside the open panel: then only a click outside closes it.
     private(set) var isPinned = false
+    /// Back in the scene after a click beside it: it waits until the pointer has been there.
+    @ObservationIgnored private var waitsForPointer = false
 
     @ObservationIgnored let model: AppModel
     @ObservationIgnored private var panel: NotchPanel?
@@ -253,7 +257,20 @@ final class NotchController {
         model.events.post(.panelShown(true))
     }
 
+    /// From the open panel back to Nib in his room. The scene is smaller than the panel, so
+    /// the pointer can be beside it now; that doesn't close it.
+    func returnToScene() {
+        guard phase == .open else { return }
+        openTask?.cancel()
+        closeTask?.cancel()
+        closeTask = nil
+        phase = .scene
+        isPinned = false
+        waitsForPointer = true
+    }
+
     func open(section: String? = nil) {
+        waitsForPointer = false
         openTask?.cancel()
         closeTask?.cancel()
         if let section { show(section: section) }
@@ -286,6 +303,7 @@ final class NotchController {
         guard isExpanded else { return }
         phase = .closed
         isPinned = false
+        waitsForPointer = false
         model.mascot.isPanelVisible = false
         model.events.post(.panelShown(false))
         model.registry.returnBorrowed()
@@ -428,9 +446,10 @@ final class NotchController {
             guard !isPinned else { return }
             let inside = geometry.screenRect(for: shapeSize).insetBy(dx: -12, dy: -12).contains(point)
             if inside {
+                waitsForPointer = false
                 closeTask?.cancel()
                 closeTask = nil
-            } else if closeTask == nil {
+            } else if closeTask == nil, !waitsForPointer {
                 closeTask = Task { [weak self] in
                     try? await Task.sleep(for: Self.leaveDelay)
                     guard !Task.isCancelled, let self else { return }
