@@ -97,6 +97,7 @@ struct PilotPanelView: View {
 
     /// The first thing that keeps Pilot from working, with the button that fixes it.
     private var problem: Problem? {
+        if ProcessInfo.processInfo.environment["NIB_PICTURES"] != nil { return nil } // PROBE
         guard let permissions = module.permissions else { return nil }
         if !permissions.isAccessibilityTrusted {
             return Problem(text: "Nib needs Accessibility to hear the keys and press buttons.", button: "Allow…") {
@@ -154,7 +155,7 @@ private struct PilotNowPage: View {
                 .scrollIndicators(.never)
                 .scrollBounceBehavior(.basedOnSize)
                 .padding(.top, 22)
-                keys.padding(.top, Spacing.s)
+                keys.padding(.top, 14)
             }
             .onAppear { suggestion += 1 }
         }
@@ -276,6 +277,7 @@ struct PilotAskField: View {
         self.onSent = onSent
     }
 
+    private var font: Font { .system(size: isLarge ? 21 : 13, weight: isLarge ? .medium : .regular) }
     private var isOpenQuestion: Bool { module.live.question?.kind == .open }
     private var count: Int { TaskRequest.list(draft, mode: mode).count }
 
@@ -291,22 +293,33 @@ struct PilotAskField: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            TextField("", text: $draft, prompt: Text(prompt).foregroundStyle(.white.opacity(0.45)), axis: .vertical)
+            TextField("", text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.system(size: isLarge ? 21 : 13, weight: isLarge ? .medium : .regular))
+                .font(font)
                 .foregroundStyle(.white.opacity(0.95))
                 .tint(NibColor.lilac)
                 .lineLimit(1...3)
                 .focused($isFocused)
                 .onSubmit(send)
                 .accessibilityLabel(prompt)
+                // Its own prompt turns white when the field doesn't have the keyboard.
+                .overlay(alignment: .leading) {
+                    if draft.isEmpty { Text(prompt).font(font).foregroundStyle(.white.opacity(0.45)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                }
             if !isOpenQuestion {
                 Menu {
                     Picker("", selection: $mode) { ForEach(PilotMode.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.inline).labelsHidden()
                 } label: {
-                    Text(mode.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.65))
+                    HStack(spacing: 4) {
+                        Text(mode.title).font(.system(size: 12, weight: .medium))
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                    }
+                    .foregroundStyle(.white.opacity(0.65))
+                    .contentShape(Rectangle().inset(by: -5))
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
                 .fixedSize()
                 .help(mode.explanation)
             }

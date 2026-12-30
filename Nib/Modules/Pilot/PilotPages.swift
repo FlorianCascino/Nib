@@ -150,9 +150,10 @@ struct PilotEntryView: View {
             Divider()
             Button("Remove from history") { module.store.remove(entry: entry.id) }
         } label: {
-            Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
+            Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.7)).frame(height: 14).contentShape(Rectangle().inset(by: -6))
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("More")
@@ -345,11 +346,14 @@ struct PilotLineField: View {
     }
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(title).foregroundStyle(.white.opacity(0.45)))
+        TextField("", text: $text)
             .textFieldStyle(.plain)
             .font(.system(size: 12))
             .foregroundStyle(.white.opacity(0.95))
             .tint(NibColor.lilac)
+            .overlay(alignment: .leading) {
+                if text.isEmpty { Text(title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5)).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+            }
             .padding(.horizontal, 10)
             .frame(height: 28)
             .background(RoundedRectangle(cornerRadius: Radius.row).fill(Color.white.opacity(0.08)))

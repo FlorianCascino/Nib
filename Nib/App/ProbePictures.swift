@@ -107,7 +107,7 @@ enum ProbePictures {
                 await wait(300)
             }
             say("REMOVE \(round)")
-            if old { alerts.webApps.removeAll { $0.id == app.id } } else { alerts.remove(webApp: app.id) }
+            if old { NotificationCenter.default.post(name: Notification.Name("probe.remove"), object: nil) } else { alerts.remove(webApp: app.id) }
             await wait(800)
         }
     }
@@ -123,6 +123,10 @@ private struct OldWebApps: View {
                         Toggle(isOn: $app.isOn) {}.labelsHidden()
                         TextField("Name", text: $app.name).frame(width: 120)
                         TextField("Address or title contains", text: $app.match)
+                        // The old button's closure, to the letter.
+                        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("probe.remove"))) { _ in
+                            if app.id == module.webApps.last?.id { module.webApps.removeAll { $0.id == app.id } }
+                        }
                     }
                 }
             }
