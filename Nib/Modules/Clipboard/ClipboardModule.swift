@@ -15,7 +15,7 @@ final class ClipboardModule: AssistantModule {
     private(set) var snippetStore: SnippetStore?
 
     @ObservationIgnored private var watcher: ClipboardWatcher?
-    @ObservationIgnored private var picker: ClipboardPickerController?
+    @ObservationIgnored private(set) var picker: ClipboardPickerController?
     @ObservationIgnored private var context: ModuleContext?
     @ObservationIgnored private var folderShortcuts: [KeyboardShortcuts.Name] = []
     @ObservationIgnored private var subscription: EventSubscription?

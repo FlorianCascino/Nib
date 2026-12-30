@@ -1,0 +1,22 @@
+name: Pictures
+on:
+  push:
+    branches: ["claude/**"]
+concurrency:
+  group: pictures
+  cancel-in-progress: true
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          swift build -c debug > /tmp/build.log 2>&1 || true
+          grep -E "error:" /tmp/build.log | sort -u | head -40 || true
+          tail -3 /tmp/build.log
+      - run: |
+          B=$(swift build -c debug --show-bin-path)/Nib
+          defaults write com.fcascino.nib onboarding.completed -bool true || true
+          defaults write Nib onboarding.completed -bool true || true
+          NIB_PICTURES=1 "$B" > /tmp/o.txt 2>&1 & P=$!; ( sleep 150; kill -9 $P 2>/dev/null ) & X=0; wait $P || X=$?; echo "EXIT $X"; cat /tmp/o.txt
