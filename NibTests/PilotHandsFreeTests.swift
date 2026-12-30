@@ -143,6 +143,33 @@ struct PilotHandsFreeTests {
         #expect(Set(numbers).count == 5)
     }
 
+    @Test func whatIsBehindAnotherWindowGetsNoNumber() {
+        func window(_ id: Int, _ frame: CGRect, end: Int) -> ScreenElement {
+            var window = ScreenElement(id: id, kind: .group, label: "", frame: frame)
+            window.end = end
+            return window
+        }
+        let front = CGRect(x: 100, y: 100, width: 300, height: 300), back = CGRect(x: 0, y: 0, width: 300, height: 300)
+        var snapshot = ScreenSnapshot()
+        snapshot.elements = [window(0, front, end: 2), thing(1, "New", 150, 150), window(2, back, end: 5), thing(3, "Seen", 10, 10), thing(4, "Hidden", 200, 200)]
+        var one = snapshot
+        one.markCovered(windows: [0, 2], order: [front, back])
+        #expect(one.elements.filter(\.isCovered).map(\.label) == ["Hidden"])
+        // A loose palette above the window you are in.
+        var two = snapshot
+        two.markCovered(windows: [0, 2], order: [back, front])
+        #expect(two.elements.filter(\.isCovered).map(\.label) == ["New"])
+        // Two windows in the same place: the one you are in is in front.
+        var three = snapshot
+        three.elements[2].frame = front
+        three.markCovered(windows: [0, 2], order: [front, front])
+        #expect(three.elements.filter(\.isCovered).map(\.label) == ["Hidden"])
+        // A window that macOS doesn't list covers nothing.
+        var four = snapshot
+        four.markCovered(windows: [0, 2], order: [back])
+        #expect(four.elements.allSatisfy { !$0.isCovered })
+    }
+
     @Test func agreesOnlyAboutTheSameThing() {
         let one = StandingNumbers([thing(0, "Send", 0, 0), thing(1, "Back", 50, 0)], numbers: [1, 2])
         let two = StandingNumbers([thing(0, "Send", 0, 40), thing(1, "Delete", 50, 0)], numbers: [1, 2])

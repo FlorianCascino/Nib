@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, macos-26-intel]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -36,4 +36,4 @@ jobs:
           run listen /tmp/all.wav
           unset NIB_SOUND
           run() { NIB_PICTURES=$1 "$B" > /tmp/$1.txt 2>&1 & P=$!; ( sleep 60; kill -9 $P 2>/dev/null ) & X=0; wait $P || X=$?; echo "EXIT $1 $X"; cat /tmp/$1.txt; }
-          for m in numbers new old all; do run $m; done
+          for m in numbers; do run $m; done

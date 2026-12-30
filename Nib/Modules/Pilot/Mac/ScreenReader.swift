@@ -128,10 +128,25 @@ nonisolated enum ScreenReader {
         }
         walker.reading.snapshot.hasWindow = !roots.isEmpty
         if roots.isEmpty { roots = (attribute(app, kAXChildrenAttribute) as? [AXUIElement]) ?? [] }
-        for root in roots { walker.walk(root, parent: nil, clip: nil, depth: 0) }
+        var windows: [Int] = []
+        for root in roots {
+            let id = walker.reading.snapshot.elements.count
+            walker.walk(root, parent: nil, clip: nil, depth: 0)
+            if walker.reading.snapshot.elements.count > id { windows.append(id) }
+        }
+        if windows.count > 1 { walker.reading.snapshot.markCovered(windows: windows, order: windowFrames(of: target.pid)) }
         // An open menu isn't in any window.
         if let menu = openMenu(app) { walker.walk(menu, parent: nil, clip: nil, depth: 0) }
         return walker.reading
+    }
+
+    /// The windows of an app on this screen, front to back.
+    private static func windowFrames(of pid: pid_t) -> [CGRect] {
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        return list.compactMap { window in
+            guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid, let bounds = window[kCGWindowBounds as String] as? [String: Any] else { return nil }
+            return CGRect(dictionaryRepresentation: bounds as CFDictionary)
+        }
     }
 
     private static func openMenu(_ app: AXUIElement) -> AXUIElement? {
@@ -178,6 +193,8 @@ nonisolated enum ScreenReader {
                 (values[index] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             }
             let role = text(0), subrole = text(1)
+            // Its arrows and empty ends count as buttons; nobody means those.
+            guard role != kAXScrollBarRole else { return }
             var frame = CGRect.zero
             if let position = AX.axValue(values[5]), let size = AX.axValue(values[6]) {
                 AXValueGetValue(position, .cgPoint, &frame.origin)

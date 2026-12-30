@@ -71,7 +71,7 @@ final class NumberKeeper {
 
     /// Everything on a screen that gets a number.
     static func numbered(_ snapshot: ScreenSnapshot) -> [Int] {
-        let all = snapshot.actionable.filter { $0.isEnabled && $0.kind != .row && $0.frame.width >= 6 && $0.frame.height >= 6 }
+        let all = snapshot.actionable.filter { $0.isEnabled && !$0.isCovered && $0.kind != .row && $0.frame.width >= 6 && $0.frame.height >= 6 }
         return ElementMatcher.withoutDoubles(all.prefix(600).map { ($0, 1) }).prefix(300).map(\.0.id)
     }
 

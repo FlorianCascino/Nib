@@ -42,6 +42,14 @@ struct LanguageTrackTests {
             == "Ik heb de tekst nagekeken. The next part is in English. En nu gaan we weer verder.")
     }
 
+    /// As it came from a Mac: the full stop only after the silence, and a sentence that the
+    /// other one took for the rest of the one before.
+    @Test func aFullStopStaysWithItsSentence() {
+        #expect(text("We gaan verder met het nieuwe project | . De neks part is in Inglisj.", "Way han fair the met new project | the next part is in English.")
+            == "We gaan verder met het nieuwe project. The next part is in English.")
+        #expect(text("Klaar | . . En door", "") == "Klaar. En door")
+    }
+
     @Test func aWordInBetweenDoesNotChangeIt() {
         #expect(text("Ik wil dat we dit doen. | Yes. | Dan gaan we verder met de rest.", "Ick will that way did dune. | Yes. | Dan han fair met the rest.")
             == "Ik wil dat we dit doen. Yes. Dan gaan we verder met de rest.")

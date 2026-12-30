@@ -735,7 +735,7 @@ Florian, 30 Dec 2026, in six messages: dictate into the field he is in while lis
 
 **T100. Text while listening hands-free** (`DictationTurn`, `PilotModule`). "Dicteer" (or "dictate", "typ wat ik zeg", "dicteer in Slack …") and what you say goes into the field you are in; "klaar met dicteren" goes back to commands, "verstuur het" sends it. "Nib, klik op opslaan" is done in between. Holding the keys works hands-free too: ⌘ writes, ⌥ is something to do.
 
-**T101. Numbers that stay** (`NumberKeeper`, `StandingNumbers`). "Laat de nummers staan" (or the switch in Settings) keeps the numbers after a click and counts again when the screen changes. What is still there keeps its number, so a number never moves to something else between seeing and saying it. "Nummers weg", Esc or the end of hands-free takes them away.
+**T101. Numbers that stay** (`NumberKeeper`, `StandingNumbers`). "Laat de nummers staan" (or the switch in Settings) keeps the numbers after a click and counts again when the screen changes. What is still there keeps its number, so a number never moves to something else between seeing and saying it. "Nummers weg", Esc or the end of hands-free takes them away. What lies behind another window of the app gets no number, and neither do the parts of a scroll bar.
 
 **T102. Alerts settings.** Removing a web app crashed Nib every time: the button read the row out of the list while the list was being changed ("Simultaneous accesses", reproduced on a GitHub Mac). The rows now go by identity (`AlertsModule.binding(for:)`). Don't use `ForEach($list)` for rows that can be removed.
 

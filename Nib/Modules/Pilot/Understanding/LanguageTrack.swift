@@ -24,6 +24,7 @@ nonisolated enum LanguageTrack {
     ///   - first: what the language you chose heard.
     ///   - second: what the other one made of the same sound.
     static func pieces(_ first: [HeardWord], _ second: [HeardWord], firstIsDutch: Bool) -> [Piece] {
+        let first = withoutLooseMarks(first), second = withoutLooseMarks(second)
         if second.isEmpty { return first.isEmpty ? [] : [Piece(isFirst: true, text: joined(first))] }
         if first.isEmpty { return [Piece(isFirst: false, text: joined(second))] }
         let cuts = self.cuts(first, second)
@@ -56,9 +57,26 @@ nonisolated enum LanguageTrack {
         for (part, isFirst) in zip(parts, chosen) {
             let text = joined(isFirst ? part.first : part.second)
             guard !text.isEmpty else { continue }
-            if pieces.last?.isFirst == isFirst { pieces[pieces.count - 1].text += " " + text } else { pieces.append(Piece(isFirst: isFirst, text: text)) }
+            // For the other recogniser it may have been the middle of a sentence.
+            let isStart = pieces.last?.text.last.map { ".?!".contains($0) } ?? true
+            let sentence = isStart ? text.prefix(1).uppercased() + text.dropFirst() : text
+            if pieces.last?.isFirst == isFirst { pieces[pieces.count - 1].text += " " + text } else { pieces.append(Piece(isFirst: isFirst, text: sentence)) }
         }
         return pieces
+    }
+
+    /// A full stop on its own belongs to the word before it, also when it was heard only
+    /// after the silence.
+    private static func withoutLooseMarks(_ words: [HeardWord]) -> [HeardWord] {
+        words.reduce(into: []) { list, word in
+            let mark = word.text.trimmingCharacters(in: .whitespaces)
+            if !list.isEmpty, !mark.isEmpty, mark.allSatisfy({ ".,?!;:".contains($0) }) {
+                let before = list[list.count - 1].text.trimmingCharacters(in: .whitespaces)
+                if before.last.map({ ".,?!;:".contains($0) }) != true { list[list.count - 1].text = list[list.count - 1].text.replacing(/\s+$/, with: "") + mark }
+            } else {
+                list.append(word)
+            }
+        }
     }
 
     static func text(_ first: [HeardWord], _ second: [HeardWord], firstIsDutch: Bool) -> String {
