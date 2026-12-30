@@ -1350,6 +1350,8 @@ final class PilotModule: AssistantModule {
     var panelView: AnyView { AnyView(PilotPanelView(module: self)) }
     var settingsView: AnyView { AnyView(PilotSettingsView(module: self, settings: settings)) }
 
+    var showsOwnStatus: Bool { true }
+
     var notchStatus: [NotchStatus] {
         var items: [NotchStatus] = []
         if mode != .idle {

@@ -160,6 +160,12 @@ final class NotchController {
         (model.registry.enabledModules + model.registry.busyHiddenModules).flatMap(\.notchStatus)
     }
 
+    /// What stands above a section: not what the section shows itself.
+    static func shown(_ statuses: [NotchStatus], above section: (any AssistantModule)?) -> [NotchStatus] {
+        guard let section, section.showsOwnStatus else { return statuses }
+        return statuses.filter { $0.moduleID != section.id && !($0.activity == .serving && $0.tone == .good) }
+    }
+
     /// Size of the black shape right now.
     var shapeSize: CGSize {
         let wing = closedWing
