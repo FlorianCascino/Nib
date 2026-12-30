@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 final class ClipboardPickerController: NSObject, NSWindowDelegate {
     static let size = NSSize(width: 400, height: 460)
+    /// Clear room around the picker for the shadow of its glass. Without it the shadow is
+    /// cut off at the window's edge, which shows as square corners behind the round ones.
+    static let margin: CGFloat = 30
 
     let model: PickerViewModel
     private let settings: ClipboardSettings
@@ -37,7 +40,8 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        panel.setFrameOrigin(origin(for: panel.frame.size))
+        let origin = origin(for: Self.size)
+        panel.setFrameOrigin(NSPoint(x: origin.x - Self.margin, y: origin.y - Self.margin))
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
     }
@@ -57,16 +61,14 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
     // MARK: Private
 
     private func makePanel() -> KeyPanel {
-        let v = ProbeCorners.variant
-        let margin: CGFloat = v == "margin" ? 30 : 0
-        let panel = KeyPanel(size: NSSize(width: Self.size.width + 2 * margin, height: Self.size.height + 2 * margin))
-        if v == "margin" || v == "noshadow" { panel.hasShadow = false }
+        let panel = KeyPanel(size: NSSize(width: Self.size.width + 2 * Self.margin, height: Self.size.height + 2 * Self.margin))
+        // The glass has its own shadow; the window's would draw a square line around it.
+        panel.hasShadow = false
         panel.delegate = self
         let hosting = NSHostingView(rootView: ClipboardPickerView(model: model).nibAccent())
         hosting.frame = NSRect(origin: .zero, size: panel.frame.size)
         hosting.sizingOptions = []
         panel.contentView = hosting
-        if v == "mask" { hosting.wantsLayer = true; hosting.layer?.cornerRadius = 16; hosting.layer?.cornerCurve = .continuous; hosting.layer?.masksToBounds = true }
         return panel
     }
 
