@@ -40,6 +40,11 @@ final class ModuleRegistry {
         modules.filter { !enabledIDs.contains($0.id) }
     }
 
+    /// The modules with a page in Settings: those in the bar, and those that also work without it.
+    var modulesWithSettings: [any AssistantModule] {
+        modules.filter { enabledIDs.contains($0.id) || $0.worksInBackground }
+    }
+
     /// Hidden modules still doing something you started, so the notch can show it.
     var busyHiddenModules: [any AssistantModule] {
         modules.filter { borrowedIDs.contains($0.id) && $0.isBusy }
@@ -60,7 +65,7 @@ final class ModuleRegistry {
         for id in borrowedIDs {
             guard let module = module(withID: id), !module.isBusy else { continue }
             borrowedIDs.remove(id)
-            stop(module)
+            if !module.worksInBackground { stop(module) }
         }
     }
 
@@ -79,14 +84,14 @@ final class ModuleRegistry {
             if let context { start(module, context: context) }
         } else {
             enabledIDs.remove(id)
-            stop(module)
+            if !module.worksInBackground { stop(module) }
         }
     }
 
-    /// Starts every enabled module, in registration order.
+    /// Starts every enabled module and those that work in the background, in registration order.
     func startAll(context: ModuleContext) {
         self.context = context
-        for module in modules where enabledIDs.contains(module.id) {
+        for module in modulesWithSettings {
             start(module, context: context)
         }
     }

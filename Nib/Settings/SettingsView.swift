@@ -15,7 +15,7 @@ struct SettingsView: View {
             List(selection: $selection) {
                 Label("General", systemImage: "gearshape").tag(SettingsPage.general)
                 Section("Modules") {
-                    ForEach(model.registry.enabledModules, id: \.id) { module in
+                    ForEach(model.registry.modulesWithSettings, id: \.id) { module in
                         Label(module.title, systemImage: module.systemImage)
                             .tag(SettingsPage.module(module.id))
                     }
@@ -34,7 +34,7 @@ struct SettingsView: View {
     private var detail: some View {
         switch selection {
         case .module(let id):
-            if let module = model.registry.module(withID: id), model.registry.isEnabled(id) {
+            if let module = model.registry.modulesWithSettings.first(where: { $0.id == id }) {
                 module.settingsView
                     .navigationTitle(module.title)
             } else {

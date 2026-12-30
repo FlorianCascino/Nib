@@ -10,14 +10,16 @@ final class RecordingModule: AssistantModule {
     let systemImage = "circle"
     let isEnabledByDefault: Bool
     var isBusy = false
+    let worksInBackground: Bool
     private let log: Log
 
     final class Log { var entries: [String] = [] }
 
-    init(id: String, enabledByDefault: Bool = true, log: Log) {
+    init(id: String, enabledByDefault: Bool = true, worksInBackground: Bool = false, log: Log) {
         self.id = id
         self.title = id
         self.isEnabledByDefault = enabledByDefault
+        self.worksInBackground = worksInBackground
         self.log = log
     }
 
@@ -109,6 +111,33 @@ final class RecordingModule: AssistantModule {
         registry.returnBorrowed()
         #expect(!registry.isUsable("a"))
         #expect(log.entries == ["start a", "stop a"])
+    }
+
+    @Test func backgroundModuleRunsWithoutItsSection() throws {
+        let log = RecordingModule.Log()
+        let module = RecordingModule(id: "a", worksInBackground: true, log: log)
+        let registry = ModuleRegistry(modules: [module], defaults: defaults)
+        registry.startAll(context: try .testing())
+        registry.setEnabled(false, for: "a")
+        registry.borrow("a")
+        #expect(registry.isUsable("a"))
+        registry.returnBorrowed()
+        #expect(log.entries == ["start a"])
+        #expect(registry.enabledModules.isEmpty)
+        #expect(registry.hiddenModules.map(\.id) == ["a"])
+        #expect(registry.modulesWithSettings.map(\.id) == ["a"])
+
+        // Also when it was already off as Nib starts.
+        let relaunched = ModuleRegistry(modules: [module], defaults: defaults)
+        relaunched.startAll(context: try .testing())
+        #expect(!relaunched.isEnabled("a"))
+        #expect(relaunched.runningIDs == ["a"])
+        relaunched.stopAll()
+        #expect(log.entries.last == "stop a")
+    }
+
+    @Test func clipboardWorksInTheBackground() {
+        #expect(ClipboardModule().worksInBackground)
     }
 
     @Test func turningOnABorrowedModuleKeepsItRunning() throws {

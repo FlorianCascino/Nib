@@ -9,6 +9,14 @@ nonisolated struct SpokenWord: Identifiable, Codable, Equatable, Sendable {
 
 /// Puts your own words back in what was heard.
 nonisolated enum WordList {
+    /// "Deloitte, Solaria" or a pasted list with one on each line.
+    static func split(_ text: String) -> [String] {
+        var seen: Set<String> = []
+        return text.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline })
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \t“”\"•")) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
+
     static func corrected(_ text: String, with words: [SpokenWord]) -> String {
         var result = text
         // The longest first, so "de lojte consulting" isn't broken up by "de lojte".

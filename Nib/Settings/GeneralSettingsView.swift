@@ -30,6 +30,7 @@ struct GeneralSettingsView: View {
                         set: { model.registry.setEnabled($0, for: module.id) }
                     )) {
                         Label(module.title, systemImage: module.systemImage)
+                        if module.worksInBackground { Text("Off only takes it out of the bar. Its shortcuts and history keep working.") }
                     }
                 }
             }
