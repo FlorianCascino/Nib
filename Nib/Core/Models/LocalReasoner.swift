@@ -377,7 +377,7 @@ final class LocalReasoner {
     }
 
     /// Loads the model when it isn't yet, and remembers that Nib did.
-    private func ready(_ model: String) async throws -> URL {
+    func ready(_ model: String) async throws -> URL {
         unloadTask?.cancel()
         guard let probe = await LlamaServer.probe() else { throw Failure.serverMissing }
         guard Self.isLocal(probe.url) else { throw Failure.notLocal }
@@ -398,7 +398,7 @@ final class LocalReasoner {
     }
 
     /// Frees the memory again, but only of models Nib loaded itself.
-    private func scheduleUnload(after time: Duration? = nil) {
+    func scheduleUnload(after time: Duration? = nil) {
         lastUse = .now
         guard !loadedByNib.isEmpty else { return }
         watchMemory()
@@ -425,6 +425,12 @@ final class LocalReasoner {
         }
         source.resume()
         pressure = source
+    }
+
+    /// One model, when Nib loaded it.
+    func release(_ model: String) async {
+        guard let server = loadedByNib.removeValue(forKey: model) else { return }
+        try? await LlamaServer.unload(model, at: server)
     }
 
     func unloadAll() async {

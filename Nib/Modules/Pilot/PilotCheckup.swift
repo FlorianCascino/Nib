@@ -32,6 +32,15 @@ final class PilotCheckup {
         let language = await SpeechListener.state(of: module.settings.locale)
         add("Speech", language == .ready ? "\(module.settings.languageName) is on this Mac" : "\(module.settings.languageName) isn't on this Mac yet: get it below", language == .ready)
 
+        if module.settings.speech != .system {
+            let isReady = await module.speech.isReady(module.settings.speech)
+            await module.speech.refresh()
+            let choice = module.speech.choices.first { $0.engine == module.settings.speech }
+            if isReady { add("Writing down", "\(choice?.name ?? "The chosen model") is loaded", true) }
+            else if case .missing(let why)? = choice?.state { add("Writing down", why, false) }
+            else { add("Writing down", choice.map { "\($0.name) loads when you start talking. Until then macOS does it." } ?? "The chosen model isn't there, so macOS does it", choice != nil) }
+        }
+
         if mayPress, let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.apple.finder" }) {
             let start = ContinuousClock.now
             let reading = await ScreenReader.read(ScreenReader.Target(app))

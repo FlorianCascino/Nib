@@ -16,12 +16,15 @@ final class PilotModule: AssistantModule {
     private(set) var mode: Mode = .idle
     private(set) var isWorking = false
     private(set) var languageState: SpeechListener.LanguageState = .unknown
+    /// The other of Dutch and English, which listens along.
+    private(set) var otherLanguageState: SpeechListener.LanguageState = .unknown
     private(set) var lastError: String?
 
     let settings = PilotSettings()
     let waiting = PilotWaiting()
     let reasoner = LocalReasoner()
     let live = PilotLive()
+    let speech: SpeechEngines
     let store: PilotStore
 
     @ObservationIgnored private var context: ModuleContext?
@@ -50,6 +53,8 @@ final class PilotModule: AssistantModule {
     /// What was dictated and what was asked in between, when the command key was held along.
     @ObservationIgnored private var parts: [(isOrder: Bool, text: String)] = []
     @ObservationIgnored private var cutting: Task<Void, Never>?
+    /// Hands-free text on its way to the field.
+    @ObservationIgnored private var settling: Task<Void, Never>?
     /// The command key is down while dictating.
     @ObservationIgnored private var isOrdering = false
     /// Words have come in since the key went down.
@@ -59,6 +64,15 @@ final class PilotModule: AssistantModule {
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var lineTask: Task<Void, Never>?
     @ObservationIgnored private var silence: Task<Void, Never>?
+    /// Hands-free, and what you say is text for the field you are in.
+    private(set) var isTakingText = false
+    /// It began with "dicteer" on a held key: "klaar" ends the listening too.
+    @ObservationIgnored private var listensForTextOnly = false
+    /// Hands-free, and one of the keys is held down.
+    @ObservationIgnored private var heldKey: HoldKey?
+    /// Since when words are coming in, and when the last one came.
+    @ObservationIgnored private var talkSince: Date?
+    @ObservationIgnored private var lastHeard = Date.distantPast
     /// Goes up at every Esc, so work that was still in line doesn't start after it.
     @ObservationIgnored private var stops = 0
     /// Questions an order already dealt with or left to you, so it doesn't repeat itself.
@@ -68,7 +82,10 @@ final class PilotModule: AssistantModule {
     static let handsFreeLimit: Duration = .seconds(180)
     static let claudeBundleID = "com.anthropic.claudefordesktop"
 
-    init(store: PilotStore = PilotStore()) { self.store = store }
+    init(store: PilotStore = PilotStore()) {
+        self.store = store
+        speech = SpeechEngines(reasoner: reasoner)
+    }
 
     // MARK: Lifecycle
 
@@ -78,21 +95,28 @@ final class PilotModule: AssistantModule {
         runner.notes = { [store] app in store.notes(for: app) }
         runner.onProgress = { [weak self] text, tone in self?.show(text, tone: tone) }
         runner.onTask = { [weak self] request in self?.startTask(request, reading: nil) }
+        runner.numbers.isFrozen = { [weak self] in self?.holdsNumbersStill ?? false }
+        runner.numbers.isHidden = { [weak self] in self?.hidesNumbers ?? true }
         runner.overlay.onAway = { [events = context.events] isAway in events.post(.mascotAway(isAway)) }
         self.runner = runner
         applyCompanion()
         reasoner.stay = settings.stay
+        speech.stay = settings.stay
+        speech.start()
         let tasks = PilotTasks(context: context, settings: settings, runner: runner, reasoner: reasoner, store: store, live: live)
         tasks.onLine = { [weak self] text, tone, time in self?.show(text, tone: tone, for: time) }
         tasks.tell = { [weak self] event in self?.tell(event) }
         tasks.isListening = { [weak self] in self?.mode != .idle }
         self.tasks = tasks
-        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [store] _ in
-            MainActor.assumeIsolated { store.saveNow() }
+        quitObserver = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [store, speech] _ in
+            MainActor.assumeIsolated {
+                store.saveNow()
+                speech.stop()
+            }
         }
         keys.onOutput = { [weak self] output in self?.keyChanged(output) }
         keys.onEscape = { [weak self] in self?.escape() }
-        keys.keepsThroughClicks = { [weak self] in self.map { $0.hasHeard && ($0.mode == .commanding || $0.mode == .dictating) } ?? false }
+        keys.keepsThroughClicks = { [weak self] in self.map { $0.hasHeard && ($0.mode == .commanding || $0.mode == .dictating || $0.heldKey != nil) } ?? false }
         applyKeys()
         keys.start()
         let quickAsk = QuickAskController(module: self)
@@ -137,11 +161,14 @@ final class PilotModule: AssistantModule {
         silence?.cancel()
         tasks?.stop()
         runner?.stop()
+        runner?.numbers.stop()
         runner?.overlay.dropCompanion()
         if let quitObserver { NotificationCenter.default.removeObserver(quitObserver) }
         quitObserver = nil
         store.saveNow()
+        endText()
         mode = .idle
+        speech.stop()
         Task { [listener, reasoner] in
             await listener.cancel()
             await reasoner.unloadAll()
@@ -167,7 +194,14 @@ final class PilotModule: AssistantModule {
         for event in waiting { context?.events.post(event) }
     }
 
-    var isBusy: Bool { mode != .idle || !waiting.isEmpty || live.isRunning }
+    var isBusy: Bool { mode != .idle || !waiting.isEmpty || live.isRunning || runner?.numbers.isOn == true }
+
+    /// The number you are saying is the one you saw.
+    private var holdsNumbersStill: Bool {
+        mode == .commanding || heldKey != nil || isWorking || runner?.hasPending == true || runner?.isCountingDown == true || Date.now.timeIntervalSince(lastHeard) < 1.6
+    }
+
+    private var hidesNumbers: Bool { mode == .dictating || isTakingText || heldKey == settings.dictateKey || live.isRunning || runner?.overlay.isNibHome == true }
 
     func applyCompanion() {
         runner?.overlay.showsCompanion = settings.showsCompanion
@@ -200,12 +234,14 @@ final class PilotModule: AssistantModule {
             cut(isOrder: true)
             isOrdering = false
         case .began(let key):
-            guard mode != .handsFree else { return }
+            guard mode != .handsFree else { return holdHandsFree(key) }
             begin(key == settings.commandKey ? .commanding : .dictating)
         case .ended:
+            if heldKey != nil { return releaseHandsFree() }
             guard mode == .commanding || mode == .dictating else { return }
             finish()
         case .cancelled:
+            if heldKey != nil { return releaseHandsFree(isCancelled: true) }
             guard mode == .commanding || mode == .dictating else { return }
             cancelListening()
         case .tapped(let key):
@@ -246,8 +282,9 @@ final class PilotModule: AssistantModule {
 
     /// Esc stops whatever Nib is doing; it still reaches the app you are in.
     private func escape() {
-        guard mode != .idle || isWorking || live.isRunning || isCatchingClick || runner?.hasPending == true || runner?.isCountingDown == true else { return }
+        guard mode != .idle || isWorking || live.isRunning || isCatchingClick || runner?.hasPending == true || runner?.isCountingDown == true || runner?.numbers.isOn == true else { return }
         stopWork()
+        runner?.numbers.stop()
         if mode == .handsFree { stopHandsFree() } else { cancelListening() }
     }
 
@@ -276,8 +313,11 @@ final class PilotModule: AssistantModule {
         isOrdering = false
         parts = []
         cutting = nil
+        endText()
+        talkSince = nil
         hideDraft()
         show("Listening…", tone: .live)
+        if settings.speech != .system { speech.warm(settings.speech) }
         prepareReading()
         talk = Task { [weak self] in
             await self?.listen()
@@ -297,7 +337,7 @@ final class PilotModule: AssistantModule {
         Task { [weak self] in
             let result = await task.value
             guard let self, self.mode != .idle else { return }
-            await self.listener.addHints(self.store.words.map(\.word) + result.snapshot.vocabulary(limit: 80) + (self.mode == .dictating ? Self.writingWords : Self.commandWords))
+            await self.listener.addHints(self.store.words.map(\.word) + result.snapshot.vocabulary(limit: 80) + (self.mode == .dictating || self.isTakingText ? Self.writingWords : Self.commandWords))
         }
     }
 
@@ -309,8 +349,10 @@ final class PilotModule: AssistantModule {
         }
         guard mode != .idle else { return }
         let handsFree = mode == .handsFree
+        listener.expects = mode == .dictating || isTakingText ? .text : .command
+        listener.isCommand = { [weak self] in self?.parser.parse($0) != nil }
         do {
-            try await listener.start(locale: settings.locale, second: settings.bothLanguages ? settings.otherLocale : nil, hints: store.words.map(\.word) + (mode == .dictating ? (settings.ordersInDictation ? Self.writingWords : []) : Self.commandWords), handsFree: handsFree, microphone: settings.microphone, records: settings.usesMurmurSpeech && !handsFree) { [weak self] update in
+            try await listener.start(locale: settings.locale, second: settings.otherLocale, hints: store.words.map(\.word) + (mode == .dictating ? (settings.ordersInDictation ? Self.writingWords : []) : Self.commandWords), handsFree: handsFree, microphone: settings.microphone, records: settings.speech != .system) { [weak self] update in
                 self?.heard(update)
             }
         } catch is CancellationError {
@@ -324,11 +366,15 @@ final class PilotModule: AssistantModule {
     private func heard(_ update: SpeechListener.Update) {
         guard mode != .idle else { return }
         if update.isPhraseDone {
-            phrase(update.text)
+            // A question or a running task hears you first.
+            if isTakingText, !live.isRunning, live.question == nil, runner?.hasPending != true { take(update.text) } else { phrase(update.text) }
+            talkSince = nil
         } else if !update.text.isEmpty {
             hasHeard = true
+            lastHeard = .now
+            if talkSince == nil { talkSince = .now }
             if !isWorking, !live.isRunning { show(update.text, tone: .live) }
-            if mode == .dictating { showDraft(update.text) }
+            if mode == .dictating || isTakingText || heldKey == settings.dictateKey { showDraft(update.text) }
             if mode == .commanding { warmUp(for: update.text) }
         }
     }
@@ -376,8 +422,7 @@ final class PilotModule: AssistantModule {
             guard let self else { return }
             await cutting?.value
             let heard = await self.listener.finish()
-            // Cut in pieces, the other language can't be told apart any more.
-            let text = await self.settled(heard.text, other: cutting == nil ? heard.other : "", isWhole: cutting == nil)
+            let text = await self.settled(heard, isWhole: cutting == nil && (finished == .dictating || self.settings.speechForCommands))
             self.hideDraft()
             if finished == .dictating, cutting != nil {
                 let all = self.parts + (text.isEmpty ? [] : [(wasOrdering, text)])
@@ -398,17 +443,17 @@ final class PilotModule: AssistantModule {
     }
 
     /// What was heard, by the best of what listened, with your own words put right.
-    private func settled(_ text: String, other: String, isWhole: Bool) async -> String {
-        var best = text
-        if isWhole, settings.usesMurmurSpeech, let wav = listener.takeRecording()?.wav(), await MurmurSpeech.isReady() {
+    private func settled(_ text: String, isWhole: Bool) async -> String {
+        if isWhole, settings.speech != .system, let wav = listener.takeRecording()?.wav(), await speech.isReady(settings.speech) {
             show("Reading it back…", tone: .busy)
-            if let better = await MurmurSpeech.transcribe(wav, language: nil) { return WordList.corrected(better, with: store.words) }
+            if let better = await speech.transcribe(wav, with: settings.speech) { return WordList.corrected(better, with: store.words) }
         }
-        if !other.isEmpty { best = LanguageChoice.best(text, other, firstIsDutch: settings.speaksDutch) { [parser] in parser.parse($0) != nil } }
-        return WordList.corrected(best, with: store.words)
+        return WordList.corrected(text, with: store.words)
     }
 
     private func cancelListening() {
+        endText()
+        heldKey = nil
         hideDraft()
         mode = .idle
         isOrdering = false
@@ -421,6 +466,8 @@ final class PilotModule: AssistantModule {
     }
 
     private func fail(_ message: String, spoken: String?) {
+        endText()
+        heldKey = nil
         hideDraft()
         mode = .idle
         lastError = message
@@ -441,6 +488,7 @@ final class PilotModule: AssistantModule {
 
     private func stopHandsFree() {
         silence?.cancel()
+        if !listensForTextOnly { runner?.numbers.stop() }
         cancelListening()
         show("Stopped listening", tone: .good, for: .seconds(1.5))
     }
@@ -451,6 +499,134 @@ final class PilotModule: AssistantModule {
             try? await Task.sleep(for: Self.handsFreeLimit)
             guard !Task.isCancelled else { return }
             self?.stopHandsFree()
+        }
+    }
+
+    // MARK: Hands-free: a key held in between
+
+    /// Hands-free, the keys do what they always do for as long as you hold them: ⌘ writes
+    /// down what you say, ⌥ takes it as something to do, also when that needs a model.
+    private func holdHandsFree(_ key: HoldKey) {
+        guard heldKey == nil, key != .none else { return }
+        heldKey = key
+        hasHeard = false
+        restartSilence()
+        hideDraft()
+        // Silence ends nothing while the key is down.
+        listener.expects = .held(isText: key == settings.dictateKey)
+        show(key == settings.dictateKey ? "Dictating…" : "Say what you want…", tone: .live)
+        let before = cutting
+        cutting = Task { [weak self] in
+            await before?.value
+            guard let self else { return }
+            // What was said just before the key went down is a phrase of its own.
+            let text = await self.listener.cut()
+            if !text.isEmpty, self.mode == .handsFree { self.isTakingText ? self.take(text) : self.phrase(text) }
+            _ = self.listener.takeSound()
+        }
+    }
+
+    private func releaseHandsFree(isCancelled: Bool = false) {
+        guard let key = heldKey else { return }
+        let before = cutting
+        cutting = Task { [weak self] in
+            await before?.value
+            guard let self else { return }
+            var text = WordList.corrected(await self.listener.cut(), with: self.store.words)
+            let engine = self.settings.speech
+            if engine != .system, !isCancelled, !text.isEmpty, key == self.settings.dictateKey || self.settings.speechForCommands, let sound = self.listener.takeSound(),
+               await self.speech.isReady(engine), let better = await self.speech.transcribe(sound, with: engine) { text = WordList.corrected(better, with: self.store.words) }
+            self.listener.expects = self.isTakingText ? .text : .command
+            self.heldKey = nil
+            self.hideDraft()
+            guard self.mode == .handsFree else { return }
+            guard !text.isEmpty, !isCancelled else { return self.show(nil) }
+            self.restartSilence()
+            if key == self.settings.dictateKey {
+                self.dictated([(false, text)])
+            } else {
+                self.understand(text, reading: nil)
+                self.prepareReading()
+            }
+        }
+    }
+
+    // MARK: Hands-free: text
+
+    /// "Dicteer": what you say from here on goes into the field, until "klaar met dicteren".
+    /// With a held key only a text of its own is typed; without one, listening starts.
+    private func dictate(_ text: String) {
+        guard !live.isRunning else {
+            show(settings.speaksDutch ? "Nib is nog bezig met een taak" : "Nib is still working on a task", tone: .attention, for: .seconds(3))
+            return
+        }
+        if !text.isEmpty {
+            dictated([(false, text)])
+            guard mode == .handsFree else { return }
+        }
+        guard ScreenReader.takesText() else {
+            show(settings.speaksDutch ? "Klik eerst in het veld waarin je wilt schrijven" : "Click the field you want to write in first", tone: .attention, for: .seconds(4))
+            return
+        }
+        if mode == .idle {
+            startHandsFree()
+            guard mode == .handsFree else { return }
+            listensForTextOnly = true
+        }
+        isTakingText = true
+        listener.expects = .text
+        _ = listener.takeSound()
+        prepareReading()
+        if !isWorking { show(nil) }
+    }
+
+    /// Commands again, or silence when it was only about the text.
+    private func stopDictating() {
+        guard isTakingText else { return }
+        let isOver = listensForTextOnly
+        endText()
+        hideDraft()
+        if isOver { stopHandsFree() } else {
+            show(nil)
+            prepareReading()
+        }
+    }
+
+    private func endText() {
+        isTakingText = false
+        listensForTextOnly = false
+        listener.expects = .command
+    }
+
+    /// One phrase while dictating hands-free.
+    private func take(_ heard: String) {
+        let text = WordList.corrected(heard, with: store.words)
+        let turn = DictationTurn(text, parser: parser)
+        restartSilence()
+        hideDraft()
+        let engine = settings.speech
+        let sound = engine == .system ? nil : listener.takeSound()
+        let mine = stops
+        let before = settling
+        settling = Task { [weak self] in
+            await before?.value // in the order it was said
+            guard let self, self.stops == mine else { return }
+            var words = turn.text
+            if !words.isEmpty, let sound, await self.speech.isReady(engine), let better = await self.speech.transcribe(sound, with: engine) {
+                let again = DictationTurn(WordList.corrected(better, with: self.store.words), parser: self.parser)
+                if again.next == turn.next, !again.text.isEmpty { words = again.text }
+            }
+            guard self.stops == mine else { return }
+            if !words.isEmpty { self.dictated([(false, words)]) }
+            switch turn.next {
+            case .goOn, .stop: break
+            case .send: self.execute([.send], spoken: text)
+            case .commands(let commands): self.execute(commands, spoken: text)
+            }
+        }
+        switch turn.next {
+        case .stop, .send: stopDictating()
+        case .goOn, .commands: break
         }
     }
 
@@ -465,11 +641,14 @@ final class PilotModule: AssistantModule {
             return
         }
         guard let commands = parser.parse(text) else {
-            if !isWorking { show("Listening…", detail: "“\(text)” isn't a command", tone: .live) }
+            // A whole sentence in a text field was probably meant for that field.
+            let isText = SpokenText.words(text).count >= 5 && WritingField.focused()?.isText == true
+            if !isWorking { show("Listening…", detail: isText ? (settings.speaksDutch ? "Zeg “dicteer” om hier te schrijven" : "Say “dictate” to write here") : "“\(text)” isn't a command", tone: .live) }
             return
         }
         restartSilence()
         if commands == [.no] {
+            if !isWorking, !live.isRunning, runner?.hasPending != true { runner?.numbers.stop() }
             stopWork()
             show("Listening…", tone: .live)
             return
@@ -820,14 +999,23 @@ final class PilotModule: AssistantModule {
             finished(.done("\(everyTime ? "Every time" : "Once,") when \(happening.title)"), spoken: spoken)
             return
         }
-        // "Open wat Claude vraagt en lees het voor": the last part is for a model.
+        // "Nummer vijf en dicteer": first the rest, then text.
         var commands = commands
+        var text: String?
+        if case .dictate(let words)? = commands.last {
+            commands.removeLast()
+            guard !commands.isEmpty else { return dictate(words) }
+            text = words
+        }
+        // "Open wat Claude vraagt en lees het voor": the last part is for a model.
         var after: String?
         if commands.count > 1, case .task(let text)? = commands.last {
             after = text
             commands.removeLast()
         }
         runner.isDutch = SpokenLanguage.isDutch(spoken)
+        runner.saidAt = talkSince
+        talkSince = nil
         let before = work
         let mine = stops
         isWorking = true
@@ -842,6 +1030,13 @@ final class PilotModule: AssistantModule {
             let outcome = await runner.run(commands, reading: reading)
             guard let self else { return }
             if runner.agenda.count > mark { self.agendaMark = mark }
+            runner.numbers.refreshSoon()
+            if let text, case .done = outcome, self.stops == mine {
+                await runner.waitForField(turns: { if case .open? = commands.last { 60 } else { 12 } }())
+                self.finished(outcome, spoken: spoken)
+                if self.stops == mine { self.dictate(text) }
+                return
+            }
             if let after, case .done = outcome, self.stops == mine {
                 self.isWorking = false
                 try? await Task.sleep(for: .milliseconds(700)) // the app that was opened comes in front
@@ -857,7 +1052,20 @@ final class PilotModule: AssistantModule {
                 }
             }
             self.finished(outcome, spoken: spoken)
+            if case .done = outcome, self.stops == mine { await self.offerToWrite(after: commands.last) }
         }
+    }
+
+    /// Hands-free and just clicked into a text field: how to fill it.
+    private func offerToWrite(after command: PilotCommand?) async {
+        switch command {
+        case .click, .pick, .clickHere: break
+        default: return
+        }
+        guard mode == .handsFree, !isTakingText else { return }
+        try? await Task.sleep(for: .milliseconds(350))
+        guard mode == .handsFree, !isTakingText, !isWorking, talkSince == nil, WritingField.focused()?.isText == true else { return }
+        show("Listening…", detail: settings.speaksDutch ? "Zeg “dicteer” om hier te schrijven" : "Say “dictate” to write here", tone: .live, for: .seconds(6))
     }
 
     private static func canBecomeTask(_ command: PilotCommand, _ spoken: String, _ reason: String) -> Bool {
@@ -903,6 +1111,8 @@ final class PilotModule: AssistantModule {
             }
         case .failed(let text):
             if !isDictation { add(PilotEntry(spoken: Self.withoutTypedText(spoken), result: text, tone: .attention)) }
+            // Without a field every next sentence would go nowhere.
+            else if isTakingText { stopDictating() }
             show(text, tone: .attention, for: .seconds(4))
         }
     }
@@ -1085,7 +1295,8 @@ final class PilotModule: AssistantModule {
         lineTask?.cancel()
         guard let text else {
             // Hands-free keeps saying that it listens.
-            context?.events.post(.pilot(mode == .handsFree ? PilotLine(text: "Listening…", tone: .live) : nil))
+            let howToStop = settings.speaksDutch ? "“Klaar met dicteren” om te stoppen" : "“Stop dictating” to end"
+            context?.events.post(.pilot(mode == .handsFree ? (isTakingText ? PilotLine(text: "Dictating…", detail: howToStop, tone: .live) : PilotLine(text: "Listening…", tone: .live)) : nil))
             return
         }
         context?.events.post(.pilot(PilotLine(text: text, detail: detail, tone: tone)))
@@ -1106,6 +1317,21 @@ final class PilotModule: AssistantModule {
             guard let self, self.settings.locale == locale else { return }
             self.languageState = state
         }
+        guard let other = settings.otherLocale else { return }
+        Task { [weak self] in
+            let state = await SpeechListener.state(of: other)
+            self?.otherLanguageState = state
+        }
+    }
+
+    func downloadOtherLanguage() {
+        guard let locale = settings.otherLanguage else { return }
+        otherLanguageState = .downloading
+        lastError = nil
+        Task { [weak self] in
+            do { try await SpeechListener.download(locale) } catch { self?.lastError = error.localizedDescription }
+            self?.refreshLanguage()
+        }
     }
 
     func downloadLanguage() {
@@ -1120,12 +1346,13 @@ final class PilotModule: AssistantModule {
 
     /// Words the recogniser should expect in a command, whatever is on screen.
     /// What may be said in the middle of a dictation.
-    static let writingWords = ["plak de link", "plak de link die ik gekopieerd heb", "nieuwe regel", "nieuwe alinea", "wis dat"]
+    static let writingWords = ["plak de link", "plak de link die ik gekopieerd heb", "nieuwe regel", "nieuwe alinea", "wis dat", "klaar met dicteren", "stop met dicteren", "verstuur het",
+                               "paste the link", "new line", "new paragraph", "delete that", "stop dictating", "send it"]
 
     static let commandWords = [
         "klik op", "druk op", "vinkje", "knop", "approve", "keur goed", "geef toestemming", "toets", "enter", "escape", "command", "option", "control", "shift",
         "plak de link", "plak de link die ik gekopieerd heb", "gekopieerd", "klembord", "plak dit", "nieuwe regel", "nieuwe alinea", "wis de laatste zin", "verstuur", "schrijf een prompt",
-        "scroll omlaag", "scroll omhoog", "muis", "raster", "toon nummers", "typ", "open", "dubbelklik", "mergen", "merge", "pull request", "tab",
+        "scroll omlaag", "scroll omhoog", "muis", "raster", "toon nummers", "laat de nummers zien", "laat de nummers staan", "nummers weg", "dicteer", "klaar met dicteren", "typ", "open", "dubbelklik", "mergen", "merge", "pull request", "tab",
     ]
 
     // MARK: AssistantModule
@@ -1140,10 +1367,12 @@ final class PilotModule: AssistantModule {
     var panelView: AnyView { AnyView(PilotPanelView(module: self)) }
     var settingsView: AnyView { AnyView(PilotSettingsView(module: self, settings: settings)) }
 
+    var showsOwnStatus: Bool { true }
+
     var notchStatus: [NotchStatus] {
         var items: [NotchStatus] = []
         if mode != .idle {
-            items.append(NotchStatus(id: "pilot.listening", tone: .live, label: mode == .dictating ? "Dictating" : "Listening to you",
+            items.append(NotchStatus(id: "pilot.listening", tone: .live, label: mode == .dictating || isTakingText ? "Dictating" : "Listening to you",
                                      pulses: true, moduleID: id, activity: .piloting))
         } else if let request = live.request {
             items.append(NotchStatus(id: "pilot.task", tone: live.question == nil ? .busy : .attention, label: live.question?.text ?? request.text,

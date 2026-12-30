@@ -9,7 +9,7 @@ extension KeyboardShortcuts.Name {
 /// app you are in stays in front, so "deze mail" is still that mail.
 @MainActor
 final class QuickAskController: NSObject, NSWindowDelegate {
-    private static let size = NSSize(width: 560, height: 120)
+    private static let size = NSSize(width: 560, height: 180)
 
     private weak var module: PilotModule?
     private var panel: KeyPanel?

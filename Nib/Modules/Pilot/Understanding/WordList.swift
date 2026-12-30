@@ -46,12 +46,29 @@ nonisolated struct WordCorrection: Equatable, Sendable {
 /// Two recognisers heard the same, each in its own language: which one makes sense?
 nonisolated enum LanguageChoice {
     private static let dutch: Set<String> = [
-        "de", "het", "een", "en", "van", "op", "naar", "in", "met", "voor", "dat", "dit", "die", "mijn", "ik", "je", "jij", "we", "wij", "ze", "wat", "waar", "hoe", "is", "zijn", "was", "heb", "heeft", "niet", "ook", "maar", "als", "dan", "er", "om", "te", "aan", "uit", "bij",
-        "nog", "wel", "geen", "zet", "maak", "zoek", "stuur", "open", "klik", "druk", "vat", "samen", "schrijf", "kan", "moet", "wil", "gaat", "morgen", "vandaag", "door", "over", "dus", "even", "alle", "deze", "nieuwe", "goed", "naam", "jullie", "worden", "wordt",
+        "de", "het", "een", "en", "van", "op", "naar", "in", "met", "voor", "dat", "dit", "die", "mijn", "ik", "je", "jij", "jou", "jouw", "we", "wij", "ze", "zij", "hij", "hem", "haar", "hun", "ons", "onze", "u", "uw", "wat",
+        "waar", "waarom", "hoe", "wie", "welke", "wanneer", "is", "zijn", "ben", "bent", "was", "waren", "heb", "hebt", "heeft", "hebben", "had", "niet", "ook", "maar", "als", "dan", "er", "om", "te", "aan", "uit", "bij", "af",
+        "nog", "weer", "verder", "samen", "wel", "geen", "iets", "iemand", "niets", "alles", "altijd", "nooit", "soms", "vaak", "zet", "maak", "maakt", "maken", "zoek", "stuur", "sturen", "open", "klik", "druk", "vat", "schrijf", "schrijven",
+        "kan", "kun", "kunt", "kunnen", "moet", "moeten", "mag", "wil", "willen", "wilt", "gaat", "gaan", "ga", "morgen", "vandaag", "gisteren", "door", "over", "dus", "even", "alle", "deze", "nieuwe", "nieuw", "goed", "goede",
+        "naam", "jullie", "worden", "wordt", "werd", "zou", "zouden", "zal", "zullen", "eerst", "eerste", "tweede", "laatste", "volgende", "vorige", "week", "maand", "jaar", "dag", "uur", "tijd", "mensen", "graag", "bedankt",
+        "hallo", "groetjes", "want", "omdat", "zodat", "terwijl", "tussen", "onder", "boven", "tegen", "zonder", "binnen", "buiten", "na", "tot", "sinds", "veel", "weinig", "meer", "minder", "meest", "beter", "best", "groot",
+        "klein", "kort", "lang", "snel", "hier", "daar", "toen", "nu", "al", "zo", "heel", "erg", "echt", "misschien", "natuurlijk", "eigenlijk", "gewoon", "staat", "staan", "zit", "zitten", "komt", "komen", "kom", "doe", "doet",
+        "doen", "zeg", "zegt", "zeggen", "weet", "weten", "denk", "denken", "vind", "vinden", "geef", "geven", "neem", "nemen", "laat", "laten", "zien", "kijk", "kijken", "lees", "lezen", "werk", "werkt", "werken", "gebruik",
+        "gebruiken", "nodig", "zelf", "elkaar", "andere", "ander", "ding", "dingen", "stuk", "deel", "tekst", "zin", "alinea", "vraag", "antwoord", "probleem", "idee", "keer", "paar", "twee", "drie", "vier", "vijf", "zes",
+        "zeven", "acht", "negen", "tien", "ja", "nee",
     ]
     private static let english: Set<String> = [
-        "the", "a", "an", "and", "of", "on", "to", "in", "with", "for", "that", "this", "those", "my", "i", "you", "we", "they", "it", "what", "where", "how", "is", "are", "was", "have", "has", "not", "also", "but", "if", "then", "there", "at", "from", "by", "no", "yes",
-        "still", "put", "make", "find", "send", "open", "click", "press", "write", "can", "must", "should", "want", "will", "tomorrow", "today", "about", "so", "all", "these", "new", "good", "name", "be", "do", "does", "please", "show", "me", "as", "would", "could",
+        "the", "a", "an", "and", "of", "on", "to", "in", "into", "with", "for", "that", "this", "those", "these", "my", "mine", "i", "you", "your", "he", "him", "his", "she", "her", "we", "us", "our", "they", "them", "their",
+        "it", "its", "what", "why", "which", "who", "when", "where", "how", "is", "are", "was", "were", "be", "been", "being", "am", "have", "has", "had", "having", "not", "also", "but", "if", "then", "than", "there", "here",
+        "at", "from", "by", "no", "yes", "still", "put", "make", "makes", "made", "making", "find", "send", "sent", "open", "click", "press", "write", "writes", "written", "can", "cant", "cannot", "could", "must", "should",
+        "shall", "would", "want", "wants", "wanted", "will", "wont", "tomorrow", "today", "yesterday", "about", "so", "all", "any", "some", "every", "each", "both", "new", "good", "better", "best", "great", "name", "do", "does",
+        "did", "doing", "done", "dont", "doesnt", "didnt", "isnt", "please", "show", "me", "as", "or", "because", "while", "after", "before", "during", "between", "through", "without", "within", "under", "over", "against", "im",
+        "ill", "id", "ive", "youre", "youll", "well", "weve", "thats", "theres", "lets", "let", "first", "second", "last", "next", "previous", "week", "month", "year", "day", "hour", "time", "people", "thanks", "thank", "hello",
+        "hi", "many", "much", "more", "most", "less", "few", "very", "really", "just", "maybe", "actually", "only", "even", "again", "always", "never", "sometimes", "often", "now", "out", "up", "down", "off", "back", "go", "goes",
+        "going", "gone", "went", "come", "comes", "came", "take", "takes", "get", "gets", "got", "give", "gives", "given", "say", "says", "said", "tell", "know", "knows", "think", "thinks", "look", "looks", "see", "use", "uses",
+        "used", "using", "need", "needs", "work", "works", "working", "try", "start", "stop", "keep", "help", "ask", "change", "add", "create", "build", "read", "text", "part", "thing", "things", "something", "anything",
+        "nothing", "everything", "way", "page", "question", "answer", "problem", "idea", "sentence", "paragraph", "other", "another", "same", "own", "like", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "one",
     ]
 
     /// Everyday words of the language per word, 0…1.

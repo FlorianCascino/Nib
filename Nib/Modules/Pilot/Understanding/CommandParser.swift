@@ -16,6 +16,8 @@ nonisolated struct CommandParser: Sendable {
         guard !text.isEmpty else { return nil }
         // "Zeg er nog bij dat ik elke maandag kan": the day is part of the text.
         let spokenWords = Self.withoutPoliteness(SpokenText.words(text))
+        if let numbers = NumbersPhrase.parse(spokenWords) { return [numbers] }
+        if let start = DictationStart(spoken) { return dictation(start) }
         if WritingTarget.adds(spokenWords) || WritingTarget.goesOn(spokenWords) { return [.write(text)] }
         if ["vervang", "replace"].contains(spokenWords.first), let change = WritingPhrase.parse(text) { return change }
         // An order with a condition is one sentence, whatever words link its halves.
@@ -58,6 +60,14 @@ nonisolated struct CommandParser: Sendable {
             }
         }
         return sequence(text)
+    }
+
+    /// "Dicteer", "nummer vijf en dicteer", "dicteer in Slack"
+    private func dictation(_ start: DictationStart) -> [PilotCommand]? {
+        if let place = start.place, let app = AppName.match(place.replacing(/^(?:de|het|mijn|the|my)\s+/, with: ""), in: apps) { return [.open(app), .dictate("")] }
+        guard let before = start.before else { return [.dictate(start.text)] }
+        guard let commands = parse(before), commands.allSatisfy(Self.canWait) || commands.allSatisfy({ if case .pick = $0 { true } else { false } }) else { return nil }
+        return commands + [.dictate("")]
     }
 
     /// What to do at another moment: commands the rules know, or a task for then.
@@ -245,7 +255,7 @@ nonisolated struct CommandParser: Sendable {
         guard let first = words.first else { return nil }
         let joined = words.joined(separator: " ")
 
-        if let answer = Self.answers[joined] { return answer }
+        if let answer = Self.answers[joined] ?? NumbersPhrase.parse(words) { return answer }
         if Self.typeVerbs.contains(first), let literal = Self.dropping(1, wordsFrom: text, after: first), words.count > 1,
            !(first == "tik" && words[1] == "op") {
             return .type(WritingPhrase.sign(literal) ?? literal)
@@ -597,9 +607,8 @@ nonisolated struct CommandParser: Sendable {
         for phrase in ["ja", "yes", "yep", "klopt", "doe maar", "oke", "ok", "ja doe maar", "do it", "go ahead"] { table[phrase] = .yes }
         for phrase in ["nee", "no", "stop", "annuleer", "annuleren", "cancel", "laat maar", "never mind", "stop maar", "toch niet", "toch maar niet", "laat maar zitten", "doe maar niet", "doe dat maar niet", "hou maar op", "houd maar op", "forget it"] { table[phrase] = .no }
         for phrase in ["stop met luisteren", "stop luisteren", "luister niet meer", "stop listening"] { table[phrase] = .stopListening }
-        for phrase in ["nummers", "toon nummers", "laat nummers zien", "toon de nummers", "show numbers", "numbers"] { table[phrase] = .showNumbers }
         for phrase in ["raster", "toon raster", "toon het raster", "laat raster zien", "show grid", "grid"] { table[phrase] = .showGrid }
-        for phrase in ["verberg nummers", "verberg raster", "verberg", "hide", "hide numbers", "hide grid"] { table[phrase] = .hide }
+        for phrase in ["verberg raster", "verberg het raster", "verberg", "hide", "hide grid"] { table[phrase] = .hide }
         return table
     }()
 

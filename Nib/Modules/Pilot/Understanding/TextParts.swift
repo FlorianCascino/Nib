@@ -164,4 +164,17 @@ nonisolated enum TextParts {
         guard let last = before?.last, let first = text.first else { return false }
         return !last.isWhitespace && !"([{“‘\"'/".contains(last) && !first.isWhitespace && !".,;:!?)]}”’".contains(first)
     }
+
+    /// Dictating in pieces, every piece starts with a capital. After half a sentence "En" or
+    /// "Maar" goes on with it, so there it gets a small letter.
+    static func goingOn(_ text: String, after before: String?) -> String {
+        guard let first = text.first, first.isUppercase, let last = before?.last(where: { !$0.isWhitespace || $0.isNewline }), last.isLetter || last.isNumber || ",;)".contains(last),
+              let word = SpokenText.words(String(text.prefix(20))).first, linking.contains(word) else { return text }
+        return first.lowercased() + text.dropFirst()
+    }
+
+    private static let linking: Set<String> = [
+        "en", "maar", "want", "of", "dus", "omdat", "dat", "die", "zodat", "terwijl", "zoals", "met", "voor", "naar", "van", "om", "ook", "waarbij", "waarin", "als",
+        "and", "but", "or", "so", "because", "that", "which", "while", "with", "for", "to", "of", "as", "where",
+    ]
 }

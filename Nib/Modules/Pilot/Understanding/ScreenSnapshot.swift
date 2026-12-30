@@ -28,6 +28,8 @@ nonisolated struct ScreenElement: Equatable, Sendable, Identifiable {
     var isDialog = false
     /// Scrolled out of sight. Only there when the whole page was read, for a question.
     var isOutOfView = false
+    /// Behind another window of the same app: it can be named, but not seen.
+    var isCovered = false
 
     var center: CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
 }
@@ -61,6 +63,30 @@ nonisolated struct ScreenSnapshot: Equatable, Sendable {
         guard !old.isEmpty, old.count == new.count else { return false }
         let renamed = zip(old, new).count { $0.label != $1.label }
         return zip(old, new).allSatisfy { $0.kind == $1.kind } && renamed <= min(2, old.count / 8)
+    }
+
+    /// Marks what lies behind another window of the app.
+    /// - Parameters:
+    ///   - windows: the elements that are windows, the one you are in first.
+    ///   - order: the frames of the app's windows on screen, front to back.
+    mutating func markCovered(windows: [Int], order: [CGRect]) {
+        var left = order.map(Optional.some)
+        var depths: [(id: Int, depth: Int)] = []
+        for id in windows where elements.indices.contains(id) {
+            let frame = elements[id].frame
+            guard let depth = left.firstIndex(where: { other in
+                other.map { abs($0.minX - frame.minX) <= 2 && abs($0.minY - frame.minY) <= 2 && abs($0.width - frame.width) <= 2 && abs($0.height - frame.height) <= 2 } ?? false
+            }) else { continue }
+            left[depth] = nil
+            depths.append((id, depth))
+        }
+        for window in depths {
+            let above = depths.filter { $0.depth < window.depth }.map { elements[$0.id].frame }
+            guard !above.isEmpty else { continue }
+            for index in elements.indices where index > window.id && index < elements[window.id].end {
+                elements[index].isCovered = above.contains { $0.contains(elements[index].center) }
+            }
+        }
     }
 
     /// Names worth telling the speech recogniser about, so it hears "Approve" and not "a proof".

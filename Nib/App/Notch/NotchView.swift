@@ -321,7 +321,7 @@ private struct OpenNotchContent: View {
             header(current: current)
             SectionBar(controller: controller, modules: modules, selected: current?.id)
                 .padding(.top, Spacing.xs)
-            statusRow
+            statusRow(current: current)
             banners
             Group {
                 if isHome {
@@ -355,7 +355,7 @@ private struct OpenNotchContent: View {
         return HStack(spacing: 0) {
             HStack(spacing: Spacing.s) {
                 Button {
-                    controller.selectedSection = NotchController.homeSection
+                    controller.returnToScene()
                 } label: {
                     HStack(spacing: Spacing.s) {
                         MascotView(controller: controller.model.mascot, pixelSize: 1.25)
@@ -366,8 +366,8 @@ private struct OpenNotchContent: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Nib overview")
-                .accessibilityLabel("Nib overview")
+                .help("Back to Nib")
+                .accessibilityLabel("Back to Nib")
                 Spacer(minLength: 0)
             }
             .padding(.leading, Spacing.l)
@@ -412,8 +412,8 @@ private struct OpenNotchContent: View {
 
     /// Everything that is on right now, in words. Click one to jump to its section.
     @ViewBuilder
-    private var statusRow: some View {
-        let statuses = controller.statuses
+    private func statusRow(current: (any AssistantModule)?) -> some View {
+        let statuses = NotchController.shown(controller.statuses, above: current)
         if !statuses.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.s) {

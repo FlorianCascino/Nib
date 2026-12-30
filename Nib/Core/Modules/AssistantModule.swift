@@ -29,10 +29,14 @@ protocol AssistantModule: AnyObject {
     /// Something you started is still going (a timer, keep awake). A hidden module that you
     /// opened from the overview keeps running for as long as this is true.
     var isBusy: Bool { get }
+    /// The section shows its own statuses, and that a local model is loaded, itself. The
+    /// panel then leaves them out of the row above it.
+    var showsOwnStatus: Bool { get }
 }
 
 extension AssistantModule {
     var isEnabledByDefault: Bool { true }
     var notchStatus: [NotchStatus] { [] }
     var isBusy: Bool { false }
+    var showsOwnStatus: Bool { false }
 }

@@ -24,6 +24,8 @@ Say or type what you want; Nib does it on the Mac, or shows where to click. Simp
 
 What it does without a model: pasting and editing while you write ("plak de link die ik gekopieerd heb", "vervang maandag door dinsdag", "wis de laatste zin", "verstuur"), buttons, keys, apps, windows, sound and music, the calendar and reminders of this Mac, files, commands of the Shortcuts app, and Nib's own sections. "Elke werkdag om negen uur …" repeats, "als Murmur klaar is …" waits for something to happen; both are listed in the section with a switch. **Test Pilot** in Settings tells what is missing or slow. ⌃⌥P opens a field to type in when you can't talk. "… op de achtergrond" leaves your screen alone.
 
+Hands-free (right ⌥ twice): "dicteer" writes in the field you are in, "laat de nummers staan" keeps a number on every button. Dutch and English can be mixed: both macOS models listen, and each sentence is kept in the language it was spoken in. Settings → Pilot also lets Murmur's speech model or one from the Llama app write down what you say, with a test that compares them on your own voice. Details: SPEC.md, Milestone V.
+
 In Word, PowerPoint, Excel, Figma and FigJam Pilot works in the document itself: "maak vijf slides over …", "zet opmerkingen waar het onduidelijk is", "sorteer op omzet", "tien ideeën op stickies". Figma needs Nib's own plugin, added once from Settings → Pilot. Details: SPEC.md, Milestone U.
 
 ## Permissions

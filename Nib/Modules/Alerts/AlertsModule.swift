@@ -53,6 +53,20 @@ final class AlertsModule: AssistantModule {
         }
     }
 
+    /// One app of the list, by who it is and not by its place. After it was removed, reading
+    /// gives what it last was and writing does nothing.
+    func binding(for app: WatchedWebApp) -> Binding<WatchedWebApp> {
+        Binding(get: { [weak self] in self?.webApps.first { $0.id == app.id } ?? app },
+                set: { [weak self] new in
+                    guard let self, let index = webApps.firstIndex(where: { $0.id == app.id }), webApps[index] != new else { return }
+                    webApps[index] = new
+                })
+    }
+
+    func remove(webApp id: UUID) {
+        webApps.removeAll { $0.id == id }
+    }
+
     var notifyDone: Bool {
         didSet { UserDefaults.standard.set(notifyDone, forKey: Self.notifyDoneKey) }
     }
