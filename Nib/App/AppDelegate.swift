@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let notch = NotchController(model: model)
         notch.start()
         self.notch = notch
+        if ProcessInfo.processInfo.environment["NIB_PICTURES"] != nil { Task { await ProbePictures.run(model, notch) } } // PROBE
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -1,0 +1,26 @@
+name: Pictures
+on:
+  push:
+    branches: ["claude/**"]
+concurrency:
+  group: pictures
+  cancel-in-progress: true
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build -c release 2>&1 | grep -E "error|warning: var|Compiling|Build" | tail -40
+      - run: |
+          B=$(swift build -c release --show-bin-path)/Nib
+          defaults write com.fcascino.nib onboarding.completed -bool true || true
+          for m in new old all; do
+            echo "== $m"; NIB_PICTURES=$m "$B" & P=$!
+            ( sleep 60; kill -9 $P 2>/dev/null ) & 
+            wait $P; echo "EXIT $m $?"
+          done

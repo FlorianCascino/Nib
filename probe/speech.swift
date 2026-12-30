@@ -33,9 +33,13 @@ func make(_ id: String) -> DictationTranscriber {
     DictationTranscriber(locale: Locale(identifier: id), contentHints: [.shortForm], transcriptionOptions: [.punctuation], reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange, .transcriptionConfidence])
 }
 out("MAX \(AssetInventory.maximumReservedLocales) RESERVED \(await AssetInventory.reservedLocales.map(\.identifier))")
+out("SUPPORTED \(await DictationTranscriber.supportedLocales.map(\.identifier).sorted())")
+out("INSTALLED \(await DictationTranscriber.installedLocales.map(\.identifier).sorted())")
+out("SPEECHTRANSCRIBER \(SpeechTranscriber.isAvailable) \(await SpeechTranscriber.supportedLocales.map(\.identifier).sorted())")
 for id in ["nl_NL", "en_US"] {
+    out("EQUIVALENT \(id) \(await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: id))?.identifier ?? "none")")
     out("STATUS \(id) \(await AssetInventory.status(forModules: [make(id)]))")
-    if let request = try await AssetInventory.assetInstallationRequest(supporting: [make(id)]) { do { try await request.downloadAndInstall() } catch { out("INSTALL \(id) \(error)") } }
+    do { if let request = try await AssetInventory.assetInstallationRequest(supporting: [make(id)]) { try await request.downloadAndInstall() } } catch { out("INSTALL \(id) \(error)") }
     out("STATUS \(id) \(await AssetInventory.status(forModules: [make(id)])) at \(stamp())")
 }
 for (n, item) in sentences.enumerated() {
