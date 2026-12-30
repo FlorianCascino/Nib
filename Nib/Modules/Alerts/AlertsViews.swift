@@ -186,8 +186,9 @@ struct AlertsSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Web apps") {
-                // Not `ForEach($module.webApps)`: those bindings go by place in the list, and a
-                // field that lets go of the keyboard after its row was removed read past the end.
+                // Not `ForEach($module.webApps) { $app in`: there `app` reads the list itself, so
+                // removing it with `removeAll { $0.id == app.id }` read the list while it was
+                // being changed, and macOS stops an app that does that.
                 ForEach(module.webApps) { app in
                     let row = module.binding(for: app)
                     HStack {

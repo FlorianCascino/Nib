@@ -38,7 +38,10 @@ final class SpeechListener {
         var pending: [HeardWord] = []
         var words: [HeardWord] { settled + pending }
 
-        mutating func receive(_ words: [HeardWord], isFinal: Bool) {
+        /// - Parameter end: where the phrase before this one stopped. What comes in late
+        ///   about that one isn't said again.
+        mutating func receive(_ words: [HeardWord], isFinal: Bool, after end: Double) {
+            let words = words.filter { ($0.start + $0.end) / 2 >= end }
             if isFinal { settled += words; pending = [] } else { pending = words }
         }
     }
@@ -46,6 +49,8 @@ final class SpeechListener {
     /// The same sound in the other language: people change between Dutch and English.
     private var second = Ear()
     private var firstIsDutch = true
+    /// The end of what was handed over last, in seconds.
+    private var handedOver = 0.0
     private var pause: Task<Void, Never>?
     /// A phrase is being settled: late results belong to it, not to the next one.
     private var isClosingPhrase = false
@@ -83,6 +88,15 @@ final class SpeechListener {
             if isCommand(one) || isCommand(two) { return LanguageChoice.best(one, two, firstIsDutch: firstIsDutch, isCommand: isCommand) }
         }
         return LanguageTrack.text(first.words, second.words, firstIsDutch: firstIsDutch)
+    }
+
+    /// Hands over what was heard, and begins anew.
+    private func takeHeard() -> String {
+        let text = heard
+        handedOver = max(handedOver, first.words.last?.end ?? 0, second.words.last?.end ?? 0)
+        first = Ear()
+        second = Ear()
+        return text
     }
 
     private var isSettled: Bool { first.pending.isEmpty && second.pending.isEmpty }
@@ -135,7 +149,7 @@ final class SpeechListener {
             results = Task { [weak self] in
                 for try await result in transcriber.results {
                     guard let self, mine == self.generation else { return }
-                    self.first.receive(Self.words(of: result), isFinal: result.isFinal)
+                    self.first.receive(Self.words(of: result), isFinal: result.isFinal, after: self.handedOver)
                     self.report(handsFree: handsFree, onUpdate: onUpdate)
                 }
             }
@@ -144,7 +158,7 @@ final class SpeechListener {
                     do {
                         for try await result in extra.results {
                             guard let self, mine == self.generation else { return }
-                            self.second.receive(Self.words(of: result), isFinal: result.isFinal)
+                            self.second.receive(Self.words(of: result), isFinal: result.isFinal, after: self.handedOver)
                             self.report(handsFree: handsFree, onUpdate: onUpdate)
                         }
                     } catch {} // the first language still counts
@@ -201,9 +215,7 @@ final class SpeechListener {
             }
             self.isClosingPhrase = false
             guard !Task.isCancelled else { return }
-            let phrase = self.heard
-            self.first = Ear()
-            self.second = Ear()
+            let phrase = self.takeHeard()
             if !phrase.isEmpty { onUpdate(Update(text: phrase, isPhraseDone: true)) }
         }
     }
@@ -222,10 +234,7 @@ final class SpeechListener {
         for _ in 0..<25 where !isSettled && mine == generation { try? await Task.sleep(for: .milliseconds(20)) }
         guard mine == generation else { return "" }
         isClosingPhrase = false
-        let text = heard
-        first = Ear()
-        second = Ear()
-        return text
+        return takeHeard()
     }
 
     /// Stops the microphone and returns everything that was said.
@@ -285,6 +294,7 @@ final class SpeechListener {
         pause = nil
         first = Ear()
         second = Ear()
+        handedOver = 0
         isClosingPhrase = false
         isRunning = false
     }
@@ -361,6 +371,17 @@ nonisolated final class MicrophoneFeed: @unchecked Sendable {
     }
 
     func start() throws {
+        if let path = ProcessInfo.processInfo.environment["NIB_SOUND"] { // PROBE
+            let file = try AVAudioFile(forReading: URL(filePath: path)), out = continuation // PROBE
+            Thread.detachNewThread { [self] in // PROBE
+                while !isStopped, let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 2048) { // PROBE
+                    b.frameLength = 2048 // PROBE
+                    if file.framePosition < file.length { try? file.read(into: b, frameCount: 2048) } // PROBE
+                    out.yield(b); Thread.sleep(forTimeInterval: 2048 / file.processingFormat.sampleRate) // PROBE
+                } // PROBE
+            } // PROBE
+            return // PROBE
+        } // PROBE
         let input = engine.inputNode
         choose(for: input)
         let format = input.outputFormat(forBus: 0)
@@ -378,6 +399,7 @@ nonisolated final class MicrophoneFeed: @unchecked Sendable {
     func stop() {
         guard !isStopped else { return }
         isStopped = true
+        if ProcessInfo.processInfo.environment["NIB_SOUND"] != nil { continuation.finish(); return } // PROBE
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         continuation.finish()

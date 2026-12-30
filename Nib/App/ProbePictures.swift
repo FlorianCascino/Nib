@@ -28,6 +28,8 @@ enum ProbePictures {
             say("SURVIVED \(mode)")
             exit(0)
         }
+        if mode == "listen" { await listen(say: say, wait: wait); exit(0) }
+        if mode == "numbers" { await numbers(pilot, say: say, wait: wait); exit(0) }
         pilot.settings.language = "nl-NL"
         func steps(_ texts: [String]) -> [StepRecord] { texts.map { StepRecord(text: $0, state: .done, duration: 1.4) } }
         notch.open(section: "pilot")
@@ -82,6 +84,58 @@ enum ProbePictures {
         picture("settings", settings)
         say("ALLDONE")
         exit(0)
+    }
+
+    /// The real listener on a recording: German stands in for Dutch.
+    private static func listen(say: @escaping (String) -> Void, wait: (Int) async -> Void) async {
+        let german = Locale(identifier: "de_DE"), english = Locale(identifier: "en_US")
+        for locale in [german, english] {
+            do { try await SpeechListener.download(locale) } catch { say("DOWNLOAD \(error)") }
+            say("LANGUAGE \(locale.identifier) \(await SpeechListener.state(of: locale))")
+        }
+        for handsFree in [false, true] {
+            let listener = SpeechListener()
+            listener.expects = .text
+            let began = ContinuousClock.now
+            do {
+                try await listener.start(locale: german, second: english, hints: ["Homepage"], handsFree: handsFree, records: true) { update in
+                    say("HEARD \(handsFree ? "handsfree" : "held") \(ContinuousClock.now - began) \(update.isPhraseDone ? "DONE" : "") \(update.text)")
+                }
+            } catch { say("START \(error)"); return }
+            await wait(5000)
+            if !handsFree { say("CUT \(await listener.cut())") }
+            await wait(9000)
+            say("FINISH \(await listener.finish())")
+        }
+        say("LISTENED")
+    }
+
+    /// Numbers that stay, on a real window.
+    private static func numbers(_ pilot: PilotModule, say: (String) -> Void, wait: (Int) async -> Void) async {
+        func shot(_ name: String) {
+            let path = "/tmp/\(name).jpg", p = Process()
+            p.executableURL = URL(filePath: "/usr/sbin/screencapture"); p.arguments = ["-x", "-t", "jpg", path]
+            try? p.run(); p.waitUntilExit()
+            guard let image = NSImage(contentsOfFile: path), let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff), let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.5]) else { say("NOSHOT"); return }
+            say("PICTURE \(name) screen"); say(data.base64EncodedString(options: [.lineLength76Characters, .endLineWithLineFeed])); say("END \(name)")
+        }
+        func open(_ path: String) { NSWorkspace.shared.open(URL(filePath: path)) }
+        func state(_ name: String) {
+            let marks = pilot.runner?.overlay.standing ?? []
+            say("NUMBERS \(name) on \(pilot.runner?.numbers.isOn ?? false) count \(marks.count) \(marks.prefix(6).map { "\($0.number)" }.joined(separator: ",")) last \(pilot.store.entries.first?.spoken ?? "-") -> \(pilot.store.entries.first?.result ?? "-")")
+        }
+        say("TRUSTED \(AXIsProcessTrusted())")
+        open("/Applications/Utilities")
+        await wait(4000)
+        pilot.submit("laat de nummers staan", mode: .act)
+        await wait(4000); state("shown"); shot("n1")
+        open("/System/Library")
+        await wait(4000); state("other folder"); shot("n2")
+        pilot.submit("nummer 3", mode: .act)
+        await wait(3500); state("after a click"); shot("n3")
+        pilot.submit("nummers weg", mode: .act)
+        await wait(1500); state("gone")
+        say("COUNTED")
     }
 
     /// Add a web app, type in its field and remove it while the field has the keyboard.

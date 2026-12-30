@@ -729,6 +729,24 @@ Florian, 29 Dec 2026: "Ik wil dat je de ondersteuning bouwt om Pilot in programm
 
 **Not in this version.** Animations, templates, pictures, page margins, pivot tables and components are still done through menus, so by an ordinary task. Google's and Apple's own office apps too.
 
+### Milestone V: Pilot by voice alone, and calmer (0.16.0)
+
+Florian, 30 Dec 2026, in six messages: dictate into the field he is in while listening hands-free, numbers that stay on screen, a much better look for the section ("heel rommelig"), Nib at the top left goes back to Nib at his desk, a crash in the settings of Alerts, choose the speech model (also Murmur's and those of the Llama app), and know within three words whether he speaks Dutch or English. Same hard limits: only models on this Mac, keys unchanged.
+
+**T100. Text while listening hands-free** (`DictationTurn`, `PilotModule`). "Dicteer" (or "dictate", "typ wat ik zeg", "dicteer in Slack …") and what you say goes into the field you are in; "klaar met dicteren" goes back to commands, "verstuur het" sends it. "Nib, klik op opslaan" is done in between. Holding the keys works hands-free too: ⌘ writes, ⌥ is something to do.
+
+**T101. Numbers that stay** (`NumberKeeper`, `StandingNumbers`). "Laat de nummers staan" (or the switch in Settings) keeps the numbers after a click and counts again when the screen changes. What is still there keeps its number, so a number never moves to something else between seeing and saying it. "Nummers weg", Esc or the end of hands-free takes them away.
+
+**T102. Alerts settings.** Removing a web app crashed Nib every time: the button read the row out of the list while the list was being changed ("Simultaneous accesses", reproduced on a GitHub Mac). The rows now go by identity (`AlertsModule.binding(for:)`). Don't use `ForEach($list)` for rows that can be removed.
+
+**T103. Back to Nib.** Nib at the top left of the open panel goes back to the small scene.
+
+**T104. Who writes down what you say** (`SpeechEngine`, `SpeechEngines`). Settings → Pilot lists macOS, Murmur's Nemotron 3.5 Transcribe and every model in the Llama app that hears sound, with what is needed to use it. macOS always listens along live, for the words at the cursor and for hands-free commands; the chosen one writes the final text. Nib starts Murmur's model itself on the port Murmur uses, shares it, and only stops what it started. **Test with my voice**: six sentences read aloud once, written down by every model, with the mistakes and the time of each; one click uses the best.
+
+**T105. Dutch and English mixed** (`LanguageTrack`). Both macOS models listen at the same time, and for every sentence the language that was spoken wins. While you talk, everyday words decide, from about three words on; once words are settled, how sure each model is. Measured on 30 December 2026 on a GitHub Mac with macOS's own voices: in the language that is spoken macOS is about 95% sure of a word, in the other 10 to 60%. Those Macs have no Dutch speech model, so German stood in for it. On by default; English is fetched from Apple once, after a click.
+
+**T106. A calmer section** (`PilotViews`, `PilotPages`). One left edge, no cards and no boxes; size and brightness say what matters. The question is the biggest thing, what came of the last one stands below it, the steps are a small route with a stop for each, and the four keys always stand at the bottom. A page "What you can say" (`PilotGuide`; a test tries every sentence in it). The row above the section leaves out what the section shows itself.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?
