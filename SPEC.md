@@ -751,7 +751,7 @@ Florian, 30 Dec 2026, in six messages: dictate into the field he is in while lis
 
 Florian, 30 Dec 2026, with a screenshot: the corners of the clipboard picker are ugly, ⌘⇧V should also work while the Clipboard section is turned off, and adding your own words is clunky.
 
-**T107. Corners of the picker.** The glass drew its shadow up to the edge of the window and the window drew a square line around that. The window now has a clear margin (`ClipboardPickerController.margin`) and no shadow of its own. The hints at the bottom stay on one line.
+**T107. Corners of the picker.** The glass drew its shadow up to the edge of the window and the window drew a square line around that. The window now has a clear margin (`ClipboardPickerController.margin`) and the view draws the shadow and a thin edge itself, both round. The hints at the bottom stay on one line.
 
 **T108. Clipboard without its section** (`AssistantModule.worksInBackground`). Turning Clipboard off only takes it out of the bar: the history, ⌘⇧V and the snippet shortcuts go on, and its page in Settings stays. Who wants no history turns off every kind under Store there.
 

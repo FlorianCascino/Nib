@@ -20,11 +20,27 @@ struct ClipboardPickerView: View {
             footer
         }
         .frame(width: ClipboardPickerController.size.width, height: ClipboardPickerController.size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .nibGlass(cornerRadius: 16)
+        .clipShape(shape)
+        .nibGlass(in: shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1).allowsHitTesting(false) }
+        .background { shadow }
         .padding(ClipboardPickerController.margin)
         .onAppear { searchFocused = true }
         .onChange(of: model.presentationCount) { searchFocused = true }
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
+
+    /// Only around the picker: under the glass it would make it grey.
+    private var shadow: some View {
+        shape.fill(.black)
+            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+            .mask {
+                Rectangle().padding(-ClipboardPickerController.margin)
+                    .overlay { shape.blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            .allowsHitTesting(false)
     }
 
     private var searchField: some View {
