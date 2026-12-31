@@ -32,6 +32,9 @@ protocol AssistantModule: AnyObject {
     /// The section shows its own statuses, and that a local model is loaded, itself. The
     /// panel then leaves them out of the row above it.
     var showsOwnStatus: Bool { get }
+    /// Turning the module off only takes its section out of the bar. Its watchers and
+    /// shortcuts go on, and its page in Settings stays.
+    var worksInBackground: Bool { get }
 }
 
 extension AssistantModule {
@@ -39,4 +42,5 @@ extension AssistantModule {
     var notchStatus: [NotchStatus] { [] }
     var isBusy: Bool { false }
     var showsOwnStatus: Bool { false }
+    var worksInBackground: Bool { false }
 }

@@ -1,41 +1,117 @@
 import SwiftUI
 
-/// Your own names and terms, and what was heard instead of them.
+/// Your own names and terms. One field to add them; a click on a word opens the rest.
 struct PilotWordsSection: View {
     let module: PilotModule
-    @State private var word = ""
-    @State private var heard = ""
+    @State private var draft = ""
+    @State private var opened: UUID?
+    @FocusState private var isAdding: Bool
+
+    private var isDutch: Bool { module.settings.speaksDutch }
 
     var body: some View {
-        Section("Your words") {
-            HStack {
-                TextField("Word or name", text: $word, prompt: Text("Deloitte"))
-                TextField("Heard as", text: $heard, prompt: Text("de lojte, optional"))
-                Button("Add", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
+        Section {
+            HStack(spacing: Spacing.s) {
+                TextField("Add a word or name", text: $draft, prompt: Text("Add a word or name"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                    .focused($isAdding)
+                    .onSubmit(add)
+                Button("Add", action: add).disabled(WordList.split(draft).isEmpty)
             }
-            .labelsHidden()
-            .onSubmit(add)
             ForEach(module.store.words) { entry in
-                LabeledContent {
-                    Button { module.store.remove(word: entry.id) } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Forget this word")
-                } label: {
-                    Text(entry.word)
-                    if !entry.heard.isEmpty { Text("Instead of " + entry.heard.map { "“\($0)”" }.joined(separator: ", ")) }
-                }
+                PilotWordRow(entry: entry, isDutch: isDutch, isOpen: opened == entry.id,
+                             toggle: { opened = opened == entry.id ? nil : entry.id },
+                             change: { module.store.change(word: entry.id, to: $0, heard: $1) },
+                             remove: { module.store.remove(word: entry.id) })
             }
-            Text(module.settings.speaksDutch
-                ? "Nib luistert extra naar deze woorden en zet ze goed. Je kunt het ook zeggen, direct nadat het fout ging: “nee, het is Deloitte, niet de lojte”."
-                : "Nib listens for these and puts them right. You can also say it, just after it went wrong: “no, it's Deloitte, not de lojte”.")
+        } header: {
+            Text("Your words")
+        } footer: {
+            Text(isDutch
+                ? "Nib luistert extra naar deze woorden. Meer tegelijk kan met komma's ertussen. Gaat er toch een fout, klik dan op het woord en vul in wat Nib ervan maakte, of zeg meteen: “nee, het is Deloitte, niet de lojte”."
+                : "Nib listens for these. Add several at once with commas in between. Does one still go wrong? Click it and fill in what Nib made of it, or say right away: “no, it's Deloitte, not de lojte”.")
                 .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func add() {
-        let word = word.trimmingCharacters(in: .whitespaces), heard = heard.trimmingCharacters(in: .whitespaces)
-        guard !word.isEmpty else { return }
-        module.store.learn(word, heard: heard.isEmpty ? nil : heard)
-        (self.word, self.heard) = ("", "")
+        // Backwards, because the newest goes on top: a list keeps its order.
+        for word in WordList.split(draft).reversed() { module.store.learn(word) }
+        draft = ""
+        isAdding = true
     }
+}
+
+/// One word. It gets a copy and hands back changes, so a row that is removed is never read.
+private struct PilotWordRow: View {
+    let entry: SpokenWord
+    let isDutch: Bool
+    let isOpen: Bool
+    let toggle: () -> Void
+    let change: (String, [String]) -> Void
+    let remove: () -> Void
+    @State private var word = ""
+    @State private var heard = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(spacing: Spacing.s) {
+                Button(action: toggle) {
+                    HStack(spacing: Spacing.s) {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary).rotationEffect(.degrees(isOpen ? 90 : 0))
+                        Text(entry.word)
+                        if !isOpen, !entry.heard.isEmpty {
+                            Text((isDutch ? "ook voor " : "also for ") + entry.heard.map { "“\($0)”" }.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(isOpen ? "Closes it" : "Change it, or say what Nib hears instead")
+                Button(action: remove) { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless).help("Forget this word").accessibilityLabel("Forget \(entry.word)")
+            }
+            if isOpen { fields }
+        }
+    }
+
+    private var fields: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Spacing.m, verticalSpacing: Spacing.s) {
+            GridRow {
+                Text(isDutch ? "Zo schrijf je het" : "Write it as").foregroundStyle(.secondary)
+                field($word, prompt: "Deloitte")
+            }
+            GridRow {
+                Text(isDutch ? "Nib hoort soms" : "Nib sometimes hears").foregroundStyle(.secondary)
+                field($heard, prompt: isDutch ? "de lojte, dolwat" : "de lojte, dell it")
+            }
+        }
+        .padding(.leading, Spacing.m)
+        .onAppear(perform: fill)
+        // Corrected by voice while it is open.
+        .onChange(of: entry, fill)
+        // Closing the row or Settings keeps what was typed.
+        .onDisappear(perform: keep)
+    }
+
+    private func field(_ text: Binding<String>, prompt: String) -> some View {
+        TextField(prompt, text: text, prompt: Text(prompt))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.leading)
+            .onSubmit {
+                keep()
+                toggle()
+            }
+    }
+
+    private func fill() { (word, heard) = (entry.word, entry.heard.joined(separator: ", ")) }
+
+    private func keep() { change(word, WordList.split(heard)) }
 }
 
 /// Six sentences read aloud once. Every speech model on this Mac then writes them down, and

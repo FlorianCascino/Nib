@@ -105,6 +105,21 @@ final class PilotStore {
         save()
     }
 
+    /// Everything about one word at once, as it was filled in.
+    func change(word id: UUID, to word: String, heard: [String]) {
+        guard let index = contents.words.firstIndex(where: { $0.id == id }) else { return }
+        let word = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        var entry = contents.words[index]
+        if !word.isEmpty { entry.word = word }
+        var seen: Set<String> = [entry.word.lowercased()]
+        entry.heard = heard.filter { seen.insert($0.lowercased()).inserted }
+        guard entry != contents.words[index] else { return }
+        contents.words[index] = entry
+        // The same word twice, or a word that is now what was heard instead of this one.
+        contents.words.removeAll { $0.id != id && seen.contains($0.word.lowercased()) }
+        save()
+    }
+
     func remove(word id: UUID) { contents.words.removeAll { $0.id == id }; save() }
 
     func remove(note id: UUID) { contents.notes.removeAll { $0.id == id }; save() }

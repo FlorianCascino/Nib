@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 final class ClipboardPickerController: NSObject, NSWindowDelegate {
     static let size = NSSize(width: 400, height: 460)
+    /// Clear room around the picker for its shadow. Without it the shadow of the glass is
+    /// cut off at the window's edge, which shows as square corners behind the round ones.
+    static let margin: CGFloat = 30
 
     let model: PickerViewModel
     private let settings: ClipboardSettings
@@ -37,7 +40,8 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
 
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        panel.setFrameOrigin(origin(for: panel.frame.size))
+        let origin = origin(for: Self.size)
+        panel.setFrameOrigin(NSPoint(x: origin.x - Self.margin, y: origin.y - Self.margin))
         panel.makeKeyAndOrderFront(nil)
         installKeyMonitor()
     }
@@ -57,10 +61,12 @@ final class ClipboardPickerController: NSObject, NSWindowDelegate {
     // MARK: Private
 
     private func makePanel() -> KeyPanel {
-        let panel = KeyPanel(size: Self.size)
+        let panel = KeyPanel(size: NSSize(width: Self.size.width + 2 * Self.margin, height: Self.size.height + 2 * Self.margin))
+        // The view draws a round one; the window's puts a square line around it.
+        panel.hasShadow = false
         panel.delegate = self
         let hosting = NSHostingView(rootView: ClipboardPickerView(model: model).nibAccent())
-        hosting.frame = NSRect(origin: .zero, size: Self.size)
+        hosting.frame = NSRect(origin: .zero, size: panel.frame.size)
         hosting.sizingOptions = []
         panel.contentView = hosting
         return panel

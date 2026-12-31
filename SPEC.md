@@ -747,6 +747,16 @@ Florian, 30 Dec 2026, in six messages: dictate into the field he is in while lis
 
 **T106. A calmer section** (`PilotViews`, `PilotPages`). One left edge, no cards and no boxes; size and brightness say what matters. The question is the biggest thing, what came of the last one stands below it, the steps are a small route with a stop for each, and the four keys always stand at the bottom. A page "What you can say" (`PilotGuide`; a test tries every sentence in it). The row above the section leaves out what the section shows itself.
 
+### Milestone W: Clipboard in the background, your words in one field (0.16.1)
+
+Florian, 30 Dec 2026, with a screenshot: the corners of the clipboard picker are ugly, ⌘⇧V should also work while the Clipboard section is turned off, and adding your own words is clunky.
+
+**T107. Corners of the picker.** The glass drew its shadow up to the edge of the window and the window drew a square line around that. The window now has a clear margin (`ClipboardPickerController.margin`) and the view draws the shadow and a thin edge itself, both round. The hints at the bottom stay on one line.
+
+**T108. Clipboard without its section** (`AssistantModule.worksInBackground`). Turning Clipboard off only takes it out of the bar: the history, ⌘⇧V and the snippet shortcuts go on, and its page in Settings stays. Who wants no history turns off every kind under Store there.
+
+**T109. Your words** (`PilotWordsSection`). One field: type a word, Return, and type the next; several at once with commas or a pasted list. A click on a word opens how it is written and what Nib hears instead, also with commas.
+
 ## 7. Open questions for Florian
 
 1. **Name:** Nib (recommended), or another from section 3?

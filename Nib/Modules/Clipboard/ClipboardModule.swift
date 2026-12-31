@@ -7,6 +7,8 @@ final class ClipboardModule: AssistantModule {
     let id = "clipboard"
     let title = "Clipboard"
     let systemImage = "doc.on.clipboard"
+    /// ⌘⇧V and the history work whether or not the section is in the bar.
+    let worksInBackground = true
 
     let settings = ClipboardSettings()
     private(set) var store: ClipboardStore?

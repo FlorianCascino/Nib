@@ -20,9 +20,27 @@ struct ClipboardPickerView: View {
             footer
         }
         .frame(width: ClipboardPickerController.size.width, height: ClipboardPickerController.size.height)
-        .nibGlass(cornerRadius: 16)
+        .clipShape(shape)
+        .nibGlass(in: shape)
+        .overlay { shape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 1).allowsHitTesting(false) }
+        .background { shadow }
+        .padding(ClipboardPickerController.margin)
         .onAppear { searchFocused = true }
         .onChange(of: model.presentationCount) { searchFocused = true }
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
+
+    /// Only around the picker: under the glass it would make it grey.
+    private var shadow: some View {
+        shape.fill(.black)
+            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+            .mask {
+                Rectangle().padding(-ClipboardPickerController.margin)
+                    .overlay { shape.blendMode(.destinationOut) }
+                    .compositingGroup()
+            }
+            .allowsHitTesting(false)
     }
 
     private var searchField: some View {
@@ -89,12 +107,12 @@ struct ClipboardPickerView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: Spacing.m) {
+        HStack(spacing: 10) {
             hint("↩", "Paste")
             hint("⌥↩", "Plain")
             hint("⌘P", "Pin")
             hint("⌘⌫", "Delete")
-            Spacer()
+            Spacer(minLength: 0)
             hint("esc", "Close")
         }
         .padding(.horizontal, Spacing.m)
@@ -106,6 +124,8 @@ struct ClipboardPickerView: View {
             ShortcutChip(keys)
             Text(label).font(.caption2).foregroundStyle(.secondary)
         }
+        // One line each, never "Plai-n".
+        .fixedSize()
         .accessibilityElement(children: .combine)
     }
 }

@@ -60,6 +60,28 @@ struct PilotWordListTests {
         #expect(WordList.corrected("Niets te doen", with: words) == "Niets te doen")
     }
 
+    @Test func severalWordsAtOnce() {
+        #expect(WordList.split(" Deloitte, Solaria;  Nib\n\nGroundUp, deloitte ,") == ["Deloitte", "Solaria", "Nib", "GroundUp"])
+        #expect(WordList.split("de lojte") == ["de lojte"])
+        #expect(WordList.split(" , ").isEmpty)
+    }
+
+    @MainActor @Test func aWordIsChangedInOneGo() throws {
+        let store = PilotStore(file: nil)
+        for word in ["Deloite", "Solaria", "dolwat"] { store.learn(word) }
+        let id = try #require(store.words.first { $0.word == "Deloite" }?.id)
+        store.change(word: id, to: " Deloitte ", heard: ["de lojte", "De Lojte", "deloitte", "dolwat"])
+        // What is heard instead of it is no longer a word of its own.
+        #expect(store.words.map(\.word) == ["Solaria", "Deloitte"])
+        #expect(store.words.last?.heard == ["de lojte", "dolwat"])
+        store.change(word: id, to: "", heard: [])
+        #expect(store.words.last == SpokenWord(id: id, word: "Deloitte"))
+        store.remove(word: id)
+        // The row closes after it is gone.
+        store.change(word: id, to: "Deloitte", heard: ["x"])
+        #expect(store.words.map(\.word) == ["Solaria"])
+    }
+
     @Test func correctionsAreUnderstood() {
         #expect(WordCorrection("Nee, het is Deloitte, niet de lojte").map { [$0.word, $0.heard ?? ""] } == ["Deloitte", "de lojte"])
         #expect(WordCorrection("I said Solaria, not so larry a").map { [$0.word, $0.heard ?? ""] } == ["Solaria", "so larry a"])
