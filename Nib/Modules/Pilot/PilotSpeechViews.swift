@@ -5,7 +5,6 @@ struct PilotWordsSection: View {
     let module: PilotModule
     @State private var draft = ""
     @State private var opened: UUID?
-    init(module: PilotModule, startsOpen: UUID? = nil) { self.module = module; _opened = State(initialValue: startsOpen) }
     @FocusState private var isAdding: Bool
 
     private var isDutch: Bool { module.settings.speaksDutch }
